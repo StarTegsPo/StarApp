@@ -142,6 +142,7 @@ local C3 = {}
 C3.__index = C3
 function Color3.new(r, g, b) return setmetatable({ R = r or 0, G = g or 0, B = b or 0 }, C3) end
 function Color3.fromRGB(r, g, b) return Color3.new((r or 0) / 255, (g or 0) / 255, (b or 0) / 255) end
+function C3:ToHex() return string.format("%02X%02X%02X", math.floor(self.R * 255), math.floor(self.G * 255), math.floor(self.B * 255)) end
 function C3:Lerp(o, t) return Color3.new(self.R + (o.R - self.R) * t, self.G + (o.G - self.G) * t, self.B + (o.B - self.B) * t) end
 M.Color3 = Color3
 M.PhysicalProperties = { new = function(...) return { ... } end }
@@ -202,6 +203,7 @@ InstanceMT.__index = function(self, k)
 	if string.sub(k, -7) == "Changed" then return signal() end
 	if k == "Triggered" or k == "Touched" or k == "Died" or k == "StateChanged" or k == "DescendantAdded" or k == "Destroying" or k == "AttributeChanged" or k == "Completed" then return signal() end
 	if string.sub(k, 1, 2) == "On" and string.sub(k, -5) == "Event" then return signal() end
+	if string.sub(k, 1, 12) == "PromptButton" then return signal() end
 	if rawget(self, "__service") then return M.stub end
 	-- GUI / misc instances: unknown capitalized members behave like events
 	if not BASE_PARTS[props.ClassName] and string.match(k, "^%u") and M.lenientEvents then return signal() end

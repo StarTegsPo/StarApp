@@ -432,7 +432,7 @@ function ProductManager:TryPickup(player: Player, uid: string)
 	-- choose destination: nearby cart first, then hands
 	local cart = S.CartManager:NearestCart(root.Position, GameConfig.CartAutoLoadRange, player)
 	local hands = carried[player] or {}
-	if not cart and #hands >= GameConfig.CarryCapacity then
+	if not cart and #hands >= S.ClassService:Mod(player, "carry", GameConfig.CarryCapacity) then
 		Net.fireClient("Notify", player, "Your hands are full! Load them into a cart.", "warning", 2.5)
 		AudioPlayer.play("UIError", root)
 		return

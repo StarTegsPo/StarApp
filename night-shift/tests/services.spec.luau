@@ -14,7 +14,7 @@ local Services = Server:FindFirstChild("Services")
 local layout = requireModule(World:FindFirstChild("SupermarketBuilder")).build()
 local lobbyLayout = requireModule(World:FindFirstChild("LobbyBuilder")).build()
 
-local ORDER = { "CharacterService", "DataManager", "PromoService", "ShopService", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "RoundManager", "GameManager", "LobbyManager" }
+local ORDER = { "CharacterService", "DataManager", "PromoService", "ShopService", "ClassService", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "RoundManager", "GameManager", "LobbyManager" }
 local S = { Layout = layout, LobbyLayout = lobbyLayout, Mode = "Single" }
 T.test("world validator accepts the generated store", function()
 	local ok, problems = requireModule(World:FindFirstChild("WorldValidator")).validate(layout)
@@ -156,6 +156,29 @@ T.test("promo codes: reward once, never twice; shop buy + equip", function()
 	T.eq(S.DataManager:Equipped(p, "Flashlight"), "beam_cold")
 	T.eq(S.ShopService:Action(p, "Buy", "beam_uv").ok, false, "not enough tokens")
 	T.eq(S.ShopService:Action(p, "Hack", "beam_uv").ok, false)
+end)
+
+T.test("classes: data-driven modifiers, validation, every class has a cost", function()
+	local ClassConfig = requireModule(Shared.Config.ClassConfig)
+	local Players = R.game:GetService("Players")
+	local p = R.Instance.new("Player")
+	p.Name = "ClassTester"
+	p.UserId = -8
+	p.Parent = Players
+	S.DataManager:Load(p)
+	S.ClassService:Select(p, "Hacker")
+	T.eq(S.ClassService:Get(p), "Universal", "invalid class rejected")
+	S.ClassService:Select(p, "Technician")
+	T.eq(S.ClassService:Get(p), "Technician")
+	T.eq(S.ClassService:Mod(p, "carry", 3), 2, "technician carries less")
+	T.eq(S.ClassService:Mod(p, "technician", false), true)
+	S.ClassService:Select(p, "Courier")
+	T.eq(S.ClassService:Mod(p, "carry", 3), 5)
+	T.eq(S.ClassService:Mod(p, "footstepNoise", 1), 1, "unrelated keys use the default")
+	for _, id in ClassConfig.Order do
+		local def = ClassConfig.get(id)
+		T.ok(#def.passive > 10 and #def.limitation > 10 and def.icon ~= "", id .. " has description, limitation, icon")
+	end
 end)
 
 -- monster hearing behaviour --------------------------------------------

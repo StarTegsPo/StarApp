@@ -166,7 +166,7 @@ function FlashlightManager:Start()
 					continue
 				end
 				if isOn[player] then
-					battery[player] = math.max(0, battery[player] - F.DrainPerSecond * dt)
+					battery[player] = math.max(0, battery[player] - F.DrainPerSecond * dt * S.ClassService:Mod(player, "batteryDrain", 1))
 					if battery[player] <= 0 then
 						isOn[player] = false
 						apply(player)

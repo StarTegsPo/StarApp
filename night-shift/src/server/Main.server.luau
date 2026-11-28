@@ -78,6 +78,7 @@ local ORDER = {
 	"DataManager",
 	"PromoService",
 	"ShopService",
+	"ClassService",
 	"NoiseManager",
 	"HealthManager",
 	"MovementManager",

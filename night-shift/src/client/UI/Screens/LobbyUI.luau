@@ -6,6 +6,7 @@
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local UIConfig = require(Shared.Config.UIConfig)
 local DifficultyConfig = require(Shared.Config.DifficultyConfig)
+local ClassConfig = require(Shared.Config.ClassConfig)
 local Net = require(Shared.Util.Net)
 local AudioPlayer = require(Shared.Util.AudioPlayer)
 local Components = require(script.Parent.Parent.Components)
@@ -32,6 +33,8 @@ local cancelButton: TextButton
 local difficultyHolder: Frame
 local difficultyLabel: TextLabel
 local countdownLabel: TextLabel
+local classButtons: { [string]: TextButton } = {}
+local classInfo: TextLabel
 local statusLabel: TextLabel
 local isReady = false
 local lastSnapshot: any = nil
@@ -142,7 +145,7 @@ local function memberSlot(parent: Instance, index: number): Frame
 end
 
 local function buildRoomView()
-	roomView = Components.panel({ Name = "Room", Size = UDim2.fromOffset(760, 580), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), Visible = false, Parent = root })
+	roomView = Components.panel({ Name = "Room", Size = UDim2.fromOffset(760, 680), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), Visible = false, Parent = root })
 	roomTitle = Components.label({ Text = "SHIFT", Font = F.Title, TextSize = 34, Size = UDim2.new(1, -260, 0, 44), Position = UDim2.fromOffset(28, 18), TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, Parent = roomView })
 	roomInfo = Components.label({ Text = "", Font = F.Body, TextSize = 14, TextColor3 = C.TextDim, Size = UDim2.new(1, -260, 0, 20), Position = UDim2.fromOffset(30, 62), Parent = roomView })
 	local codeHolder = create("Frame", { Size = UDim2.fromOffset(200, 64), Position = UDim2.new(1, -28, 0, 20), AnchorPoint = Vector2.new(1, 0), BackgroundColor3 = C.Background, BorderSizePixel = 0, Parent = roomView })
@@ -178,6 +181,21 @@ local function buildRoomView()
 	selector.Size = UDim2.fromScale(1, 1)
 	difficultyLabel = Components.label({ Text = "", Font = F.Body, TextSize = 13, TextColor3 = C.White, Size = UDim2.new(1, 0, 0, 120), Position = UDim2.fromOffset(0, 74), Parent = side })
 	statusLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 13, TextColor3 = C.Amber, Size = UDim2.new(1, 0, 0, 60), Position = UDim2.new(0, 0, 1, -60), Parent = side })
+
+	-- class selection
+	Components.label({ Text = "YOUR ROLE", Font = F.Heading, TextSize = 13, TextColor3 = C.TextDim, Size = UDim2.new(1, -56, 0, 16), Position = UDim2.fromOffset(28, 404), Parent = roomView })
+	local classRow = create("Frame", { Size = UDim2.new(1, -56, 0, 48), Position = UDim2.fromOffset(28, 424), BackgroundTransparency = 1, Parent = roomView })
+	Components.list(8, Enum.FillDirection.Horizontal).Parent = classRow
+	for i, id in ClassConfig.Order do
+		local def = ClassConfig.get(id)
+		local b = Components.button({ text = def.name, size = UDim2.new(0.2, -7, 1, 0), textSize = 13, layoutOrder = i, parent = classRow, onClick = function()
+			Net.fire("SelectClass", id)
+		end })
+		local chip = create("Frame", { Size = UDim2.fromOffset(6, 6), Position = UDim2.new(0, 8, 0, 8), Rotation = 45, BackgroundColor3 = def.color, BorderSizePixel = 0, Parent = b })
+		local _ = chip
+		classButtons[id] = b
+	end
+	classInfo = Components.label({ Text = "", Font = F.Body, TextSize = 13, TextColor3 = C.White, Size = UDim2.new(1, -56, 0, 56), Position = UDim2.fromOffset(28, 478), Parent = roomView })
 
 	local buttons = create("Frame", { Size = UDim2.new(1, -56, 0, 54), Position = UDim2.new(0, 28, 1, -80), BackgroundTransparency = 1, Parent = roomView })
 	Components.list(10, Enum.FillDirection.Horizontal).Parent = buttons
@@ -258,7 +276,8 @@ local function renderRoom(room: any)
 			end
 			nameLabel.Text = member.name
 			nameLabel.TextColor3 = C.White
-			titleLabel.Text = string.upper(member.title or "")
+			local classDef = ClassConfig.get(member.class)
+			titleLabel.Text = string.format('%s  ·  <font color="#%s">%s</font>', string.upper(member.title or ""), classDef.color:ToHex(), classDef.name)
 			badge.Visible = true
 			if member.host then
 				badgeText.Text = "HOST"
@@ -282,6 +301,13 @@ local function renderRoom(room: any)
 		end
 	end
 	isReady = me ~= nil and me.ready and not room.isHost
+	local myClass = ClassConfig.get(if me then me.class else "Universal")
+	for id, b in classButtons do
+		local stroke = b:FindFirstChildOfClass("UIStroke") :: UIStroke
+		stroke.Color = if id == myClass.id then myClass.color else C.Stroke
+		stroke.Thickness = if id == myClass.id then 2 else 1
+	end
+	classInfo.Text = string.format('<b>%s</b> - %s\n<font color="#6EAA6E">+ %s</font>\n<font color="#CD2D30">- %s</font>', myClass.name, myClass.role, myClass.passive, myClass.limitation)
 	readyButton.Visible = not room.isHost
 	Components.setButtonText(readyButton, if isReady then "NOT READY" else "READY")
 	startButton.Visible = room.isHost

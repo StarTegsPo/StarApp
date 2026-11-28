@@ -23,6 +23,8 @@ local S: any
 local rng = Random.new()
 local director: any = nil
 local lightingBase = "Normal"
+local alarmPromptRef: ProximityPrompt? = nil
+local malfunction: { register: Model, prompt: ProximityPrompt, token: number }? = nil
 local running = false
 local outageToken = 0
 local alarmToken = 0
@@ -127,6 +129,9 @@ function EventManager:Alarm(duration: number)
 	alarmToken += 1
 	local token = alarmToken
 	MatchState.set("Alarm", true)
+	if alarmPromptRef then
+		alarmPromptRef.Enabled = true
+	end
 	self:Broadcast("Alarm", { duration = duration })
 	Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "The alarm masks your footsteps - MOVE NOW", "warning", 4)
 	local sounds = {}
@@ -158,7 +163,87 @@ function EventManager:Alarm(duration: number)
 		end
 		if token == alarmToken then
 			MatchState.set("Alarm", false)
+			if alarmPromptRef then
+				alarmPromptRef.Enabled = false
+			end
 		end
+	end)
+end
+
+function EventManager:SilenceAlarm(player: Player?)
+	if not MatchState.get("Alarm") then
+		return
+	end
+	alarmToken += 1
+	MatchState.set("Alarm", false)
+	if alarmPromptRef then
+		alarmPromptRef.Enabled = false
+	end
+	for _, d in workspace:GetChildren() do
+		if d.Name == "AlarmSpeaker" then
+			d:Destroy()
+		end
+	end
+	if player then
+		Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), player.DisplayName .. " silenced the alarm", "success", 3)
+	end
+end
+
+-- Equipment malfunction: a checkout scanner jams and beeps loudly every few
+-- seconds near the lanes you must use. Anyone can fix it (hold 4 s), a
+-- Technician in 1 s. Fixing it is a bonus task (+tokens for the fixer).
+function EventManager:Malfunction(maxDuration: number)
+	if malfunction or #(S.Layout.registers or {}) == 0 then
+		return
+	end
+	local registers = S.Layout.registers
+	local register = registers[rng:NextInteger(1, #registers)]
+	local counter = register:FindFirstChild("Counter") :: BasePart?
+	if not counter then
+		return
+	end
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "RepairPrompt"
+	prompt.ActionText = "Fix scanner"
+	prompt.ObjectText = "Jammed checkout"
+	prompt.KeyboardKeyCode = Enum.KeyCode.F
+	prompt.HoldDuration = 4
+	prompt.MaxActivationDistance = 9
+	prompt.RequiresLineOfSight = false
+	prompt.Style = Enum.ProximityPromptStyle.Custom
+	prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
+	prompt.Parent = counter
+	local token = os.clock()
+	malfunction = { register = register, prompt = prompt, token = token }
+	register:SetAttribute("Malfunction", true)
+	self:Broadcast("Malfunction", { position = counter.Position })
+	Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "BONUS TASK: a checkout scanner jammed and is beeping - fix it!", "warning", 5)
+	local function finish(fixer: Player?)
+		if not malfunction or malfunction.token ~= token then
+			return
+		end
+		malfunction = nil
+		register:SetAttribute("Malfunction", nil)
+		prompt:Destroy()
+		if fixer then
+			S.DataManager:AddTokens(fixer, 30)
+			S.DataManager:AddXP(fixer, 40)
+			Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), fixer.DisplayName .. " fixed the scanner (+30 tokens)", "success", 3)
+		end
+	end
+	S.ClassService:FastHold(prompt, "technician", 1, function(player)
+		if S.GameManager:IsPlayerActive(player) and not player:GetAttribute("Hidden") then
+			finish(player)
+		end
+	end)
+	task.spawn(function()
+		local started = os.clock()
+		while malfunction and malfunction.token == token and running and os.clock() - started < maxDuration do
+			AudioPlayer.play("Scan", counter, 1.6)
+			S.NoiseManager:Emit(counter.Position, 0.32, nil, "Event")
+			task.wait(3)
+		end
+		finish(nil)
 	end)
 end
 
@@ -259,6 +344,11 @@ end, run = function(d)
 		MatchState.set("PAMusic", false)
 	end)
 end }
+EVENTS.Malfunction = { weight = 2, minDay = 2, major = false, cooldown = 150, duration = { 50, 70 }, condition = function()
+	return malfunction == nil
+end, run = function(d)
+	EventManager:Malfunction(d)
+end }
 EVENTS.Anomaly = { weight = 1, minDay = 2, major = false, cooldown = 120, duration = { 0, 0 }, run = function()
 	-- a tall silhouette at the end of an aisle (client-side visual only)
 	EventManager:Broadcast("Anomaly", {})
@@ -338,6 +428,14 @@ end
 function EventManager:StopDay()
 	running = false
 	director = nil
+	if malfunction then
+		malfunction.prompt:Destroy()
+		malfunction.register:SetAttribute("Malfunction", nil)
+		malfunction = nil
+	end
+	if alarmPromptRef then
+		alarmPromptRef.Enabled = false
+	end
 	lightingBase = "Normal"
 	MatchState.set("LightingState", "Normal")
 	MatchState.set("PAMusic", false)
@@ -365,14 +463,38 @@ function EventManager:Start()
 	prompt.Enabled = false
 	prompt.Parent = breaker
 	breakerPrompt = prompt
-	prompt.Triggered:Connect(function(player)
+	S.ClassService:FastHold(prompt, "technician", 0.8, function(player)
+		if not S.GameManager:IsPlayerActive(player) or player:GetAttribute("Hidden") or MatchState.get("PowerOn") ~= false then
+			return
+		end
+		-- the breaker is LOUD: a calculated risk (technicians know the trick)
+		S.NoiseManager:Emit(breaker.Position, 0.55 * S.ClassService:Mod(player, "breakerNoise", 1), player, "Interact")
+		AudioPlayer.play("PowerUp", breaker)
+		self:RestorePower(player)
+	end)
+	-- Technician only: silence the alarm from the breaker panel
+	local alarmPrompt = Instance.new("ProximityPrompt")
+	alarmPrompt.Name = "AlarmPrompt"
+	alarmPrompt.ActionText = "Silence alarm"
+	alarmPrompt.ObjectText = "Technician"
+	alarmPrompt.KeyboardKeyCode = Enum.KeyCode.R
+	alarmPrompt.HoldDuration = 1.2
+	alarmPrompt.MaxActivationDistance = 8
+	alarmPrompt.RequiresLineOfSight = false
+	alarmPrompt.Style = Enum.ProximityPromptStyle.Custom
+	alarmPrompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
+	alarmPrompt.Enabled = false
+	alarmPrompt.Parent = breaker
+	alarmPromptRef = alarmPrompt
+	alarmPrompt.Triggered:Connect(function(player)
 		if not S.GameManager:IsPlayerActive(player) or player:GetAttribute("Hidden") then
 			return
 		end
-		-- the breaker is LOUD: a calculated risk
-		S.NoiseManager:Emit(breaker.Position, 0.55, player, "Interact")
-		AudioPlayer.play("PowerUp", breaker)
-		self:RestorePower(player)
+		if not S.ClassService:Mod(player, "technician", false) then
+			Net.fireClient("Notify", player, "Only a Technician knows how to silence the alarm.", "info", 2.5)
+			return
+		end
+		self:SilenceAlarm(player)
 	end)
 end
 

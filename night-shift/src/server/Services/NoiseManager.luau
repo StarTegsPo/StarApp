@@ -196,6 +196,7 @@ local function step(dt: number)
 					movementLoudness *= mult
 				end
 			end
+			movementLoudness *= S.ClassService:Mod(player, "footstepNoise", 1)
 			local carried = player:GetAttribute("CarryCount") or 0
 			if speed > 2 then
 				movementLoudness += carried * NoiseConfig.CarryRattlePerItem

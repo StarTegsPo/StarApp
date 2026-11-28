@@ -21,6 +21,7 @@ Net.Events = {
 	"DropItem",
 	"ExitHide",
 	"HoldBreath", -- (holding: boolean) while hidden
+	"SelectClass", -- (classId) lobby only
 	"CartAction", -- ("Release")
 	"SaveSettings", -- (settings table)
 	"LeaveMatch",

@@ -46,6 +46,7 @@ local function memberInfo(room: RoomLogic.Room)
 			ready = room.ready[player] == true or room.host == player,
 			host = room.host == player,
 			title = if profile then profile.title else "Trainee",
+			class = player:GetAttribute("Class") or "Universal",
 		})
 	end
 	return members
@@ -89,6 +90,10 @@ local function snapshotFor(player: Player)
 end
 
 local function broadcast()
+	dirty = true
+end
+
+function LobbyManager:MarkDirty()
 	dirty = true
 end
 

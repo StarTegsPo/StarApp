@@ -71,10 +71,10 @@ local function step(dt: number)
 				if t - (st.runSince :: number) >= M.SprintAfter then
 					speed = M.Sprint
 					moveMode = "Sprint"
-					st.stamina -= M.SprintDrain * dt
+					st.stamina -= M.SprintDrain * dt * S.ClassService:Mod(player, "staminaDrain", 1)
 				else
 					speed = M.Run
-					st.stamina -= M.RunDrain * dt
+					st.stamina -= M.RunDrain * dt * S.ClassService:Mod(player, "staminaDrain", 1)
 				end
 				if st.stamina <= 0 then
 					st.stamina = 0
@@ -90,14 +90,14 @@ local function step(dt: number)
 				end
 			end
 			if moveMode ~= "Sprint" and (st.mode ~= "Run" or st.exhausted or not moving) then
-				st.stamina = math.min(M.StaminaMax, st.stamina + M.StaminaRegen * dt * (if st.mode == "Sneak" then 1.3 else 1))
+				st.stamina = math.min(M.StaminaMax, st.stamina + M.StaminaRegen * dt * (if st.mode == "Sneak" then 1.3 else 1) * S.ClassService:Mod(player, "staminaRegen", 1))
 			end
 			if st.exhausted and st.stamina >= M.ExhaustedThreshold then
 				st.exhausted = false
 			end
 			if player:GetAttribute("Pushing") then
 				local load = player:GetAttribute("CartLoad") or 0
-				speed *= M.PushMultiplier * (1 - 0.18 * load)
+				speed *= M.PushMultiplier * (1 - 0.18 * load) * S.ClassService:Mod(player, "cartSpeed", 1)
 			end
 			if S.MatchState.get("Phase") ~= "Day" then
 				speed = math.min(speed, M.Walk)

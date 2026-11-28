@@ -55,6 +55,8 @@ local spectateBar: Frame
 local spectateLabel: TextLabel
 local statusLabel: TextLabel
 local objectiveLabel: TextLabel
+local intelLabel: TextLabel
+local classBadge: TextLabel
 local objectiveCard: Frame
 local listBar: Frame
 local breathCard: Frame
@@ -107,6 +109,10 @@ function GameHUD.build(parent: Frame)
 	Components.padding(0, 12).Parent = objectiveCard
 	create("Frame", { Size = UDim2.new(0, 3, 1, -12), Position = UDim2.new(0, -8, 0, 6), BackgroundColor3 = C.RedBright, BorderSizePixel = 0, Parent = objectiveCard })
 	objectiveLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 14, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 34), TextWrapped = false, Parent = objectiveCard })
+	-- class badge + Observer intel
+	classBadge = Components.label({ Text = "", Font = F.Heading, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = C.Background, BackgroundTransparency = 0.25, Size = UDim2.fromOffset(110, 20), Position = UDim2.fromOffset(144, 72), Parent = root })
+	Components.corner(4).Parent = classBadge
+	intelLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 13, TextColor3 = Color3.fromRGB(220, 150, 230), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 20), Position = UDim2.fromOffset(28, 196), TextWrapped = false, Parent = root })
 
 	-- SHOPPING LIST -------------------------------------------------------
 	listFrame = card({ Size = UDim2.fromOffset(290, 60), AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.new(1, -24, 0, 68), AnchorPoint = Vector2.new(1, 0), Parent = root })
@@ -294,6 +300,14 @@ function GameHUD.updateList()
 		listStatus.Text = "Products count once scanned in a checkout lane"
 		listStatus.TextColor3 = C.TextFaint
 	end
+end
+
+function GameHUD.updateClass()
+	local ClassConfig = require(Shared.Config.ClassConfig)
+	local def = ClassConfig.get(player:GetAttribute("Class"))
+	classBadge.Text = def.name
+	classBadge.TextColor3 = def.color
+	intelLabel.Text = if def.mods.intel then (player:GetAttribute("Intel") or "") else ""
 end
 
 function GameHUD.updateObjective()
@@ -548,6 +562,7 @@ function GameHUD.setVisible(visible: boolean)
 		GameHUD.updateTimer()
 		GameHUD.updateList()
 		GameHUD.updateObjective()
+		GameHUD.updateClass()
 		GameHUD.updateBreath()
 		GameHUD.updateHands()
 		GameHUD.updateLives(false)
@@ -582,6 +597,9 @@ function GameHUD.connect()
 	end
 	for _, attribute in { "Stamina", "Battery", "Flashlight", "MoveMode" } do
 		player:GetAttributeChangedSignal(attribute):Connect(GameHUD.updateStamina)
+	end
+	for _, attribute in { "Class", "Intel" } do
+		player:GetAttributeChangedSignal(attribute):Connect(GameHUD.updateClass)
 	end
 	for _, attribute in { "Hidden", "Breath", "HoldingBreath", "MonsterNear" } do
 		player:GetAttributeChangedSignal(attribute):Connect(GameHUD.updateBreath)

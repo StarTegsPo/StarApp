@@ -136,7 +136,9 @@ local function update()
 			continue
 		end
 		local d = (handle.Position - origin).Magnitude
-		marker.gui.Enabled = inGame and needed and d <= MARKER_RANGE
+		local range = MARKER_RANGE * (if Players.LocalPlayer:GetAttribute("Class") == "Scout" then 2 else 1)
+		marker.gui.MaxDistance = range
+		marker.gui.Enabled = inGame and needed and d <= range
 		if marker.gui.Enabled then
 			marker.distance.Text = string.format("%dm", math.floor(d / 3.57)) -- 1 m ~ 3.57 studs
 			if d <= HIGHLIGHT_RANGE then

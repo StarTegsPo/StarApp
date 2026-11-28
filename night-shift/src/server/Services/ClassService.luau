@@ -1,0 +1,136 @@
+--!strict
+-- ClassService: class selection (lobby only) + class-specific server logic.
+-- Other systems call ClassService:Mod(player, key, default).
+
+local Players = game:GetService("Players")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local ClassConfig = require(Shared.Config.ClassConfig)
+local MapLayout = require(Shared.Config.MapLayout)
+local Net = require(Shared.Util.Net)
+
+local ClassService = {}
+local S: any
+
+function ClassService:Get(player: Player): string
+	local id = player:GetAttribute("Class")
+	return if ClassConfig.isValid(id) then id else "Universal"
+end
+
+function ClassService:Mod(player: Player, key: string, default: any): any
+	return ClassConfig.mod(self:Get(player), key, default)
+end
+
+function ClassService:Select(player: Player, classId: any)
+	if not ClassConfig.isValid(classId) then
+		return
+	end
+	if S.GameManager:IsInMatch(player) then
+		Net.fireClient("Notify", player, "You can't change class during a shift.", "info", 2)
+		return
+	end
+	player:SetAttribute("Class", classId)
+	S.DataManager:SetClass(player, classId)
+	S.LobbyManager:MarkDirty()
+end
+
+-- Observer intel: what the creature is doing and roughly where. Distance is
+-- rounded and direction coarse, so it informs decisions without giving a radar.
+local STATE_TEXT = {
+	IDLE = "is standing still",
+	PATROL = "is patrolling",
+	LISTENING = "has stopped to listen",
+	INVESTIGATE = "is investigating a sound",
+	SEARCHING = "is searching",
+	CHASE = "is HUNTING someone",
+	ATTACK = "is attacking",
+	RECOVER = "is recovering",
+	RETURN = "is wandering off",
+	LOSING_TARGET = "lost its prey",
+}
+
+local function compass(delta: Vector3): string
+	local angle = math.deg(math.atan2(delta.X, -delta.Z)) % 360
+	local names = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }
+	return names[(math.floor((angle + 22.5) / 45) % 8) + 1]
+end
+
+function ClassService:IntelFor(player: Player): string
+	local position = S.MonsterAI:GetPosition()
+	local root = S.CharacterService:GetRoot(player)
+	if not position or not root then
+		return ""
+	end
+	local zone = MapLayout.zoneAt(position)
+	local delta = position - root.Position
+	local distance = math.floor(delta.Magnitude / 3.57 / 10 + 0.5) * 10 -- metres, rounded to 10
+	return string.format("IT %s · %s · ~%dm %s", STATE_TEXT[S.MonsterAI:GetState()] or "is somewhere", if zone then zone.displayName else "?", distance, compass(delta))
+end
+
+-- Class-aware hold time on ONE prompt: everyone completes it after the
+-- normal HoldDuration; players with `modKey` complete it after `fastSeconds`.
+-- Runs on the server (PromptButtonHoldBegan/Ended), so it can't be spoofed.
+function ClassService:FastHold(prompt: ProximityPrompt, modKey: string, fastSeconds: number, callback: (Player) -> ())
+	local holding: { [Player]: number } = {}
+	prompt.PromptButtonHoldBegan:Connect(function(player)
+		if not self:Mod(player, modKey, false) then
+			return
+		end
+		local token = os.clock()
+		holding[player] = token
+		task.delay(fastSeconds, function()
+			if holding[player] == token then
+				holding[player] = nil
+				callback(player)
+			end
+		end)
+	end)
+	prompt.PromptButtonHoldEnded:Connect(function(player)
+		holding[player] = nil
+	end)
+	prompt.Triggered:Connect(function(player)
+		if holding[player] == nil and self:Mod(player, modKey, false) then
+			return -- already completed by the fast path
+		end
+		holding[player] = nil
+		callback(player)
+	end)
+end
+
+function ClassService:Init(services)
+	S = services
+end
+
+function ClassService:Start()
+	Net.on("SelectClass", function(player, classId)
+		self:Select(player, classId)
+	end)
+	Players.PlayerAdded:Connect(function(player)
+		task.spawn(function()
+			-- restore the last class from the profile
+			for _ = 1, 40 do
+				local profile = S.DataManager:Get(player)
+				if profile then
+					player:SetAttribute("Class", if ClassConfig.isValid(profile.class) then profile.class else "Universal")
+					return
+				end
+				task.wait(0.5)
+			end
+			player:SetAttribute("Class", "Universal")
+		end)
+	end)
+	task.spawn(function()
+		while true do
+			task.wait(2.5)
+			if S.MonsterAI:IsActive() then
+				for _, player in S.GameManager:GetAlivePlayers() do
+					if self:Mod(player, "intel", false) then
+						player:SetAttribute("Intel", self:IntelFor(player))
+					end
+				end
+			end
+		end
+	end)
+end
+
+return ClassService
