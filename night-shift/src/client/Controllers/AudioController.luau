@@ -79,6 +79,8 @@ local function findMonster(): Model?
 end
 
 local STATE_WEIGHT = {
+	IDLE = 0.04,
+	RECOVER = 0.3,
 	PATROL = 0,
 	LISTENING = 0.08,
 	SEARCHING = 0.12,

@@ -60,13 +60,29 @@ function MonsterBuilder.build(parent: Instance, cf: CFrame): Model
 	local pelvis = limb(model, "Pelvis", Vector3.new(2.4, 1.4, 1.3), SKIN_DARK)
 	local torso = limb(model, "Torso", Vector3.new(2.6, 3.6, 1.4))
 	local chest = limb(model, "Chest", Vector3.new(3.4, 2.4, 1.9))
-	local head = limb(model, "Head", Vector3.new(1.6, 2.4, 2.3))
+	local head = limb(model, "Head", Vector3.new(1.5, 2.2, 2.6))
+	local neckPart = limb(model, "NeckSegment", Vector3.new(0.9, 1.6, 0.9), SKIN_DARK)
 	local jaw = limb(model, "Jaw", Vector3.new(1.4, 0.5, 2.0), SKIN_DARK)
 
 	joint("Root", root, pelvis, CFrame.new(0, 0, 0), CFrame.new(0, 0, 0))
 	joint("Waist", pelvis, torso, CFrame.new(0, 0.6, 0) * CFrame.Angles(math.rad(-18), 0, 0), CFrame.new(0, -1.8, 0))
 	joint("Spine", torso, chest, CFrame.new(0, 1.7, 0) * CFrame.Angles(math.rad(-14), 0, 0), CFrame.new(0, -1.0, 0))
-	joint("Neck", chest, head, CFrame.new(0, 1.0, -0.5) * CFrame.Angles(math.rad(10), 0, 0), CFrame.new(0, -1.1, 0.3))
+	-- two-segment neck: the head can crane forward and twist independently
+	joint("Neck", chest, neckPart, CFrame.new(0, 1.0, -0.6) * CFrame.Angles(math.rad(-25), 0, 0), CFrame.new(0, -0.7, 0))
+	joint("Skull", neckPart, head, CFrame.new(0, 0.7, 0) * CFrame.Angles(math.rad(30), 0, 0), CFrame.new(0, -0.9, 0.5))
+	-- hearing organs: big membranous "ears" that flare when it listens
+	for _, side in { -1, 1 } do
+		local ear = Builder.wedge({ Name = if side < 0 then "LeftEar" else "RightEar", Size = Vector3.new(0.08, 2.2, 1.6), Color = Color3.fromRGB(190, 120, 120), Anchored = false, Massless = true, Parent = model })
+		ear.Material = Enum.Material.SmoothPlastic
+		ear.Transparency = 0.25
+		joint(if side < 0 then "LeftEarJoint" else "RightEarJoint", head, ear, CFrame.new(side * 0.8, 0.3, 0.4) * CFrame.Angles(0, side * math.rad(25), 0), CFrame.new(0, -0.6, 0.5))
+	end
+	-- vertebrae ridge along the hunched back
+	for i = 1, 5 do
+		local ridge = Builder.wedge({ Name = "Ridge", Size = Vector3.new(0.3, 0.45, 0.6), Color = SKIN_DARK, Anchored = false, Massless = true, Parent = model })
+		local host = if i <= 2 then chest else torso
+		joint("RidgeJoint", host, ridge, CFrame.new(0, (if i <= 2 then 0.9 - i * 0.6 else 1.6 - (i - 2) * 0.9), 0.75) * CFrame.Angles(0, math.pi, 0), CFrame.identity)
+	end
 	joint("JawJoint", head, jaw, CFrame.new(0, -1.1, 0.5), CFrame.new(0, 0.2, 0.8))
 
 	-- face: no eyes, a vertical slit of teeth, dark wet mouth

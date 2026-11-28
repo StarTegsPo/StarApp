@@ -126,6 +126,44 @@ T.test("day 5 monster hears farther than day 1", function()
 	T.eq(day1, "PATROL", "day 1")
 	T.eq(day5, "LISTENING", "day 5")
 end)
+T.test("it hears better standing still than while chasing (self-noise)", function()
+	spawnMonster()
+	S.MonsterAI:ForceState("IDLE")
+	local idle = S.MonsterAI:Debug().sensitivity
+	S.MonsterAI:ForceState("CHASE")
+	local chasing = S.MonsterAI:Debug().sensitivity
+	T.ok(idle > chasing * 1.4, string.format("idle %.2f vs chase %.2f", idle, chasing))
+end)
+T.test("zone heat remembers which area was noisy", function()
+	local p = spawnMonster()
+	for _ = 1, 3 do hear(p, R.Vector3.new(30, 0, 0), 0.4, "Event", nil) end
+	local MapLayout = requireModule(Shared.Config.MapLayout)
+	local zone = MapLayout.zoneAt(p + R.Vector3.new(30, 0, 0))
+	T.eq(S.MonsterAI:Debug().hottestZone, zone and zone.id, "hottest zone")
+end)
+T.test("hearing someone get into a nearby hiding spot marks it suspicious (only when audible)", function()
+	S.MonsterAI:Spawn(1, Difficulty.get("Normal"), {})
+	S.MonsterAI:SetGrace(-1)
+	local spot = layout.hideSpots[1]
+	local inside = spot:FindFirstChild("Inside").Position
+	local model = R.workspace:FindFirstChild("Monster"):GetChildren()[1]
+	-- far away: the locker door is not heard
+	model:PivotTo(R.CFrame.new(inside + R.Vector3.new(80, 4, 0)))
+	hear(inside, R.Vector3.new(0, 0, 0), 0.22, "Hide", fakePlayer)
+	T.eq(S.MonsterAI:Debug().suspicious, 0, "not heard from 80 studs")
+	-- 15 studs away: it hears the door and remembers the spot
+	model:PivotTo(R.CFrame.new(inside + R.Vector3.new(15, 4, 0)))
+	hear(inside, R.Vector3.new(0, 0, 0), 0.22, "Hide", fakePlayer)
+	T.ok(S.MonsterAI:Debug().suspicious >= 1, "spot marked")
+end)
+T.test("losing the chased player leads to a search or an ambush, never back to patrol", function()
+	local p = spawnMonster()
+	for _ = 1, 3 do hear(p, R.Vector3.new(20 + _ * 4, 0, 0), 0.68, "Movement", fakePlayer) end
+	T.eq(S.MonsterAI:GetState(), "CHASE")
+	S.MonsterAI:Step() -- the fake player is not an active match player -> target lost
+	local st = S.MonsterAI:GetState()
+	T.ok(st == "SEARCHING" or st == "LISTENING", "state after losing target: " .. st)
+end)
 S.MonsterAI:Despawn()
 
 local failures = T.summary()

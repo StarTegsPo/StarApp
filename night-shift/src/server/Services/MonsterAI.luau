@@ -25,6 +25,8 @@ local Hearing = require(Shared.Util.Hearing)
 local AudioPlayer = require(Shared.Util.AudioPlayer)
 local MatchState = require(script.Parent.MatchState)
 local MonsterBuilder = require(script.Parent.Parent.World.MonsterBuilder)
+local MapLayout = require(Shared.Config.MapLayout)
+local B = MonsterConfig.Behaviour
 
 local MonsterAI = {}
 local S: any
@@ -64,6 +66,12 @@ local listen: { untilTime: number, idle: boolean, resume: string }? = nil
 local patrolGoal: Vector3? = nil
 local returnGoal: Vector3? = nil
 local nextIdleListen = 0
+local heat: { [string]: { value: number, time: number, position: Vector3 } } = {} -- zone memory
+local suspicious: { [Model]: number } = {} -- hiding spots it heard someone use
+local trail: { Vector3 } = {} -- last positions heard from the chased player
+local idleUntil = 0
+local recoverUntil = 0
+local fallbackUsed = false
 local lastAttackPosition: Vector3? = nil
 local attackCooldownUntil = 0
 
@@ -127,6 +135,7 @@ local function sensitivity(): number
 	if modifiers.powerOut then
 		s *= MonsterConfig.Hearing.PowerOutageBonus
 	end
+	s *= MonsterConfig.Hearing.SelfNoise[state] or 1
 	return s
 end
 
@@ -140,7 +149,19 @@ local function playSound(key: string, volume: number?)
 	end
 end
 
+local function heatOf(zoneId: string): number
+	local entry = heat[zoneId]
+	if not entry then
+		return 0
+	end
+	return entry.value * 0.5 ^ ((now() - entry.time) / MonsterConfig.Heat.HalfLife)
+end
+
 local function remember(position: Vector3, strength: number)
+	local zone = MapLayout.zoneAt(position)
+	if zone then
+		heat[zone.id] = { value = heatOf(zone.id) + strength, time = now(), position = position }
+	end
 	table.insert(memory, 1, { position = position, time = now(), strength = strength })
 	while #memory > T.MemorySize do
 		table.remove(memory)
@@ -168,6 +189,12 @@ local function refreshIgnoreList()
 	raycastParams.FilterDescendantsInstances = ignore
 end
 
+local function setFocus(position: Vector3?)
+	if monster then
+		monster:SetAttribute("FocusPoint", position)
+	end
+end
+
 local function setState(newState: string)
 	if state == newState then
 		return
@@ -180,7 +207,7 @@ local function setState(newState: string)
 	if humanoid then
 		humanoid.WalkSpeed = MonsterConfig.speedFor(newState, day, speedMultiplier())
 		-- the AI turns the body itself while standing still (listening / attacking)
-		humanoid.AutoRotate = not (newState == ST.Listening or newState == ST.Attack)
+		humanoid.AutoRotate = not (newState == ST.Listening or newState == ST.Attack or newState == ST.Idle or newState == ST.Recover)
 	end
 	if newState == ST.Chase then
 		playSound("MonsterScreech")
@@ -242,16 +269,35 @@ local function moveTo(goal: Vector3, recompute: number, arriveDistance: number?)
 	if goalChanged then
 		pathGoal = goal
 		pathFailed = false
+		fallbackUsed = false
 		waypoints = {}
 		computePath(goal)
 	elseif now() - lastPathCompute > recompute and not computing then
 		computePath(goal)
 	end
 	if pathFailed then
-		-- direct approach when close, otherwise give up on this goal
+		-- direct approach when close
 		if horizontalDistance(root.Position, goal) < 30 then
 			humanoid:MoveTo(goal)
 			return "moving"
+		end
+		-- otherwise try once to reach the closest patrol waypoint to that goal
+		if not fallbackUsed then
+			fallbackUsed = true
+			local alternative = nil
+			local best = math.huge
+			for _, wp in S.Layout.waypoints do
+				local d = (wp.position - goal).Magnitude
+				if d < best and d > 3 then
+					best, alternative = d, wp.position
+				end
+			end
+			if alternative and best < 60 then
+				pathFailed = false
+				waypoints = {}
+				computePath(alternative)
+				return "moving"
+			end
 		end
 		return "failed"
 	end
@@ -307,6 +353,27 @@ end
 
 local function pickPatrolGoal(): Vector3
 	local position = if root then root.Position else Vector3.zero
+	-- zone heat: drift toward the area that was noisiest recently
+	if rng:NextNumber() < MonsterConfig.Heat.PatrolBias then
+		local hottest, hottestValue = nil, MonsterConfig.Heat.MinHeat
+		for zoneId, entry in heat do
+			local value = heatOf(zoneId)
+			if value > hottestValue then
+				hottest, hottestValue = entry, value
+			end
+		end
+		if hottest then
+			local candidates = {}
+			for _, wp in S.Layout.waypoints do
+				if (wp.position - hottest.position).Magnitude < 90 and (wp.position - position).Magnitude > 25 then
+					table.insert(candidates, wp.position)
+				end
+			end
+			if #candidates > 0 then
+				return candidates[rng:NextInteger(1, #candidates)]
+			end
+		end
+	end
 	-- 35%: revisit a remembered sound location
 	if #memory > 0 and rng:NextNumber() < 0.35 then
 		local fresh = {}
@@ -347,10 +414,14 @@ local function beginSearch(center: Vector3)
 	local spots = {}
 	local chance = MonsterConfig.HideSpotCheckChance + MonsterConfig.HideSpotCheckChancePerDay * (day - 1)
 	for _, spot in S.HidingManager:SpotsNear(center, MonsterConfig.HideSpotCheckRadius) do
-		if rng:NextNumber() < chance then
+		local heardAt = suspicious[spot]
+		if heardAt and now() - heardAt < MonsterConfig.Hearing.SuspicionMemory then
+			table.insert(spots, 1, spot) -- it HEARD someone get in there: check it first
+		elseif rng:NextNumber() < chance then
 			table.insert(spots, spot)
 		end
 	end
+	setFocus(center)
 	search = {
 		center = center,
 		points = points,
@@ -365,6 +436,7 @@ end
 
 local function startChase(player: Player, position: Vector3)
 	chase = { player = player, lastHeard = position, lastHeardTime = now() }
+	trail = { position }
 	target = nil
 	pendingInvestigate = nil
 	search = nil
@@ -444,6 +516,11 @@ local function onNoise(event: any)
 		return
 	end
 	remember(event.position, strength)
+	if event.kind == "Hide" and strength >= MonsterConfig.Hearing.SuspiciousHideStrength then
+		for _, spot in S.HidingManager:SpotsNear(event.position, 6) do
+			suspicious[spot] = t
+		end
+	end
 
 	-- chase logic: only sounds produced by a player's body/cart can make it hunt that player
 	local source: Player? = event.source
@@ -462,6 +539,11 @@ local function onNoise(event: any)
 		if source == chase.player then
 			chase.lastHeard = event.position
 			chase.lastHeardTime = t
+			table.insert(trail, event.position)
+			if #trail > 8 then
+				table.remove(trail, 1)
+			end
+			setFocus(event.position)
 		elseif source and isPersonal and threatValue > ((threat[chase.player] and threat[chase.player].value) or 0) * 1.3 then
 			startChase(source, event.position) -- a louder victim
 		end
@@ -475,7 +557,8 @@ local function onNoise(event: any)
 
 	if strength >= A.InvestigateThreshold then
 		local candidate: Target = { position = event.position, strength = strength, time = t, source = source }
-		if state == ST.Patrol or state == ST.Return then
+		setFocus(event.position)
+		if state == ST.Patrol or state == ST.Return or state == ST.Idle then
 			pendingInvestigate = candidate
 			startListening(rng:NextNumber(T.ListenDuration[1], T.ListenDuration[2]), false, ST.Investigate)
 		elseif state == ST.Listening then
@@ -502,7 +585,10 @@ local function checkContact(): boolean
 	if not root or now() < attackCooldownUntil then
 		return false
 	end
-	local range = if state == ST.Patrol or state == ST.Listening or state == ST.Return then MonsterConfig.Attack.PatrolBumpRange else MonsterConfig.Attack.Range
+	if state == ST.Recover then
+		return false
+	end
+	local range = if state == ST.Patrol or state == ST.Listening or state == ST.Return or state == ST.Idle then MonsterConfig.Attack.PatrolBumpRange else MonsterConfig.Attack.Range
 	for _, player in S.GameManager:GetAlivePlayers() do
 		if player:GetAttribute("Hidden") or S.HealthManager:IsInvulnerable(player) then
 			continue
@@ -532,8 +618,26 @@ local function updatePatrol()
 		patrolGoal = pickPatrolGoal()
 	end
 	local status = moveTo(patrolGoal :: Vector3, T.PathRecomputeDefault, 6)
-	if status ~= "moving" then
+	if status == "arrived" and rng:NextNumber() < B.IdleChance then
+		-- pause at the patrol point: breathing, sniffing (it hears better when still)
+		patrolGoal = nil
+		idleUntil = now() + rng:NextNumber(B.IdleDuration[1], B.IdleDuration[2])
+		stopMoving()
+		setState(ST.Idle)
+	elseif status ~= "moving" then
 		patrolGoal = pickPatrolGoal()
+	end
+end
+
+local function updateIdle()
+	if now() >= idleUntil then
+		setState(ST.Patrol)
+	end
+end
+
+local function updateRecover()
+	if now() >= recoverUntil then
+		startReturn(lastAttackPosition)
 	end
 end
 
@@ -637,6 +741,28 @@ local function updateSearching()
 	end
 end
 
+-- Lost the chased player: guess where the sound trail was heading (fair - it
+-- only uses positions it HEARD), then either search there or wait in ambush.
+local function loseTarget(last: Vector3)
+	chase = nil
+	local guess = last
+	if #trail >= 2 then
+		local direction = flat(trail[#trail] - trail[math.max(1, #trail - 3)])
+		if direction.Magnitude > 2 then
+			guess = last + direction.Unit * B.TrailLead
+		end
+	end
+	trail = {}
+	if rng:NextNumber() < B.AmbushChance then
+		-- ambush: stand still near the last sound with heightened hearing
+		pendingInvestigate = { position = guess, strength = 0.05, time = now(), source = nil }
+		startListening(rng:NextNumber(B.AmbushDuration[1], B.AmbushDuration[2]), false, ST.Investigate)
+		setFocus(guess)
+	else
+		beginSearch(guess)
+	end
+end
+
 local function updateChase()
 	if not chase then
 		startReturn(nil)
@@ -644,28 +770,21 @@ local function updateChase()
 	end
 	local victim = chase.player
 	if not victim.Parent or not S.GameManager:IsPlayerActive(victim) then
-		beginSearch(chase.lastHeard)
-		chase = nil
+		loseTarget(chase.lastHeard)
 		return
 	end
 	if now() - chase.lastHeardTime > T.ChaseLoseTargetAfter then
-		local last = chase.lastHeard
-		chase = nil
-		beginSearch(last)
+		loseTarget(chase.lastHeard)
 		return
 	end
 	local status = moveTo(chase.lastHeard, T.PathRecomputeChase, 3)
 	if status == "arrived" then
 		-- reached the last sound: if nothing new for a moment, start searching
 		if now() - chase.lastHeardTime > 1.4 then
-			local last = chase.lastHeard
-			chase = nil
-			beginSearch(last)
+			loseTarget(chase.lastHeard)
 		end
 	elseif status == "failed" then
-		local last = chase.lastHeard
-		chase = nil
-		beginSearch(last)
+		loseTarget(chase.lastHeard)
 	end
 end
 
@@ -694,7 +813,9 @@ local function updateAttack()
 		for player in threat do
 			threat[player] = nil
 		end
-		startReturn(where)
+		lastAttackPosition = where
+		recoverUntil = now() + B.RecoverDuration
+		setState(ST.Recover)
 	end
 end
 
@@ -751,7 +872,11 @@ local function think()
 			return
 		end
 	end
-	if state == ST.Patrol then
+	if state == ST.Idle then
+		updateIdle()
+	elseif state == ST.Recover then
+		updateRecover()
+	elseif state == ST.Patrol then
 		updatePatrol()
 	elseif state == ST.Listening then
 		updateListening()
@@ -840,6 +965,9 @@ function MonsterAI:Spawn(dayNumber: number, difficultyPreset: any, avoidPosition
 	-- reset brain
 	memory = {}
 	threat = {}
+	heat = {}
+	suspicious = {}
+	trail = {}
 	target, pendingInvestigate, chase, search, attack, listen = nil, nil, nil, nil, nil, nil
 	patrolGoal, returnGoal = nil, nil
 	state = ""
@@ -900,6 +1028,42 @@ end
 function MonsterAI:SetGrace(seconds: number)
 	graceUntil = now() + seconds
 	attackCooldownUntil = graceUntil
+end
+
+-- debug / tests -----------------------------------------------------------
+function MonsterAI:Debug(): any
+	local hottest, hottestValue = nil, 0
+	for zoneId in heat do
+		local value = heatOf(zoneId)
+		if value > hottestValue then
+			hottest, hottestValue = zoneId, value
+		end
+	end
+	local suspiciousCount = 0
+	for _ in suspicious do
+		suspiciousCount += 1
+	end
+	return {
+		state = state,
+		hottestZone = hottest,
+		suspicious = suspiciousCount,
+		searchHideSpots = if search then #search.hideSpots else 0,
+		firstSearchSpot = if search and search.hideSpots[1] then search.hideSpots[1] else nil,
+		sensitivity = sensitivity(),
+		chasing = chase ~= nil,
+	}
+end
+
+function MonsterAI:ForceState(name: string)
+	state = ""
+	if name == ST.Idle then
+		idleUntil = now() + 60
+	end
+	setState(name)
+end
+
+function MonsterAI:Step()
+	think()
 end
 
 function MonsterAI:GetState(): string

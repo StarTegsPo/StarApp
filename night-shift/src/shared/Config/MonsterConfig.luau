@@ -6,6 +6,7 @@ local MonsterConfig = {}
 MonsterConfig.Name = "The Stocker"
 
 MonsterConfig.States = {
+	Idle = "IDLE",
 	Patrol = "PATROL",
 	Listening = "LISTENING",
 	Investigate = "INVESTIGATE",
@@ -13,10 +14,13 @@ MonsterConfig.States = {
 	Chase = "CHASE",
 	Attack = "ATTACK",
 	Return = "RETURN",
+	Recover = "RECOVER",
 }
 
 -- WalkSpeed per state on day 1. perDay is added for every day after the first.
 MonsterConfig.Speed = {
+	IDLE = { base = 0, perDay = 0 },
+	RECOVER = { base = 0, perDay = 0 },
 	PATROL = { base = 8, perDay = 0.6 },
 	LISTENING = { base = 0, perDay = 0 },
 	INVESTIGATE = { base = 13, perDay = 0.9 },
@@ -35,6 +39,26 @@ MonsterConfig.Hearing = {
 	SearchingBonus = 1.25,
 	ChaseFocusBonus = 1.45, -- while chasing, target's sounds are heard better
 	PowerOutageBonus = 1.2,
+	-- its own movement masks what it hears: move while it moves, freeze while it is still
+	SelfNoise = { IDLE = 1.3, LISTENING = 1.0, PATROL = 1.0, SEARCHING = 1.0, INVESTIGATE = 0.92, RETURN = 0.95, CHASE = 0.85, ATTACK = 0.6, RECOVER = 1.1 },
+	SuspiciousHideStrength = 0.04, -- hearing someone enter a hiding spot this loud marks it
+	SuspicionMemory = 75, -- seconds a hiding spot stays suspicious
+}
+
+-- Zone "heat": the creature remembers WHICH AREAS were noisy (decays over time)
+MonsterConfig.Heat = {
+	HalfLife = 90, -- seconds
+	PatrolBias = 0.4, -- chance to patrol toward the hottest remembered zone
+	MinHeat = 0.15,
+}
+
+MonsterConfig.Behaviour = {
+	IdleChance = 0.3, -- chance to stop at a patrol point
+	IdleDuration = { 2.5, 5 },
+	RecoverDuration = 1.3, -- after an attack (shakes its head, catches its breath)
+	AmbushChance = 0.35, -- after losing a chase: stay still and listen instead of wandering
+	AmbushDuration = { 6, 9 },
+	TrailLead = 22, -- how far it guesses ahead along the last heard direction
 }
 
 MonsterConfig.Awareness = {

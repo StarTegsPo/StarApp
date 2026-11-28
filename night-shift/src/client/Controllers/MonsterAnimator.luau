@@ -1,19 +1,24 @@
 --!strict
 -- MonsterAnimator: procedural animation for The Stocker (client-side, visual only).
--- Reads the replicated "State" attribute + root velocity and poses the Motor6D
--- joints every frame:
---   PATROL/RETURN  slow lurching gait, swaying torso, head twitches
---   LISTENING      frozen, head cocked sideways, jittering, jaw ajar
---   INVESTIGATE    faster, head pushed forward
---   SEARCHING      slow, head sweeping, claws feeling the air
---   CHASE          low gallop, arms reaching forward, jaw wide
---   ATTACK         arms raise high and slam down
--- Only animates when within range of the camera (performance).
+-- Reads the replicated "State" + "FocusPoint" attributes and root velocity and
+-- poses the Motor6D joints every frame. Every pose blends smoothly into the next.
+--
+--   IDLE        slow heavy breathing, ears relaxed, occasional sniff
+--   PATROL      lurching gait synced to speed, swaying spine, head twitches
+--   LISTENING   frozen mid-step, head cocked toward the sound, ears flared, jaw ajar
+--   INVESTIGATE fast stalking walk, neck craned forward toward the sound
+--   SEARCHING   slow, head sweeping, claws feeling the air
+--   CHASE       low gallop, arms reaching forward, jaw wide
+--   ATTACK      rears up, arms raise high and slam down
+--   RECOVER     hunched, shaking the head, breathing hard
+--   RETURN      calm walk, ears folding back
+-- The head tracks FocusPoint (the position of the sound it heard - never a player).
 
 local RunService = game:GetService("RunService")
 
 local MonsterAnimator = {}
 
+type Pose = { lean: number, reach: number, jaw: number, ears: number, crane: number, breath: number }
 type Rig = {
 	model: Model,
 	root: BasePart,
@@ -22,13 +27,25 @@ type Rig = {
 	phase: number,
 	state: string,
 	stateTime: number,
-	lean: number,
-	reach: number,
-	jaw: number,
+	pose: Pose,
+	headYaw: number,
 }
 
 local rigs: { Rig } = {}
 local rad = math.rad
+
+-- target blend values per state
+local TARGETS: { [string]: Pose } = {
+	IDLE = { lean = 0.1, reach = 0, jaw = 0.1, ears = 0.2, crane = 0, breath = 1 },
+	PATROL = { lean = 0.15, reach = 0.05, jaw = 0.05, ears = 0.3, crane = 0.1, breath = 0.4 },
+	LISTENING = { lean = -0.1, reach = 0.15, jaw = 0.35, ears = 1, crane = 0.5, breath = 0.1 },
+	INVESTIGATE = { lean = 0.45, reach = 0.25, jaw = 0.2, ears = 0.8, crane = 0.8, breath = 0.3 },
+	SEARCHING = { lean = 0.25, reach = 0.55, jaw = 0.25, ears = 0.9, crane = 0.4, breath = 0.3 },
+	CHASE = { lean = 1, reach = 1, jaw = 0.85, ears = 0.1, crane = 0.6, breath = 0.2 },
+	ATTACK = { lean = 0.7, reach = 0, jaw = 1, ears = 0, crane = 0.3, breath = 0 },
+	RECOVER = { lean = 0.55, reach = 0, jaw = 0.4, ears = 0.4, crane = -0.2, breath = 1 },
+	RETURN = { lean = 0.1, reach = 0, jaw = 0.05, ears = 0.15, crane = 0, breath = 0.5 },
+}
 
 local function register(model: Model)
 	local root = model:WaitForChild("HumanoidRootPart", 5) :: BasePart?
@@ -39,14 +56,9 @@ local function register(model: Model)
 	local joints: { [string]: Motor6D } = {}
 	local base: { [string]: CFrame } = {}
 	for _, d in model:GetDescendants() do
-		if d:IsA("Motor6D") then
-			-- some joint names repeat (teeth, claws) - keep the first + index others
-			local key = d.Name
-			if joints[key] then
-				key = key .. "_" .. tostring(#d:GetFullName())
-			end
-			joints[key] = d
-			base[key] = d.C0
+		if d:IsA("Motor6D") and not joints[d.Name] then
+			joints[d.Name] = d
+			base[d.Name] = d.C0
 		end
 	end
 	table.insert(rigs, {
@@ -57,9 +69,8 @@ local function register(model: Model)
 		phase = 0,
 		state = model:GetAttribute("State") or "PATROL",
 		stateTime = os.clock(),
-		lean = 0,
-		reach = 0,
-		jaw = 0,
+		pose = table.clone(TARGETS.PATROL),
+		headYaw = 0,
 	})
 end
 
@@ -88,53 +99,65 @@ local function animate(rig: Rig, dt: number)
 	local swing = math.sin(p)
 	local swing2 = math.sin(p + math.pi)
 
-	-- targets per state
-	local targetLean, targetReach, targetJaw = 0, 0, 0.05
-	if state == "CHASE" then
-		targetLean, targetReach, targetJaw = 1, 1, 0.8
-	elseif state == "INVESTIGATE" then
-		targetLean, targetReach, targetJaw = 0.45, 0.25, 0.2
-	elseif state == "SEARCHING" then
-		targetLean, targetReach, targetJaw = 0.2, 0.55, 0.25
-	elseif state == "LISTENING" then
-		targetLean, targetReach, targetJaw = -0.15, 0.1, 0.35
-	elseif state == "ATTACK" then
-		targetLean, targetReach, targetJaw = 0.7, 0, 1
+	-- blend toward the state's target pose
+	local target = TARGETS[state] or TARGETS.PATROL
+	local k = math.clamp(dt * 5, 0, 1)
+	local pz = rig.pose
+	for key, value in target do
+		(pz :: any)[key] += (value - (pz :: any)[key]) * k
 	end
-	local k = math.clamp(dt * 6, 0, 1)
-	rig.lean += (targetLean - rig.lean) * k
-	rig.reach += (targetReach - rig.reach) * k
-	rig.jaw += (targetJaw - rig.jaw) * k
+
+	-- breathing: chest expands, shoulders rise
+	local breathRate = if state == "RECOVER" then 3.2 else 1.3
+	local breath = math.sin(t * breathRate) * 0.06 * pz.breath
 
 	-- spine / torso
 	local sway = math.sin(p * 0.5) * 0.12 * moving
-	pose(rig, "Waist", CFrame.Angles(rad(-12) * rig.lean, 0, sway))
-	pose(rig, "Spine", CFrame.Angles(rad(-14) * rig.lean + math.sin(p * 2) * 0.04 * moving, sway * 0.5, 0))
+	local rear = if state == "ATTACK" and since < 0.45 then -rad(25) * (since / 0.45) elseif state == "ATTACK" and since < 0.7 then -rad(25) + rad(45) * ((since - 0.45) / 0.25) else 0
+	pose(rig, "Waist", CFrame.Angles(rad(-12) * pz.lean + rear, 0, sway))
+	pose(rig, "Spine", CFrame.Angles(rad(-14) * pz.lean + breath + math.sin(p * 2) * 0.04 * moving, sway * 0.5, 0))
 
-	-- head
-	local headPitch, headYaw, headRoll = 0, 0, 0
+	-- head: track the focus point (the SOUND it heard), plus state flavour
+	local focus = rig.model:GetAttribute("FocusPoint")
+	local desiredYaw = 0
+	if typeof(focus) == "Vector3" and (state == "LISTENING" or state == "INVESTIGATE" or state == "SEARCHING" or state == "CHASE" or state == "IDLE") then
+		local localDir = rig.root.CFrame:PointToObjectSpace(focus)
+		desiredYaw = math.clamp(math.atan2(-localDir.X, -localDir.Z), -1.1, 1.1)
+	end
+	rig.headYaw += (desiredYaw - rig.headYaw) * math.clamp(dt * 3, 0, 1)
+	local headPitch, headYaw, headRoll = 0, rig.headYaw, 0
 	if state == "LISTENING" then
-		headRoll = rad(32) + math.noise(t * 3, 0.5) * 0.35
-		headYaw = math.noise(t * 1.5, 1.5) * 0.6
+		headRoll = rad(30) + math.noise(t * 3, 0.5) * 0.3
 		headPitch = math.noise(t * 8, 2.5) * 0.08 -- jitter
 	elseif state == "SEARCHING" then
-		headYaw = math.sin(t * 1.6) * 0.9
+		headYaw += math.sin(t * 1.6) * 0.7
 		headRoll = math.sin(t * 0.8) * 0.3
+	elseif state == "RECOVER" then
+		headYaw += math.sin(t * 14) * 0.35 * math.max(0, 1 - since) -- violent head shake
+		headPitch = rad(20)
+	elseif state == "IDLE" then
+		-- sniff: short upward jerks
+		local sniff = math.max(0, math.sin(t * 2.2)) ^ 8
+		headPitch = -sniff * 0.25
+		headRoll = math.noise(t * 0.7, 4) * 0.25
 	else
-		-- random twitches
 		local twitch = math.noise(t * 2.3, 9.1)
 		headRoll = if math.abs(twitch) > 0.35 then twitch * 0.9 else twitch * 0.15
-		headPitch = rad(18) * rig.lean
+		headPitch = rad(18) * pz.lean
 	end
-	pose(rig, "Neck", CFrame.Angles(headPitch, headYaw, headRoll))
-	pose(rig, "JawJoint", CFrame.Angles(rad(35) * rig.jaw + math.sin(t * 20) * 0.04 * rig.jaw, 0, 0))
+	pose(rig, "Neck", CFrame.Angles(rad(-20) * pz.crane, headYaw * 0.4, 0))
+	pose(rig, "Skull", CFrame.Angles(headPitch + rad(15) * pz.crane, headYaw * 0.6, headRoll))
+	pose(rig, "JawJoint", CFrame.Angles(rad(35) * pz.jaw + math.sin(t * 20) * 0.04 * pz.jaw, 0, 0))
+	-- ears flare open when it focuses on sounds, fold back when it runs
+	local flutter = math.sin(t * 11) * 0.06 * pz.ears
+	pose(rig, "LeftEarJoint", CFrame.Angles(0, -rad(55) * pz.ears - flutter, 0))
+	pose(rig, "RightEarJoint", CFrame.Angles(0, rad(55) * pz.ears + flutter, 0))
 
 	-- arms
-	local armSwing = 0.5 * moving * (1 - rig.reach * 0.6)
-	local reachPitch = rad(-75) * rig.reach
+	local armSwing = 0.5 * moving * (1 - pz.reach * 0.6)
+	local reachPitch = rad(-75) * pz.reach
 	local attackPitch = 0
 	if state == "ATTACK" then
-		-- windup (raise) then slam
 		if since < 0.45 then
 			attackPitch = rad(-160) * (since / 0.45)
 		elseif since < 0.65 then
@@ -143,23 +166,25 @@ local function animate(rig: Rig, dt: number)
 			attackPitch = rad(40)
 		end
 	end
+	local dangle = if state == "IDLE" or state == "RECOVER" then math.sin(t * 1.3) * 0.08 else 0
 	for _, side in { -1, 1 } do
 		local prefix = if side < 0 then "Left" else "Right"
 		local s = if side < 0 then swing else swing2
 		local feel = if state == "SEARCHING" then math.sin(t * 3 + side) * 0.35 else 0
-		pose(rig, prefix .. "Shoulder", CFrame.Angles(s * armSwing + reachPitch + attackPitch + feel, 0, side * (rad(8) + rig.reach * rad(10))))
-		pose(rig, prefix .. "Elbow", CFrame.Angles(rad(-25) - rig.reach * rad(20) - math.max(0, -s) * 0.4 * moving, 0, 0))
+		pose(rig, prefix .. "Shoulder", CFrame.Angles(s * armSwing + reachPitch + attackPitch + feel + dangle, 0, side * (rad(8) + pz.reach * rad(10) + breath)))
+		pose(rig, prefix .. "Elbow", CFrame.Angles(rad(-25) - pz.reach * rad(20) - math.max(0, -s) * 0.4 * moving, 0, 0))
 		pose(rig, prefix .. "Wrist", CFrame.Angles(math.sin(t * 6 + side) * 0.12, 0, 0))
 	end
 
-	-- legs
+	-- legs: gait amplitude follows real speed so feet don't skate
 	local legSwing = (if state == "CHASE" then 0.85 else 0.55) * math.clamp(moving, 0, 1.2)
+	local crouch = if state == "LISTENING" or state == "RECOVER" then rad(12) else 0
 	for _, side in { -1, 1 } do
 		local prefix = if side < 0 then "Left" else "Right"
 		local s = if side < 0 then swing2 else swing
-		pose(rig, prefix .. "Hip", CFrame.Angles(s * legSwing - rig.lean * rad(15), 0, 0))
-		pose(rig, prefix .. "Knee", CFrame.Angles(math.max(0, -math.cos(p + (if side < 0 then math.pi else 0))) * legSwing * 1.2 + rig.lean * rad(10), 0, 0))
-		pose(rig, prefix .. "Ankle", CFrame.Angles(-s * legSwing * 0.4, 0, 0))
+		pose(rig, prefix .. "Hip", CFrame.Angles(s * legSwing - pz.lean * rad(15) - crouch, 0, 0))
+		pose(rig, prefix .. "Knee", CFrame.Angles(math.max(0, -math.cos(p + (if side < 0 then math.pi else 0))) * legSwing * 1.2 + pz.lean * rad(10) + crouch * 1.6, 0, 0))
+		pose(rig, prefix .. "Ankle", CFrame.Angles(-s * legSwing * 0.4 - crouch * 0.6, 0, 0))
 	end
 end
 
