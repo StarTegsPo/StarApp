@@ -26,7 +26,7 @@ camera.ViewportSize = R.Vector2.new(1366, 768)
 camera.CFrame = R.CFrame.new(0, 10, 0)
 rawset(R.workspace, "CurrentCamera", camera)
 
-local ORDER = { "SettingsController", "UIController", "NoiseController", "InteractionController", "CameraController", "AudioController", "MonsterAnimator", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController" }
+local ORDER = { "SettingsController", "UIController", "NoiseController", "InteractionController", "CameraController", "AudioController", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController" }
 local C = {}
 T.test("client controllers load", function()
 	for _, name in ORDER do
@@ -101,6 +101,19 @@ T.test("settings, pause, transition", function()
 	Transition.play("DAY 1", "Collect 5 products", 4)
 	Transition.blink(0.2)
 	Transition.clear()
+end)
+
+T.test("notes, archive, objective, breath and captions", function()
+	local NoteUI = requireModule(UI.Screens.NoteUI)
+	NoteUI.show("N01", true)
+	NoteUI.hide()
+	NoteUI.showArchive({ N01 = true, N07 = true })
+	NoteUI.hideArchive()
+	GameHUD.updateObjective()
+	GameHUD.updateBreath()
+	GameHUD.caption("[Clicking nearby - close, left]")
+	C.AudioController:Caption("test", "Footsteps", R.Vector3.new(10, 0, 0), 0)
+	T.ok(C.LightingController:GetStateName() == "Outside")
 end)
 
 local failures = T.summary()

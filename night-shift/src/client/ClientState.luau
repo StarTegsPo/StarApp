@@ -28,6 +28,9 @@ local store: { [string]: any } = {
 		uiScale = 1,
 		showNoiseNumbers = true,
 		fieldOfView = 75,
+		ambientVolume = 0.8,
+		monsterVolume = 1,
+		captions = false,
 	},
 	lobby = nil,
 	screen = "Menu", -- Menu | Lobby | Game | Spectate

@@ -32,6 +32,10 @@
       "$className": "Workspace",
       "$properties": { "StreamingEnabled": false }
     },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": { "Technology": "Future" }
+    },
     "SoundService": {
       "$className": "SoundService",
       "$properties": { "RespectFilteringEnabled": true }

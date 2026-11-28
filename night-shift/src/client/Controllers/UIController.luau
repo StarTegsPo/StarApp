@@ -26,6 +26,7 @@ local PauseMenu = require(UI.Screens.PauseMenu)
 local SettingsUI = require(UI.Screens.SettingsUI)
 local ResultsUI = require(UI.Screens.ResultsUI)
 local Transition = require(UI.Screens.Transition)
+local NoteUI = require(UI.Screens.NoteUI)
 
 local C = UIConfig.Colors
 local F = UIConfig.Fonts
@@ -86,6 +87,7 @@ function UIController:OpenLobby()
 		return
 	end
 	MainMenu.hide()
+	NoteUI.hideArchive()
 	lobbyHint.Visible = false
 	LobbyUI.show()
 	ClientState.set("screen", "Lobby")
@@ -150,6 +152,11 @@ local EVENT_BANNERS = {
 	Frenzy = { "IT IS ENRAGED", "Time is up. Finish the list. Get out.", C.RedBright },
 	QuotaComplete = { "LIST COMPLETE", "Clock out at the TIME CLOCK by the entrance", C.Green },
 	HideCheck = { "DON'T. MOVE.", nil, C.RedBright },
+	Restless = { "IT'S RESTLESS", "It roams faster and follows the noise", C.Amber },
+	PAMusic = { "", nil, nil },
+	Anomaly = { "", nil, nil },
+	Phantom = { "", nil, nil },
+	LightsSweep = { "", nil, nil },
 }
 
 local function onMatchEvent(name: string, data: any)
@@ -185,6 +192,8 @@ function UIController:Start()
 	local pauseRoot = makeScreen("PauseMenu", 40, playerGui)
 	local resultsRoot = makeScreen("ResultsUI", 45, playerGui)
 	local settingsRoot = makeScreen("SettingsUI", 50, playerGui)
+	local noteRoot = makeScreen("NoteUI", 47, playerGui)
+	NoteUI.build(noteRoot)
 	Transition.build(playerGui)
 
 	GameHUD.build(hudRoot)
@@ -195,6 +204,10 @@ function UIController:Start()
 		end,
 		onSettings = function()
 			self:OpenSettings()
+		end,
+		onArchive = function()
+			local profile = ClientState.get("profile")
+			NoteUI.showArchive(profile and profile.notes)
 		end,
 	})
 	LobbyUI.build(lobbyRoot, function()
@@ -261,6 +274,14 @@ function UIController:Start()
 		end
 	end)
 	Net.listen("MatchEvent", onMatchEvent)
+	Net.listen("ShowNote", function(noteId, isNew)
+		if type(noteId) == "string" then
+			NoteUI.show(noteId, isNew == true)
+			if isNew then
+				GameHUD.toast("NEW NOTE ADDED TO THE ARCHIVE", "success", 3)
+			end
+		end
+	end)
 	Net.listen("Died", function()
 		GameHUD.banner("YOU DIED", "Your crew is still out there. Watch over them.", C.RedBright)
 	end)

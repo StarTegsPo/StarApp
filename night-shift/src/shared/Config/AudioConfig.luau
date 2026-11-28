@@ -21,6 +21,7 @@ export type SoundDef = {
 	rollOff: number?, -- RollOffMaxDistance for 3D sounds
 	rollOffMin: number?,
 	effects: { string }?, -- names from AudioConfig.EffectPresets
+	group: string?, -- SoundGroup: SFX (default) | Monster | Ambient | UI | Music
 }
 
 local AudioConfig = {}
@@ -94,16 +95,20 @@ AudioConfig.Sounds = {
 	Puddle = { id = BUILTIN.Splash, volume = 0.4, speed = 1.6, rollOff = 50 },
 
 	-- Monster (3D, attached to the creature)
-	MonsterStep = { id = BUILTIN.Land, volume = 1.4, speed = 0.45, speedVariance = 0.08, rollOff = 130, rollOffMin = 12, effects = { "PitchDeep" } },
-	MonsterClick = { id = BUILTIN.Snap, volume = 1.4, speed = 0.55, speedVariance = 0.2, rollOff = 150, rollOffMin = 10, effects = { "Echo" } },
-	MonsterGrowl = { id = BUILTIN.Groan, volume = 1.6, speed = 0.32, speedVariance = 0.05, rollOff = 170, rollOffMin = 12, effects = { "HeavyGrit", "Cavern" } },
-	MonsterScreech = { id = BUILTIN.Groan, volume = 2.2, speed = 0.75, rollOff = 320, rollOffMin = 20, effects = { "HeavyGrit", "Chorus", "Cavern" } },
-	MonsterAttack = { id = BUILTIN.Explosion, volume = 1.6, speed = 0.55, rollOff = 120, effects = { "Grit" } },
-	MonsterSniff = { id = BUILTIN.Swoosh, volume = 1.2, speed = 0.4, rollOff = 80, rollOffMin = 8, effects = { "Grit" } },
-	MonsterBreath = { id = BUILTIN.Swim, volume = 0.9, speed = 0.35, looped = true, rollOff = 60, rollOffMin = 6, effects = { "PitchDeep", "Grit" } },
+	MonsterStep = { id = BUILTIN.Land, volume = 1.4, speed = 0.45, speedVariance = 0.08, rollOff = 130, rollOffMin = 12, effects = { "PitchDeep" }, group = "Monster" },
+	MonsterClick = { id = BUILTIN.Snap, volume = 1.4, speed = 0.55, speedVariance = 0.2, rollOff = 150, rollOffMin = 10, effects = { "Echo" }, group = "Monster" },
+	MonsterGrowl = { id = BUILTIN.Groan, volume = 1.6, speed = 0.32, speedVariance = 0.05, rollOff = 170, rollOffMin = 12, effects = { "HeavyGrit", "Cavern" }, group = "Monster" },
+	MonsterScreech = { id = BUILTIN.Groan, volume = 2.2, speed = 0.75, rollOff = 320, rollOffMin = 20, effects = { "HeavyGrit", "Chorus", "Cavern" }, group = "Monster" },
+	MonsterAttack = { id = BUILTIN.Explosion, volume = 1.6, speed = 0.55, rollOff = 120, effects = { "Grit" }, group = "Monster" },
+	MonsterSniff = { id = BUILTIN.Swoosh, volume = 1.2, speed = 0.4, rollOff = 80, rollOffMin = 8, effects = { "Grit" }, group = "Monster" },
+	MonsterBreath = { id = BUILTIN.Swim, volume = 0.9, speed = 0.35, looped = true, rollOff = 60, rollOffMin = 6, effects = { "PitchDeep", "Grit" }, group = "Monster" },
 
 	-- World / events
-	LightBuzz = { id = BUILTIN.Swim, volume = 0.15, speed = 4, looped = true, rollOff = 35, effects = { "Tinny", "Tremolo" } },
+	LightBuzz = { id = BUILTIN.Swim, volume = 0.15, speed = 4, looped = true, rollOff = 35, effects = { "Tinny", "Tremolo" }, group = "Ambient" },
+	PAJingle = { id = BUILTIN.Victory, volume = 0.45, speed = 0.55, looped = true, effects = { "Tinny", "Chorus", "BigRoom" }, group = "Ambient" },
+	PhantomSteps = { id = BUILTIN.Footstep, volume = 0.7, speed = 0.8, rollOff = 90, effects = { "Muffle", "BigRoom" }, group = "Ambient" },
+	PhantomKnock = { id = BUILTIN.Land, volume = 1, speed = 0.5, rollOff = 90, effects = { "Muffle", "Echo" }, group = "Ambient" },
+	AnomalySting = { id = BUILTIN.Groan, volume = 0.35, speed = 0.25, effects = { "Cavern", "Muffle" }, group = "Ambient" },
 	PowerDown = { id = BUILTIN.Explosion, volume = 0.9, speed = 0.25, effects = { "Cavern" } },
 	PowerUp = { id = BUILTIN.Ping, volume = 0.7, speed = 0.35, effects = { "Cavern" } },
 	Alarm = { id = BUILTIN.Ping, volume = 1.4, speed = 1.1, looped = true, rollOff = 400, rollOffMin = 40, effects = { "Tremolo", "BigRoom" } },
@@ -133,6 +138,12 @@ AudioConfig.ProceduralLayers = {
 	StoreHum = { id = BUILTIN.Swim, volume = 0.22, speed = 0.12, looped = true, effects = { "PitchDeep", "Muffle", "Cavern" } },
 	TensionDrone = { id = BUILTIN.Splash, volume = 0.0, speed = 0.08, looped = true, effects = { "PitchDeep", "Cavern", "Tremolo" } },
 	ChaseNoise = { id = BUILTIN.Fall, volume = 0.0, speed = 0.45, looped = true, effects = { "HeavyGrit", "Cavern" } },
+	-- zone ambience (crossfaded by the area the camera is in)
+	ZoneHall = { id = BUILTIN.Swim, volume = 0.12, speed = 3.2, looped = true, effects = { "Tinny", "Tremolo", "BigRoom" } }, -- fluorescent buzz
+	ZoneCold = { id = BUILTIN.Swim, volume = 0.3, speed = 0.18, looped = true, effects = { "PitchDeep", "Muffle", "Tremolo" } }, -- compressor hum
+	ZoneWarehouse = { id = BUILTIN.Fall, volume = 0.22, speed = 0.12, looped = true, effects = { "PitchDeep", "Cavern", "Muffle" } }, -- vents / wind
+	ZoneCorridor = { id = BUILTIN.Splash, volume = 0.16, speed = 0.1, looped = true, effects = { "PitchDeep", "Muffle", "Echo" } }, -- pipes
+	ZoneSmall = { id = BUILTIN.Splash, volume = 0.1, speed = 0.6, looped = true, effects = { "Muffle", "Echo" } }, -- dripping
 }
 
 return AudioConfig

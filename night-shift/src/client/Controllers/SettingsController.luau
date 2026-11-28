@@ -46,6 +46,12 @@ function SettingsController:Apply()
 	if sfx and sfx:IsA("SoundGroup") then
 		sfx.Volume = settings.sfxVolume
 	end
+	for name, value in { Ambient = settings.ambientVolume, Monster = settings.monsterVolume } do
+		local group = SoundService:FindFirstChild(name)
+		if group and group:IsA("SoundGroup") then
+			group.Volume = value * math.max(0.15, settings.sfxVolume)
+		end
+	end
 	local ui = SoundService:FindFirstChild("UI")
 	if ui and ui:IsA("SoundGroup") then
 		ui.Volume = math.max(0.2, settings.sfxVolume)

@@ -29,7 +29,6 @@ Net.Events = {
 	"LobbyUpdate", -- (snapshot)
 	"Notify", -- (text, kind, duration)
 	"ShowNote", -- (noteId, isNew)
-	"Caption", -- (text, kind, worldPosition?) accessibility captions
 	"Damage", -- (livesLeft, maxLives)
 	"Died",
 	"Results", -- (payload)

@@ -54,6 +54,14 @@ local bannerSub: TextLabel
 local spectateBar: Frame
 local spectateLabel: TextLabel
 local statusLabel: TextLabel
+local objectiveLabel: TextLabel
+local objectiveCard: Frame
+local listBar: Frame
+local breathCard: Frame
+local breathFill: Frame
+local breathHint: TextLabel
+local captionHolder: Frame
+local previousHave: { [string]: number } = {}
 GameHUD.MobileContainer = nil :: Frame?
 GameHUD.PauseButton = nil :: TextButton?
 
@@ -94,11 +102,21 @@ function GameHUD.build(parent: Frame)
 	timerLabel = Components.label({ Text = "00:00", Font = F.Mono, TextSize = 26, TextColor3 = C.White, Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(14, 40), Parent = dayCard })
 	statusLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 12, TextColor3 = C.Amber, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(10, 42), Parent = dayCard })
 
+	-- OBJECTIVE (always tells the crew what to do next) -------------------
+	objectiveCard = card({ Size = UDim2.fromOffset(0, 34), AutomaticSize = Enum.AutomaticSize.X, Position = UDim2.fromOffset(24, 154), Parent = root })
+	Components.padding(0, 12).Parent = objectiveCard
+	create("Frame", { Size = UDim2.new(0, 3, 1, -12), Position = UDim2.new(0, -8, 0, 6), BackgroundColor3 = C.RedBright, BorderSizePixel = 0, Parent = objectiveCard })
+	objectiveLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 14, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 34), TextWrapped = false, Parent = objectiveCard })
+
 	-- SHOPPING LIST -------------------------------------------------------
 	listFrame = card({ Size = UDim2.fromOffset(290, 60), AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.new(1, -24, 0, 68), AnchorPoint = Vector2.new(1, 0), Parent = root })
 	Components.padding(12).Parent = listFrame
 	Components.list(6).Parent = listFrame
 	listHeader = Components.label({ Text = "SHOPPING LIST", Font = F.Heading, TextSize = 15, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 1, Parent = listFrame })
+	local barTrack = create("Frame", { Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = C.PanelLight, BorderSizePixel = 0, LayoutOrder = 1, Parent = listFrame })
+	Components.corner(2).Parent = barTrack
+	listBar = create("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = C.Green, BorderSizePixel = 0, Parent = barTrack })
+	Components.corner(2).Parent = listBar
 	listRows = create("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 2, Parent = listFrame })
 	Components.list(4).Parent = listRows
 	listStatus = Components.label({ Text = "", Font = F.Bold, TextSize = 13, TextColor3 = C.Green, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3, Parent = listFrame })
@@ -155,6 +173,18 @@ function GameHUD.build(parent: Frame)
 	banner = Components.label({ Text = "", Font = F.Title, TextSize = 46, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = C.RedBright, Size = UDim2.new(1, 0, 0, 60), Position = UDim2.fromScale(0, 0.24), TextTransparency = 1, Parent = root })
 	bannerSub = Components.label({ Text = "", Font = F.Body, TextSize = 18, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = C.White, Size = UDim2.new(1, 0, 0, 26), Position = UDim2.new(0, 0, 0.24, 62), TextTransparency = 1, Parent = root })
 
+	-- BREATH (hidden) ------------------------------------------------------
+	breathCard = card({ Size = UDim2.fromOffset(300, 62), Position = UDim2.new(0.5, 0, 1, -170), AnchorPoint = Vector2.new(0.5, 1), Visible = false, Parent = root })
+	Components.label({ Text = "BREATH", Font = F.Heading, TextSize = 12, TextColor3 = C.TextDim, Size = UDim2.fromOffset(80, 14), Position = UDim2.fromOffset(14, 8), Parent = breathCard })
+	breathFill = bar(breathCard, UDim2.fromOffset(14, 28), UDim2.new(1, -28, 0, 8), C.White)
+	breathHint = Components.label({ Text = "", Font = F.Bold, TextSize = 12, TextColor3 = C.Amber, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 42), Parent = breathCard })
+
+	-- CAPTIONS (accessibility) ---------------------------------------------
+	captionHolder = create("Frame", { Size = UDim2.fromOffset(520, 120), Position = UDim2.new(0.5, 0, 1, -240), AnchorPoint = Vector2.new(0.5, 1), BackgroundTransparency = 1, Parent = parent })
+	local captionList = Components.list(4, Enum.FillDirection.Vertical, Enum.HorizontalAlignment.Center)
+	captionList.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	captionList.Parent = captionHolder
+
 	-- SPECTATOR -----------------------------------------------------------
 	spectateBar = card({ Size = UDim2.fromOffset(460, 70), Position = UDim2.new(0.5, 0, 1, -24), AnchorPoint = Vector2.new(0.5, 1), Visible = false, Parent = parent })
 	Components.label({ Text = "YOU ARE DEAD  ·  SPECTATING", Font = F.Heading, TextSize = 12, TextColor3 = C.RedBright, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 8), Parent = spectateBar })
@@ -195,6 +225,18 @@ function GameHUD.updateTimer()
 	statusLabel.Text = table.concat(status, " · ")
 end
 
+local DEPT_HINTS = {
+	Dairy = "dairy wall (west)",
+	Bakery = "bakery (back wall)",
+	Produce = "produce (south-west)",
+	Canned = "aisles 4-6",
+	Grains = "aisles 1-3",
+	Snacks = "aisles 7-9",
+	Drinks = "aisles 10-12 / cold drinks",
+	Meat = "meat & deli (back wall)",
+	Frozen = "frozen islands (west)",
+}
+
 function GameHUD.updateList()
 	for _, child in listRows:GetChildren() do
 		if child:IsA("Frame") then
@@ -208,38 +250,111 @@ function GameHUD.updateList()
 		local done = entry.have >= entry.need
 		collected += math.min(entry.have, entry.need)
 		total += entry.need
-		local rowFrame = create("Frame", { Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, LayoutOrder = i, Parent = listRows })
-		local chip = create("Frame", { Size = UDim2.fromOffset(38, 20), Position = UDim2.fromOffset(0, 2), BackgroundColor3 = if product then product.color else C.PanelLight, BorderSizePixel = 0, Parent = rowFrame })
+		local rowFrame = create("Frame", { Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1, LayoutOrder = i, Parent = listRows })
+		local chip = create("Frame", { Size = UDim2.fromOffset(38, 22), Position = UDim2.fromOffset(0, 4), BackgroundColor3 = if product then product.color else C.PanelLight, BorderSizePixel = 0, Parent = rowFrame })
 		Components.corner(4).Parent = chip
 		Components.label({ Text = if product then product.icon else "?", Font = F.Bold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = if product and (product.color.R + product.color.G + product.color.B) > 2 then C.Black else C.White, Size = UDim2.fromScale(1, 1), Parent = chip })
-		Components.label({
-			Text = if done then string.format('<s>%s</s>', if product then product.displayName else entry.id) else (if product then product.displayName else entry.id),
-			Font = F.Body,
-			TextSize = 15,
-			TextColor3 = if done then C.TextFaint else C.White,
-			Size = UDim2.new(1, -120, 1, 0),
-			Position = UDim2.fromOffset(48, 0),
-			Parent = rowFrame,
-		})
-		local carriedText = if (entry.carried or 0) > 0 then string.format(' <font color="#D7A546">+%d</font>', entry.carried) else ""
-		Components.label({
-			Text = (if done then "✓ " else "") .. string.format("%d/%d", entry.have, entry.need) .. carriedText,
+		local name = if product then product.displayName else entry.id
+		Components.label({ Text = if done then string.format("<s>%s</s>", name) else name, Font = F.Bold, TextSize = 14, TextColor3 = if done then C.TextFaint else C.White, Size = UDim2.new(1, -130, 0, 18), Position = UDim2.fromOffset(48, 0), TextWrapped = false, Parent = rowFrame })
+		Components.label({ Text = if product then (DEPT_HINTS[product.department] or product.department) else "", Font = F.Body, TextSize = 11, TextColor3 = C.TextFaint, Size = UDim2.new(1, -130, 0, 14), Position = UDim2.fromOffset(48, 18), TextWrapped = false, Parent = rowFrame })
+		local extras = {}
+		if (entry.cart or 0) > 0 and not done then
+			table.insert(extras, string.format('<font color="#8FB4E0">%d in cart</font>', entry.cart))
+		end
+		if (entry.carried or 0) > 0 then
+			table.insert(extras, string.format('<font color="#D7A546">%d in hands</font>', entry.carried))
+		end
+		local countLabel = Components.label({
+			Text = (if done then "✓ " else "") .. string.format("%d/%d", entry.have, entry.need) .. (if #extras > 0 then "\n" .. table.concat(extras, " ") else ""),
 			Font = F.Mono,
-			TextSize = 15,
+			TextSize = 13,
 			TextColor3 = if done then C.Green else C.White,
 			TextXAlignment = Enum.TextXAlignment.Right,
-			Size = UDim2.new(0, 70, 1, 0),
-			Position = UDim2.new(1, -70, 0, 0),
+			Size = UDim2.new(0, 120, 1, 0),
+			Position = UDim2.new(1, -120, 0, 0),
 			Parent = rowFrame,
 		})
+		-- completion pop: a product line just got finished
+		if done and (previousHave[entry.id] or 0) < entry.need then
+			local scale = create("UIScale", { Scale = 1.35, Parent = countLabel })
+			Components.tween(scale, TweenInfo.new(0.45, Enum.EasingStyle.Back), { Scale = 1 })
+			AudioPlayer.play("UIClick", nil, 0.8, AudioPlayer.Groups.UI)
+		end
+		previousHave[entry.id] = entry.have
 	end
-	listHeader.Text = string.format("SHOPPING LIST   %d / %d", collected, total)
+	if #required == 0 then
+		previousHave = {}
+	end
+	listHeader.Text = string.format("SHOPPING LIST   %d / %d SCANNED", collected, total)
+	Components.tween(listBar, UIConfig.Tween.Normal, { Size = UDim2.fromScale(if total > 0 then collected / total else 0, 1) })
 	if ClientState.match("QuotaComplete") then
 		listStatus.Text = "LIST COMPLETE · CLOCK OUT AT THE TIME CLOCK (ENTRANCE)"
 		listStatus.TextColor3 = C.Green
 	else
-		listStatus.Text = "Load products into a cart to count them"
+		listStatus.Text = "Products count once scanned in a checkout lane"
 		listStatus.TextColor3 = C.TextFaint
+	end
+end
+
+function GameHUD.updateObjective()
+	local text = ClientState.match("Objective") or ""
+	objectiveCard.Visible = text ~= ""
+	if objectiveLabel.Text ~= text then
+		objectiveLabel.Text = string.upper(text)
+		objectiveLabel.TextTransparency = 1
+		Components.tween(objectiveLabel, UIConfig.Tween.Slow, { TextTransparency = 0 })
+		local stroke = objectiveCard:FindFirstChildOfClass("UIStroke") :: UIStroke
+		stroke.Color = C.RedBright
+		stroke.Transparency = 0
+		Components.tween(stroke, TweenInfo.new(1.2), { Transparency = 0.5, Color = C.Stroke })
+	end
+end
+
+function GameHUD.updateBreath()
+	local hidden = player:GetAttribute("Hidden") == true
+	breathCard.Visible = hidden
+	if not hidden then
+		return
+	end
+	local breath = player:GetAttribute("Breath") or 100
+	breathFill.Size = UDim2.fromScale(math.clamp(breath / 100, 0, 1), 1)
+	breathFill.BackgroundColor3 = if breath < 30 then C.RedBright elseif player:GetAttribute("HoldingBreath") then C.Amber else C.White
+	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	if player:GetAttribute("MonsterNear") then
+		breathHint.Text = if player:GetAttribute("HoldingBreath") then "HOLDING YOUR BREATH..." elseif touch then "IT'S CLOSE - HOLD THE BREATH BUTTON" else "IT'S CLOSE - HOLD [SPACE] TO HOLD YOUR BREATH"
+		breathHint.TextColor3 = C.RedBright
+	else
+		breathHint.Text = "Stay still. Leave with [E]."
+		breathHint.TextColor3 = C.TextDim
+	end
+end
+
+function GameHUD.caption(text: string)
+	if not captionHolder then
+		return
+	end
+	local label = Components.label({ Text = text, Font = F.Bold, TextSize = 15, TextColor3 = C.White, BackgroundTransparency = 0.35, BackgroundColor3 = C.Black, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 24), TextWrapped = false, Parent = captionHolder })
+	Components.padding(2, 10).Parent = label
+	task.delay(3.5, function()
+		if label.Parent then
+			Components.tween(label, UIConfig.Tween.Normal, { TextTransparency = 1, BackgroundTransparency = 1 })
+			task.wait(0.3)
+			label:Destroy()
+		end
+	end)
+	local count = 0
+	for _, child in captionHolder:GetChildren() do
+		if child:IsA("TextLabel") then
+			count += 1
+		end
+	end
+	if count > 3 then
+		for _, child in captionHolder:GetChildren() do
+			if child:IsA("TextLabel") and child ~= label then
+				child:Destroy()
+				break
+			end
+		end
 	end
 end
 
@@ -304,11 +419,11 @@ function GameHUD.updateHints()
 	end
 	local lines = {}
 	if player:GetAttribute("Hidden") then
-		table.insert(lines, "<b>[E]</b> leave hiding spot  ·  stay still, stay quiet")
+		table.insert(lines, "<b>[Space]</b> hold breath  ·  <b>[E]</b> leave hiding spot")
 	else
 		table.insert(lines, "<b>[C]</b> sneak   <b>[Shift]</b> run   <b>[F]</b> flashlight")
 		if (player:GetAttribute("CarryCount") or 0) > 0 then
-			table.insert(lines, "<b>[G]</b> throw item (distraction)   <b>[R]</b> load into a cart")
+			table.insert(lines, "<b>[G]</b> throw item   <b>[R]</b> load into a cart / scan at a checkout")
 		end
 		if player:GetAttribute("Pushing") then
 			table.insert(lines, "<b>[Q]</b> release cart  ·  carts squeak - go slow")
@@ -432,6 +547,8 @@ function GameHUD.setVisible(visible: boolean)
 		GameHUD.updateDay()
 		GameHUD.updateTimer()
 		GameHUD.updateList()
+		GameHUD.updateObjective()
+		GameHUD.updateBreath()
 		GameHUD.updateHands()
 		GameHUD.updateLives(false)
 		GameHUD.updateStamina()
@@ -454,6 +571,8 @@ function GameHUD.connect()
 			GameHUD.updateTimer()
 		elseif attribute == "Required" or attribute == "QuotaComplete" then
 			GameHUD.updateList()
+		elseif attribute == "Objective" then
+			GameHUD.updateObjective()
 		end
 	end)
 	for _, attribute in { "Lives", "MaxLives" } do
@@ -463,6 +582,9 @@ function GameHUD.connect()
 	end
 	for _, attribute in { "Stamina", "Battery", "Flashlight", "MoveMode" } do
 		player:GetAttributeChangedSignal(attribute):Connect(GameHUD.updateStamina)
+	end
+	for _, attribute in { "Hidden", "Breath", "HoldingBreath", "MonsterNear" } do
+		player:GetAttributeChangedSignal(attribute):Connect(GameHUD.updateBreath)
 	end
 	for _, attribute in { "Carrying", "CarryCount", "Hidden", "Pushing" } do
 		player:GetAttributeChangedSignal(attribute):Connect(function()

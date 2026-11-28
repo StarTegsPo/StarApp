@@ -24,11 +24,62 @@ local S: any
 local player = Players.LocalPlayer
 local rng = Random.new()
 
-type Fixture = { part: BasePart, light: Light?, baseColor: Color3, baseBrightness: number, on: boolean, level: number, stateMultiplier: number }
+type Fixture = { part: BasePart, light: Light?, baseColor: Color3, baseBrightness: number, on: boolean, level: number }
 local fixtures: { Fixture } = {}
 local flickerUntil = 0
 local flickerCenter = Vector3.zero
 local flickerRadius = 0
+local sweepUntil = 0
+local sweepDuration = 1
+local sweepFrom = -180
+
+-- "anomaly": a tall silhouette at the end of the view, gone a moment later.
+-- Client-only, harmless, and never where the real creature is.
+local function showAnomaly()
+	local camera = workspace.CurrentCamera
+	if not camera or not ClientState.inMatch() or not ClientState.isAlive() then
+		return
+	end
+	local look = camera.CFrame.LookVector * Vector3.new(1, 0, 1)
+	if look.Magnitude < 0.1 then
+		return
+	end
+	local origin = camera.CFrame.Position
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { player.Character :: Instance, camera }
+	local hit = workspace:Raycast(origin, look.Unit * 70, params)
+	local distance = if hit then hit.Distance - 3 else 60
+	if distance < 25 then
+		return -- too close to be ambiguous: skip
+	end
+	local base = origin + look.Unit * distance
+	local figure = Instance.new("Model")
+	figure.Name = "Anomaly"
+	local function piece(size: Vector3, offset: Vector3)
+		local p = Instance.new("Part")
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Material = Enum.Material.SmoothPlastic
+		p.Color = Color3.fromRGB(8, 8, 10)
+		p.Size = size
+		p.CFrame = CFrame.lookAt(Vector3.new(base.X, 0, base.Z) + offset, Vector3.new(origin.X, offset.Y, origin.Z))
+		p.Parent = figure
+	end
+	piece(Vector3.new(2.2, 5, 1), Vector3.new(0, 6.5, 0))
+	piece(Vector3.new(1.3, 2, 1.6), Vector3.new(0, 9.9, -0.4))
+	piece(Vector3.new(0.6, 6.4, 0.6), Vector3.new(-1.5, 5.4, -0.3))
+	piece(Vector3.new(0.6, 6.4, 0.6), Vector3.new(1.5, 5.4, -0.3))
+	piece(Vector3.new(0.8, 4.4, 0.8), Vector3.new(-0.6, 2.2, 0))
+	piece(Vector3.new(0.8, 4.4, 0.8), Vector3.new(0.6, 2.2, 0))
+	figure.Parent = camera
+	task.delay(1.3, function()
+		figure:Destroy()
+	end)
+end
 
 local OFF_COLOR = Color3.fromRGB(40, 42, 46)
 
@@ -44,7 +95,6 @@ local function addFixture(part: Instance)
 		baseBrightness = if light then (light :: any).Brightness else 0,
 		on = true,
 		level = -2,
-		stateMultiplier = 1,
 	})
 end
 
@@ -65,6 +115,15 @@ local function fixtureShouldBeOn(f: Fixture, now: number, inStore: boolean): (bo
 			return false, 0
 		end
 		intensity = 0.6 + n
+	end
+	-- light sweep event: a band of darkness travels across the shop floor
+	if now < sweepUntil then
+		local progress = 1 - (sweepUntil - now) / sweepDuration
+		local bandZ = sweepFrom + (if sweepFrom < 0 then 1 else -1) * progress * 560
+		local pz = f.part.Position.Z
+		if math.abs(pz - bandZ) < 45 and f.part.Position.X > -445 and f.part.Position.X < 262 then
+			return false, 0
+		end
 	end
 	if now < flickerUntil and (f.part.Position - flickerCenter).Magnitude < flickerRadius then
 		if rng:NextNumber() < 0.45 then
@@ -103,7 +162,7 @@ local function updateFixtures()
 				light.Enabled = enabled
 			end
 			if enabled then
-				local brightness = f.baseBrightness * f.stateMultiplier * (level / 8)
+				local brightness = f.baseBrightness * (ClientState.get("fixtureMultiplier") or 1) * (level / 8)
 				if math.abs((light :: any).Brightness - brightness) > 0.01 then
 					(light :: any).Brightness = brightness
 				end
@@ -116,7 +175,7 @@ local function updateFixtures()
 end
 
 local function updateEmergency(now: number)
-	local outage = ClientState.match("PowerOn") == false and ClientState.inMatch()
+	local outage = ClientState.get("emergencyLights") == true
 	for _, lamp in CollectionService:GetTagged("EmergencyLight") do
 		if lamp:IsA("BasePart") then
 			local light = lamp:FindFirstChildWhichIsA("PointLight")
@@ -166,12 +225,7 @@ local function updateFog(dt: number)
 		end
 	end
 	atmosphere.Density += (target - atmosphere.Density) * math.clamp(dt * 0.8, 0, 1)
-	local grade = Lighting:FindFirstChild("Grade")
-	if grade and grade:IsA("ColorCorrectionEffect") then
-		local powerOut = ClientState.inMatch() and ClientState.match("PowerOn") == false
-		local targetBrightness = if powerOut then -0.08 else -0.02
-		grade.Brightness += (targetBrightness - grade.Brightness) * math.clamp(dt * 2, 0, 1)
-	end
+	-- colour grading is owned by LightingController
 end
 
 ----------------------------------------------------------------------
@@ -306,6 +360,12 @@ function EnvironmentController:Start()
 			flickerCenter = data.center or Vector3.zero
 			flickerRadius = data.radius or 120
 			flickerUntil = os.clock() + (data.duration or 8)
+		elseif name == "LightsSweep" and type(data) == "table" then
+			sweepDuration = data.duration or 10
+			sweepUntil = os.clock() + sweepDuration
+			sweepFrom = data.fromZ or -180
+		elseif name == "Anomaly" then
+			showAnomaly()
 		elseif name == "PowerOutage" then
 			flickerCenter = Vector3.zero
 			flickerRadius = 2000
@@ -317,7 +377,7 @@ function EnvironmentController:Start()
 		local now = os.clock()
 		accumulator += dt
 		-- fixtures are cheap but numerous: 8 updates / second (fast while flickering)
-		if accumulator >= (if now < flickerUntil then 0.05 else 0.125) then
+		if accumulator >= (if now < flickerUntil or now < sweepUntil then 0.05 else 0.125) then
 			accumulator = 0
 			updateFixtures()
 			updateNeon(now)

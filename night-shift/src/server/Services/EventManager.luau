@@ -22,6 +22,7 @@ local S: any
 
 local rng = Random.new()
 local director: any = nil
+local lightingBase = "Normal"
 local running = false
 local outageToken = 0
 local alarmToken = 0
@@ -70,6 +71,13 @@ function EventManager:PowerOutage(duration: number)
 	outageToken += 1
 	local token = outageToken
 	setPower(false)
+	-- total blackout first, then the emergency lighting kicks in
+	MatchState.set("LightingState", "Blackout")
+	task.delay(6, function()
+		if token == outageToken and MatchState.get("PowerOn") == false then
+			MatchState.set("LightingState", "Emergency")
+		end
+	end)
 	self:Broadcast("PowerOutage", { duration = duration })
 	Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "POWER FAILURE - the main breaker is in the ELECTRICAL room (staff wing)", "danger", 5)
 	task.delay(duration, function()
@@ -85,6 +93,7 @@ function EventManager:RestorePower(byPlayer: Player?)
 	end
 	outageToken += 1
 	setPower(true)
+	MatchState.set("LightingState", lightingBase)
 	self:Broadcast("PowerRestored", { by = if byPlayer then byPlayer.DisplayName else nil })
 	if byPlayer then
 		Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), byPlayer.DisplayName .. " restored the power", "success", 3)
@@ -167,6 +176,8 @@ function EventManager:StartDay(dayIndex: number, dayConfig: any, dayLength: numb
 	setPower(true)
 	MatchState.set("Alarm", false)
 	self:SetupLighting(dayConfig.brokenLights)
+	lightingBase = if dayConfig.brokenLights >= 0.3 then "Partial" else "Normal"
+	MatchState.set("LightingState", lightingBase)
 	local closed = S.HazardManager:CloseRandomShutters(dayConfig.closedPassages)
 	if closed > 0 then
 		task.delay(3, function()
@@ -327,6 +338,8 @@ end
 function EventManager:StopDay()
 	running = false
 	director = nil
+	lightingBase = "Normal"
+	MatchState.set("LightingState", "Normal")
 	MatchState.set("PAMusic", false)
 	outageToken += 1
 	alarmToken += 1

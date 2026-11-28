@@ -21,6 +21,37 @@ local shake = 0 -- trauma 0..1
 local bobTime = 0
 local currentFov = 75
 local menuTime = 0
+local UserInputService = game:GetService("UserInputService")
+local peekYaw, peekPitch = 0, 0
+local wasHidden = false
+local touchDelta = Vector2.zero
+
+-- Inside a locker / stall / box fort the view is limited to what you could
+-- see through the gaps: small yaw / pitch range around the spot's facing.
+local function updateHiddenCamera(camera: Camera, dt: number)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	if not wasHidden then
+		wasHidden = true
+		peekYaw, peekPitch = 0, 0
+		camera.CameraType = Enum.CameraType.Scriptable
+	end
+	UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+	local settings = ClientState.get("settings")
+	local delta = UserInputService:GetMouseDelta() + touchDelta
+	touchDelta = Vector2.zero
+	local sens = 0.0035 * (settings.sensitivity or 1)
+	peekYaw = math.clamp(peekYaw - delta.X * sens, -math.rad(55), math.rad(55))
+	peekPitch = math.clamp(peekPitch - delta.Y * sens, -math.rad(25), math.rad(20))
+	local breathing = math.sin(os.clock() * 1.6) * 0.02
+	local eye = root.CFrame * CFrame.new(0, 1.55 + breathing, -0.2)
+	local goal = eye * CFrame.Angles(0, peekYaw, 0) * CFrame.Angles(peekPitch, 0, 0)
+	camera.CFrame = camera.CFrame:Lerp(goal, math.clamp(dt * 12, 0, 1))
+	camera.FieldOfView += ((settings.fieldOfView - 8) - camera.FieldOfView) * math.clamp(dt * 4, 0, 1)
+end
 
 function CameraController:AddShake(amount: number)
 	shake = math.clamp(shake + amount, 0, 1)
@@ -51,6 +82,18 @@ local function onRender(dt: number)
 	if screen == "Menu" then
 		updateMenuCamera(camera, dt)
 		return
+	end
+	if player:GetAttribute("Hidden") and ClientState.inMatch() then
+		updateHiddenCamera(camera, dt)
+		return
+	elseif wasHidden then
+		-- leaving the hiding spot: hand the camera back to the character
+		wasHidden = false
+		camera.CameraType = Enum.CameraType.Custom
+		local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			camera.CameraSubject = humanoid
+		end
 	end
 	if camera.CameraType == Enum.CameraType.Scriptable and screen ~= "Spectate" then
 		camera.CameraType = Enum.CameraType.Custom
@@ -113,6 +156,11 @@ end
 
 function CameraController:Start()
 	RunService:BindToRenderStep("NightShiftCamera", Enum.RenderPriority.Camera.Value + 1, onRender)
+	UserInputService.TouchMoved:Connect(function(touch, processed)
+		if not processed and player:GetAttribute("Hidden") then
+			touchDelta += Vector2.new(touch.Delta.X, touch.Delta.Y) * 1.6
+		end
+	end)
 	Net.listen("Damage", function(_lives, _max, knockback)
 		self:AddShake(0.9)
 		local character = player.Character

@@ -30,6 +30,9 @@ export type Settings = {
 	uiScale: number,
 	showNoiseNumbers: boolean,
 	fieldOfView: number,
+	ambientVolume: number,
+	monsterVolume: number,
+	captions: boolean,
 }
 
 local DEFAULT_SETTINGS: Settings = {
@@ -42,6 +45,9 @@ local DEFAULT_SETTINGS: Settings = {
 	uiScale = 1,
 	showNoiseNumbers = true,
 	fieldOfView = 75,
+	ambientVolume = 0.8,
+	monsterVolume = 1,
+	captions = false,
 }
 
 local function defaultProfile()
@@ -346,6 +352,9 @@ function DataManager:SetSettings(player: Player, incoming: any)
 		uiScale = clamp(incoming.uiScale, 0.7, 1.3, current.uiScale),
 		showNoiseNumbers = if type(incoming.showNoiseNumbers) == "boolean" then incoming.showNoiseNumbers else current.showNoiseNumbers,
 		fieldOfView = clamp(incoming.fieldOfView, 60, 95, current.fieldOfView),
+		ambientVolume = clamp(incoming.ambientVolume, 0, 1, current.ambientVolume or 0.8),
+		monsterVolume = clamp(incoming.monsterVolume, 0.3, 1, current.monsterVolume or 1),
+		captions = if type(incoming.captions) == "boolean" then incoming.captions else (current.captions == true),
 	}
 	profile.settings = nextSettings
 	markDirty(player)

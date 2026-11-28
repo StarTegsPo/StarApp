@@ -32,6 +32,8 @@ AudioPlayer.Groups = {
 	SFX = ensureGroup("SFX"),
 	Music = ensureGroup("Music"),
 	UI = ensureGroup("UI"),
+	Ambient = ensureGroup("Ambient"),
+	Monster = ensureGroup("Monster"),
 }
 
 local function applyEffects(sound: Sound, effects: { string }?)
@@ -76,7 +78,7 @@ function AudioPlayer.create(key: string, parent: Instance?, group: SoundGroup?):
 	sound.RollOffMode = Enum.RollOffMode.InverseTapered
 	sound.RollOffMaxDistance = def.rollOff or 100
 	sound.RollOffMinDistance = def.rollOffMin or 6
-	sound.SoundGroup = group or AudioPlayer.Groups.SFX
+	sound.SoundGroup = group or (def.group and (AudioPlayer.Groups :: any)[def.group]) or AudioPlayer.Groups.SFX
 	applyEffects(sound, def.effects)
 	sound.Parent = parent or SoundService
 	return sound

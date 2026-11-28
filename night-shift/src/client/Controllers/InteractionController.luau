@@ -73,6 +73,12 @@ end
 -- keyboard
 ----------------------------------------------------------------------
 local function onInputBegan(input: InputObject, processed: boolean)
+	-- Space is bound to jumping (ContextActionService) and may arrive as
+	-- "processed": handle hold-breath before the processed check
+	if (input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA) and player:GetAttribute("Hidden") and not UserInputService:GetFocusedTextBox() then
+		Net.fire("HoldBreath", true)
+		return
+	end
 	if processed then
 		return
 	end
@@ -106,6 +112,9 @@ end
 
 local function onInputEnded(input: InputObject)
 	local key = input.KeyCode
+	if (key == Enum.KeyCode.Space or key == Enum.KeyCode.ButtonA) and player:GetAttribute("Hidden") then
+		Net.fire("HoldBreath", false)
+	end
 	if key == Enum.KeyCode.LeftShift or key == Enum.KeyCode.RightShift or key == Enum.KeyCode.ButtonL3 then
 		runHeld = false
 		updateMovement()
@@ -167,9 +176,26 @@ local function buildMobile()
 	cart.Activated:Connect(releaseCart)
 	local exit = mobileButton(container, "EXIT", UDim2.new(1, -150, 1, -200), 70)
 	exit.Activated:Connect(exitHide)
+	local breath = mobileButton(container, "BREATH", UDim2.new(1, -50, 1, -50), 84)
+	breath.Visible = false
+	breath.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			Net.fire("HoldBreath", true)
+			breath.BackgroundColor3 = C.Red
+		end
+	end)
+	breath.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			Net.fire("HoldBreath", false)
+			breath.BackgroundColor3 = C.Background
+		end
+	end)
 	local function refresh()
+		local hidden = player:GetAttribute("Hidden") == true
 		cart.Visible = player:GetAttribute("Pushing") == true
-		exit.Visible = player:GetAttribute("Hidden") == true
+		exit.Visible = hidden
+		breath.Visible = hidden
+		run.Visible = not hidden
 	end
 	player:GetAttributeChangedSignal("Pushing"):Connect(refresh)
 	player:GetAttributeChangedSignal("Hidden"):Connect(refresh)
