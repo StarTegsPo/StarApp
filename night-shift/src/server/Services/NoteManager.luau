@@ -54,7 +54,7 @@ local function makeNote(note: NoteConfig.Note, cf: CFrame)
 	prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
 	prompt.Parent = paper
 	prompt.Triggered:Connect(function(player)
-		if not S.GameManager:IsPlayerActive(player) then
+		if not S.GameManager:IsPlayerActive(player) or player:GetAttribute("Hidden") then
 			return
 		end
 		local root = S.CharacterService:GetRoot(player)

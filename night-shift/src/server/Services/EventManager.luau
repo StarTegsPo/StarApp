@@ -366,7 +366,7 @@ function EventManager:Start()
 	prompt.Parent = breaker
 	breakerPrompt = prompt
 	prompt.Triggered:Connect(function(player)
-		if not S.GameManager:IsPlayerActive(player) then
+		if not S.GameManager:IsPlayerActive(player) or player:GetAttribute("Hidden") then
 			return
 		end
 		-- the breaker is LOUD: a calculated risk

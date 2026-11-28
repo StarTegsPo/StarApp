@@ -109,7 +109,7 @@ function FlashlightManager:SpawnBatteries(count: number)
 		prompt.Parent = model.PrimaryPart
 		local taken = false
 		prompt.Triggered:Connect(function(player)
-			if taken or not S.GameManager:IsPlayerActive(player) then
+			if taken or not S.GameManager:IsPlayerActive(player) or player:GetAttribute("Hidden") then
 				return
 			end
 			local root = S.CharacterService:GetRoot(player)

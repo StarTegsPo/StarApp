@@ -120,7 +120,7 @@ local function setupDoors()
 		}
 		table.insert(doors, door)
 		prompt.Triggered:Connect(function(player)
-			if not S.GameManager:IsPlayerActive(player) and S.MatchState.get("Phase") == "Day" then
+			if (not S.GameManager:IsPlayerActive(player) and S.MatchState.get("Phase") == "Day") or player:GetAttribute("Hidden") then
 				return
 			end
 			local root = S.CharacterService:GetRoot(player)

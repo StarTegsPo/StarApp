@@ -551,7 +551,7 @@ function ProductManager:Start()
 			prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
 			prompt.Parent = counter
 			prompt.Triggered:Connect(function(player)
-				if not S.GameManager:IsPlayerActive(player) then
+				if not S.GameManager:IsPlayerActive(player) or player:GetAttribute("Hidden") then
 					return
 				end
 				local root = S.CharacterService:GetRoot(player)

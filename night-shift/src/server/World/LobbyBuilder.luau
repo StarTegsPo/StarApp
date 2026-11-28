@@ -110,7 +110,14 @@ function LobbyBuilder.build(): LobbyLayout
 	for _, x in { -150, -75, 0, 75, 150 } do
 		for _, z in { -90, 20, 110 } do
 			if not (x == 0 and z == 20) then
-				Props.lampPost(root, at(x, 0, z), if rng:NextNumber() < 0.2 then Color3.fromRGB(255, 120, 80) else nil)
+				local post = Props.lampPost(root, at(x, 0, z), if rng:NextNumber() < 0.2 then Color3.fromRGB(255, 120, 80) else nil)
+				if x == 150 and z == 20 then
+					-- one dying lamp flickers (client EnvironmentController handles FlickerNeon)
+					local lampHead = post:FindFirstChild("Head")
+					if lampHead then
+						Builder.tag(lampHead, "FlickerNeon")
+					end
+				end
 			end
 		end
 	end
@@ -132,6 +139,44 @@ function LobbyBuilder.build(): LobbyLayout
 	Builder.part({ Name = "Roof", Size = Vector3.new(16, 0.6, 7), Position = at(140, 9, -128), Color = Color3.fromRGB(40, 40, 44), Material = Enum.Material.Metal, Parent = shelter })
 	Builder.part({ Name = "Back", Size = Vector3.new(16, 8.5, 0.3), Position = at(140, 4.5, -131.3), Color = Color3.fromRGB(120, 150, 160), Material = Enum.Material.Glass, Transparency = 0.5, Parent = shelter })
 	Builder.part({ Name = "Bench", Size = Vector3.new(12, 1, 2.5), Position = at(140, 2, -130), Color = Color3.fromRGB(90, 60, 40), Material = Enum.Material.Wood, Parent = shelter })
+
+	-- story / atmosphere details ------------------------------------------
+	local hiring = Builder.decor({ Name = "HiringBanner", Size = Vector3.new(26, 4, 0.2), Position = at(-55, 13, facadeZ + 0.7), Color = Color3.fromRGB(235, 232, 220), Parent = root })
+	Builder.surfaceText(hiring, Enum.NormalId.Back, "NOW HIRING · NIGHT CREW · ASK INSIDE", { color = Color3.fromRGB(150, 20, 20), font = Enum.Font.GothamBlack, pixelsPerStud = 14 })
+	local missing = Builder.decor({ Name = "MissingPoster", Size = Vector3.new(3, 4, 0.05), Position = at(38, 7, facadeZ + 0.6), Color = Color3.fromRGB(240, 238, 228), Parent = root })
+	Builder.surfaceText(missing, Enum.NormalId.Back, "MISSING\nDALE R.\nnight stocker\nlast seen\nat work", { color = Color3.fromRGB(20, 20, 20), font = Enum.Font.SpecialElite, light = 1, pixelsPerStud = 30 })
+	-- dumpsters + trash bags at the side of the building
+	for i, x in { 128, 141 } do
+		Builder.part({ Name = "Dumpster", Size = Vector3.new(11, 6, 6), Position = at(x, 3, -138), Color = if i == 1 then Color3.fromRGB(40, 80, 50) else Color3.fromRGB(40, 60, 90), Material = Enum.Material.CorrodedMetal, Parent = root })
+		Builder.decor({ Name = "Lid", Size = Vector3.new(11.2, 0.4, 6.2), CFrame = CFrame.new(at(x, 6.2, -137)) * CFrame.Angles(math.rad(-18), 0, 0), Color = Color3.fromRGB(25, 25, 28), Parent = root })
+	end
+	for _ = 1, 6 do
+		Builder.decor({ Name = "TrashBag", Shape = Enum.PartType.Ball, Size = Vector3.one * rng:NextNumber(2, 3), Position = at(rng:NextNumber(104, 122), 1, rng:NextNumber(-138, -130)), Color = Color3.fromRGB(15, 15, 17), Material = Enum.Material.Plastic, Parent = root })
+	end
+	-- a delivery truck with its back door open (the night delivery never got unloaded)
+	local truck = Builder.model("DeliveryTruck", root)
+	Builder.part({ Name = "Box", Size = Vector3.new(10, 11, 26), CFrame = CFrame.new(at(-165, 6.5, -95)) * CFrame.Angles(0, math.rad(8), 0), Color = Color3.fromRGB(210, 210, 205), Material = Enum.Material.Metal, Parent = truck })
+	Builder.part({ Name = "Cab", Size = Vector3.new(9.5, 8, 8), CFrame = CFrame.new(at(-167.5, 5, -78.5)) * CFrame.Angles(0, math.rad(8), 0), Color = Color3.fromRGB(150, 30, 30), Parent = truck })
+	local logo = Builder.decor({ Name = "Logo", Size = Vector3.new(0.1, 4, 14), CFrame = CFrame.new(at(-159.8, 8, -94)) * CFrame.Angles(0, math.rad(8), 0), Color = Color3.new(0, 0, 0), Transparency = 1, Parent = truck })
+	Builder.surfaceText(logo, Enum.NormalId.Right, "NIGHT SHIFT MARKET · FRESH 24/7", { color = Color3.fromRGB(150, 25, 25), font = Enum.Font.GothamBlack })
+	for i = 1, 3 do
+		Builder.decor({ Name = "FallenBox", Size = Vector3.new(2.6, 2, 2.6), CFrame = CFrame.new(at(-163 + i * 2.5, 1, -112 - i * 1.5)) * CFrame.Angles(0, i, 0), Color = Color3.fromRGB(165, 125, 80), Material = Enum.Material.Cardboard, Parent = truck })
+	end
+	-- rain puddles reflect the neon
+	for _ = 1, 8 do
+		Builder.decor({ Name = "Puddle", Size = Vector3.new(rng:NextNumber(6, 14), 0.05, rng:NextNumber(4, 9)), CFrame = CFrame.new(at(rng:NextNumber(-150, 150), 0.03, rng:NextNumber(-110, 120))) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), Color = Color3.fromRGB(20, 25, 30), Material = Enum.Material.Glass, Reflectance = 0.45, Transparency = 0.2, Parent = root })
+	end
+	-- low ground fog hugging the parking lot
+	local fogEmitter = Builder.decor({ Name = "GroundFog", Size = Vector3.new(380, 1, 280), Position = at(0, 0.5, 0), Transparency = 1, Parent = root })
+	local particles = Instance.new("ParticleEmitter")
+	particles.Rate = 6
+	particles.Lifetime = NumberRange.new(10, 16)
+	particles.Speed = NumberRange.new(0.3, 0.8)
+	particles.Size = NumberSequence.new(14, 22)
+	particles.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.88), NumberSequenceKeypoint.new(1, 1) })
+	particles.Color = ColorSequence.new(Color3.fromRGB(150, 160, 175))
+	particles.LightInfluence = 0.6
+	particles.Parent = fogEmitter
 
 	-- SHIFT TERMINAL (matchmaking kiosk)
 	local kiosk = Builder.model("ShiftTerminal", root)

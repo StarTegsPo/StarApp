@@ -203,7 +203,10 @@ local function updateNeon(now: number)
 				part:SetAttribute("BaseTransparency", base)
 			end
 			local n = math.noise(now * 5, part.Position.X, part.Position.Z)
-			part.Transparency = if n > 0.38 then 0.9 else base :: number
+			local value = if n > 0.38 then 0.9 else base :: number
+			if part.Transparency ~= value then
+				part.Transparency = value -- only write on change (perf)
+			end
 		end
 	end
 end
