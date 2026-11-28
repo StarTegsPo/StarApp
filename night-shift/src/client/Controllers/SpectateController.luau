@@ -62,7 +62,14 @@ local function refresh()
 		index = 1
 		player.CameraMode = Enum.CameraMode.Classic
 		player.CameraMaxZoomDistance = 18
-		task.delay(2.6, apply) -- after the death beat
+		task.spawn(function()
+			-- wait for the death cinematic to finish before taking the camera
+			task.wait(1)
+			while ClientState.get("deathCinematic") do
+				task.wait(0.2)
+			end
+			apply()
+		end)
 	elseif not shouldSpectate and active then
 		active = false
 		player.CameraMaxZoomDistance = 14

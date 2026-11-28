@@ -91,7 +91,7 @@ function HealthManager:Damage(player: Player, source: string, fromPosition: Vect
 		end
 	end
 	if lives <= 0 then
-		self:Kill(player)
+		self:Kill(player, if source == "Monster" then "Caught by The Stocker" else source, fromPosition)
 		Net.fireClients("Notify", others, player.DisplayName .. " didn't make it...", "danger", 4)
 	else
 		Net.fireClients("Notify", others, player.DisplayName .. " was attacked! (" .. lives .. " lives left)", "warning", 3)
@@ -102,7 +102,10 @@ function HealthManager:Damage(player: Player, source: string, fromPosition: Vect
 	return true
 end
 
-function HealthManager:Kill(player: Player)
+function HealthManager:Kill(player: Player, cause: string?, fromPosition: Vector3?)
+	if not player:GetAttribute("Alive") then
+		return -- already dead: never run the death sequence twice
+	end
 	player:SetAttribute("Alive", false)
 	player:SetAttribute("Lives", 0)
 	player:SetAttribute("Spectating", true)
@@ -110,7 +113,13 @@ function HealthManager:Kill(player: Player)
 	S.HidingManager:ForceExit(player, "death")
 	S.FlashlightManager:ForceOff(player)
 	S.MonsterAI:ForgetPlayer(player)
-	Net.fireClient("Died", player)
+	Net.fireClient("Died", player, {
+		cause = cause or "The Stocker",
+		monsterPosition = fromPosition,
+		day = S.MatchState.get("Day"),
+		livesLost = player:GetAttribute("MaxLives") or 5,
+		products = S.ProductManager:PickedBy(player),
+	})
 	local root = S.CharacterService:GetRoot(player)
 	if root then
 		AudioPlayer.play("Death", root)

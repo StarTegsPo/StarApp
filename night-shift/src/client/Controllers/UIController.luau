@@ -29,6 +29,7 @@ local Transition = require(UI.Screens.Transition)
 local NoteUI = require(UI.Screens.NoteUI)
 local ShopUI = require(UI.Screens.ShopUI)
 local PromoUI = require(UI.Screens.PromoUI)
+local DeathScreen = require(UI.Screens.DeathScreen)
 
 local C = UIConfig.Colors
 local F = UIConfig.Fonts
@@ -120,6 +121,15 @@ function UIController:TogglePause()
 	end
 end
 
+function UIController:ShowDeathScreen(info: any, survivors: number)
+	PauseMenu.hide()
+	DeathScreen.show(info, survivors)
+end
+
+function UIController:HideDeathScreen()
+	DeathScreen.hide()
+end
+
 function UIController:OpenSettings(returnTo: (() -> ())?)
 	SettingsUI.show(returnTo)
 end
@@ -199,6 +209,14 @@ function UIController:Start()
 	local noteRoot = makeScreen("NoteUI", 47, playerGui)
 	NoteUI.build(noteRoot)
 	ShopUI.build(menuRoot)
+	DeathScreen.build(resultsRoot, {
+		onSpectate = function()
+			ClientState.set("screen", "Spectate")
+		end,
+		onLobby = function()
+			Net.fire("LeaveMatch")
+		end,
+	})
 	PromoUI.build(menuRoot)
 	Transition.build(playerGui)
 
@@ -300,9 +318,7 @@ function UIController:Start()
 			end
 		end
 	end)
-	Net.listen("Died", function()
-		GameHUD.banner("YOU DIED", "Your crew is still out there. Watch over them.", C.RedBright)
-	end)
+
 	ClientState.Changed:Connect(function(key, value)
 		if key == "profile" then
 			MainMenu.setProfile(value)

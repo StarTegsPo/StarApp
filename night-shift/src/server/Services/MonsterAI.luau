@@ -71,6 +71,7 @@ local suspicious: { [Model]: number } = {} -- hiding spots it heard someone use
 local trail: { Vector3 } = {} -- last positions heard from the chased player
 local idleUntil = 0
 local stateSince = 0
+local grabUntil = 0
 local losing: { guess: Vector3, untilTime: number }? = nil
 local recoverUntil = 0
 local fallbackUsed = false
@@ -217,7 +218,7 @@ local function setState(newState: string)
 	if humanoid then
 		humanoid.WalkSpeed = MonsterConfig.speedFor(newState, day, speedMultiplier())
 		-- the AI turns the body itself while standing still (listening / attacking)
-		humanoid.AutoRotate = not (newState == ST.Listening or newState == ST.Attack or newState == ST.Idle or newState == ST.Recover)
+		humanoid.AutoRotate = not (newState == ST.Listening or newState == ST.Attack or newState == ST.Idle or newState == ST.Recover or newState == ST.Grab)
 		if newState ~= ST.LosingTarget then
 			losing = nil
 		end
@@ -510,7 +511,7 @@ local function onNoise(event: any)
 		return
 	end
 	local t = now()
-	if t < graceUntil or state == ST.Attack then
+	if t < graceUntil or state == ST.Attack or state == ST.Grab then
 		return
 	end
 	local distance = (event.position - head.Position).Magnitude
@@ -601,7 +602,7 @@ local function checkContact(): boolean
 	if not root or now() < attackCooldownUntil then
 		return false
 	end
-	if state == ST.Recover then
+	if state == ST.Recover or state == ST.Grab then
 		return false
 	end
 	local range = if state == ST.Patrol or state == ST.Listening or state == ST.Return or state == ST.Idle then MonsterConfig.Attack.PatrolBumpRange else MonsterConfig.Attack.Range
@@ -838,6 +839,15 @@ local function updateAttack()
 			if horizontalDistance(proot.Position, root.Position) <= MonsterConfig.Attack.HitRange then
 				S.HealthManager:Damage(victim, "Monster", root.Position)
 				lastAttackPosition = proot.Position
+				if not victim:GetAttribute("Alive") then
+					-- final capture: hold the pose over the victim for the cinematic
+					grabUntil = now() + 2.6
+					root.CFrame = CFrame.lookAt(root.Position, Vector3.new(proot.Position.X, root.Position.Y, proot.Position.Z))
+					attack = nil
+					setState(ST.Grab)
+					playSound("MonsterScreech", 0.8)
+					return
+				end
 			end
 		end
 	end
@@ -903,7 +913,7 @@ local function think()
 		local model = monster :: Model
 		model:PivotTo(CFrame.new(wp + Vector3.new(0, 5, 0)))
 	end
-	if state ~= ST.Attack and now() >= graceUntil then
+	if state ~= ST.Attack and state ~= ST.Grab and now() >= graceUntil then
 		if checkContact() then
 			return
 		end
@@ -919,7 +929,14 @@ local function think()
 		startReturn(nil)
 		return
 	end
-	if state == ST.LosingTarget then
+	if state == ST.Grab then
+		stopMoving()
+		if now() >= grabUntil then
+			recoverUntil = now() + B.RecoverDuration
+			attackCooldownUntil = now() + T.RetreatAfterAttack
+			setState(ST.Recover)
+		end
+	elseif state == ST.LosingTarget then
 		updateLosingTarget()
 	elseif state == ST.Idle then
 		updateIdle()

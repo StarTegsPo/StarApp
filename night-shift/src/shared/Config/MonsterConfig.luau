@@ -16,6 +16,7 @@ MonsterConfig.States = {
 	Return = "RETURN",
 	Recover = "RECOVER",
 	LosingTarget = "LOSING_TARGET",
+	Grab = "GRAB", -- holds a victim it just killed (death cinematic)
 }
 
 -- WalkSpeed per state on day 1. perDay is added for every day after the first.
@@ -23,6 +24,7 @@ MonsterConfig.Speed = {
 	IDLE = { base = 0, perDay = 0 },
 	RECOVER = { base = 0, perDay = 0 },
 	LOSING_TARGET = { base = 9, perDay = 0.6 },
+	GRAB = { base = 0, perDay = 0 },
 	PATROL = { base = 8, perDay = 0.6 },
 	LISTENING = { base = 0, perDay = 0 },
 	INVESTIGATE = { base = 13, perDay = 0.9 },
@@ -63,7 +65,7 @@ MonsterConfig.Behaviour = {
 	TrailLead = 22, -- how far it guesses ahead along the last heard direction
 	LosingDuration = { 1.6, 2.6 }, -- slows down, sweeps the head, walks to its guess
 	-- watchdog: a state lasting longer than this is a bug / dead end -> RETURN
-	MaxStateTime = { LISTENING = 16, INVESTIGATE = 30, SEARCHING = 32, CHASE = 45, ATTACK = 4, RECOVER = 4, RETURN = 40, LOSING_TARGET = 6, IDLE = 12 },
+	MaxStateTime = { LISTENING = 16, INVESTIGATE = 30, SEARCHING = 32, CHASE = 45, ATTACK = 4, RECOVER = 4, RETURN = 40, LOSING_TARGET = 6, IDLE = 12, GRAB = 5 },
 }
 
 MonsterConfig.Awareness = {

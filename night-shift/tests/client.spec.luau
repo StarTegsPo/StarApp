@@ -26,7 +26,7 @@ camera.ViewportSize = R.Vector2.new(1366, 768)
 camera.CFrame = R.CFrame.new(0, 10, 0)
 rawset(R.workspace, "CurrentCamera", camera)
 
-local ORDER = { "SettingsController", "UIController", "NoiseController", "InteractionController", "CameraController", "AudioController", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController" }
+local ORDER = { "SettingsController", "UIController", "NoiseController", "InteractionController", "CameraController", "AudioController", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController", "DeathController" }
 local C = {}
 T.test("client controllers load", function()
 	for _, name in ORDER do
@@ -124,6 +124,14 @@ T.test("shop and promo screens", function()
 	ShopUI.hide()
 	PromoUI.show()
 	PromoUI.hide()
+end)
+
+T.test("death screen", function()
+	local DeathScreen = requireModule(UI.Screens.DeathScreen)
+	C.UIController:ShowDeathScreen({ cause = "Caught by The Stocker", day = 2, products = 3 }, 1)
+	T.ok(DeathScreen.isVisible())
+	C.UIController:ShowDeathScreen({}, 0)
+	C.UIController:HideDeathScreen()
 end)
 
 local failures = T.summary()
