@@ -105,6 +105,7 @@ function FlashlightManager:SpawnBatteries(count: number)
 		prompt.MaxActivationDistance = 8
 		prompt.RequiresLineOfSight = false
 		prompt.Style = Enum.ProximityPromptStyle.Custom
+		prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
 		prompt.Parent = model.PrimaryPart
 		local taken = false
 		prompt.Triggered:Connect(function(player)

@@ -179,6 +179,8 @@ local function setState(newState: string)
 	MatchState.set("MonsterState", newState)
 	if humanoid then
 		humanoid.WalkSpeed = MonsterConfig.speedFor(newState, day, speedMultiplier())
+		-- the AI turns the body itself while standing still (listening / attacking)
+		humanoid.AutoRotate = not (newState == ST.Listening or newState == ST.Attack)
 	end
 	if newState == ST.Chase then
 		playSound("MonsterScreech")

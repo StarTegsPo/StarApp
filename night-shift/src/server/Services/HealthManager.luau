@@ -119,9 +119,9 @@ function HealthManager:Kill(player: Player)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
+		-- the client owns its character physics: it plays the collapse itself (CameraController)
 		humanoid.WalkSpeed = 0
 		humanoid.JumpPower = 0
-		humanoid:ChangeState(Enum.HumanoidStateType.Physics)
 	end
 	task.delay(2.5, function()
 		if player.Parent and player.Character == character and not player:GetAttribute("Alive") then

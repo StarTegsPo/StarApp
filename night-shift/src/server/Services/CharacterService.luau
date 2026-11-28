@@ -63,6 +63,7 @@ function CharacterService:Spawn(player: Player, cframe: CFrame): Model?
 	-- never let Roblox respawn logic / fall damage interfere; lives are handled by HealthManager
 	humanoid.MaxHealth = 100
 	humanoid.Health = 100
+	S.NoiseManager:IgnoreMovement(player)
 	character:PivotTo(cframe)
 	-- falling out of the map is not a death: put the player back
 	humanoid.Died:Connect(function()

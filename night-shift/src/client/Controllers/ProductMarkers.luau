@@ -27,7 +27,7 @@ local HIGHLIGHT_BUDGET = 6
 local HIGHLIGHT_RANGE = 45
 local MARKER_RANGE = 75
 
-type Marker = { model: Model, gui: BillboardGui, distance: TextLabel }
+type Marker = { model: Model, gui: BillboardGui, distance: TextLabel, diamond: Frame, phase: number }
 local markers: { [Model]: Marker } = {}
 local highlights: { Highlight } = {}
 
@@ -60,15 +60,7 @@ local function makeMarker(model: Model)
 	Components.stroke(C.White, 1, 0.3).Parent = diamond
 	Components.label({ Text = string.upper(if product then product.displayName else "PRODUCT"), Font = F.Bold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, TextStrokeTransparency = 0.4, Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 18), Parent = gui })
 	local distance = Components.label({ Text = "", Font = F.Mono, TextSize = 11, TextColor3 = C.TextDim, TextXAlignment = Enum.TextXAlignment.Center, TextStrokeTransparency = 0.5, Size = UDim2.new(1, 0, 0, 14), Position = UDim2.fromOffset(0, 34), Parent = gui })
-	markers[model] = { model = model, gui = gui, distance = distance }
-	-- gentle bob
-	task.spawn(function()
-		while gui.Parent do
-			local t = os.clock()
-			diamond.Position = UDim2.new(0.5, 0, 0, 8 + math.sin(t * 3 + handle.Position.X) * 3)
-			task.wait(0.05)
-		end
-	end)
+	markers[model] = { model = model, gui = gui, distance = distance, diamond = diamond, phase = handle.Position.X }
 end
 
 local function removeMarker(model: Instance)
@@ -150,6 +142,13 @@ function ProductMarkers:Start()
 		if accumulator >= 0.2 then
 			accumulator = 0
 			update()
+		end
+		-- one loop animates every visible marker (no per-marker threads)
+		local t = os.clock()
+		for _, marker in markers do
+			if marker.gui.Enabled then
+				marker.diamond.Position = UDim2.new(0.5, 0, 0, 8 + math.sin(t * 3 + marker.phase) * 3)
+			end
 		end
 	end)
 	Net.listen("PickupFx", function(productId)

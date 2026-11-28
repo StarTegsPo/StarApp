@@ -209,6 +209,7 @@ local function createCart(index: number, cf: CFrame): CartState
 	pushPrompt.MaxActivationDistance = 7
 	pushPrompt.RequiresLineOfSight = false
 	pushPrompt.Style = Enum.ProximityPromptStyle.Custom
+	pushPrompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
 	pushPrompt.Parent = handle
 
 	local hull = model:FindFirstChild("Hull") :: BasePart
@@ -221,6 +222,7 @@ local function createCart(index: number, cf: CFrame): CartState
 	loadPrompt.MaxActivationDistance = GameConfig.CartLoadRange
 	loadPrompt.RequiresLineOfSight = false
 	loadPrompt.Style = Enum.ProximityPromptStyle.Custom
+	loadPrompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
 	loadPrompt.Parent = hull
 
 	local cart: CartState = {

@@ -43,6 +43,7 @@ Net.Functions = {
 	"GetLeaderboard",
 }
 
+local limiters: { [string]: any } = {}
 local FOLDER_NAME = "Remotes"
 local folder: Folder? = nil
 
@@ -68,6 +69,10 @@ end
 
 function Net.init()
 	assert(RunService:IsServer(), "Net.init is server only")
+	-- free rate-limit buckets when players leave (long-lived servers)
+	game:GetService("Players").PlayerRemoving:Connect(function(player)
+		Net.forget(player)
+	end)
 	local root = getFolder()
 	for _, name in Net.Events do
 		if not root:FindFirstChild(name) then
@@ -100,7 +105,6 @@ function Net.func(name: string): RemoteFunction
 	return getRemote(name) :: RemoteFunction
 end
 
-local limiters: { [string]: any } = {}
 local function limiterFor(name: string)
 	local limiter = limiters[name]
 	if not limiter then
@@ -109,6 +113,12 @@ local function limiterFor(name: string)
 		limiters[name] = limiter
 	end
 	return limiter
+end
+
+function Net.forget(player: Player)
+	for _, limiter in limiters do
+		limiter:reset(player)
+	end
 end
 
 -- Server: connect a handler for a client->server event.

@@ -63,6 +63,7 @@ function HidingManager:Hide(player: Player, spot: Model)
 	doorNudge(spot)
 	local character = player.Character
 	if character then
+		S.NoiseManager:IgnoreMovement(player)
 		character:PivotTo(inside.CFrame)
 		root.Anchored = true
 	end
@@ -85,6 +86,7 @@ function HidingManager:ForceExit(player: Player, reason: string?)
 	if root then
 		root.Anchored = false
 		if exit and player.Character then
+			S.NoiseManager:IgnoreMovement(player)
 			player.Character:PivotTo(exit.CFrame)
 		end
 	end
@@ -146,6 +148,7 @@ function HidingManager:Start()
 			prompt.RequiresLineOfSight = false
 			prompt.KeyboardKeyCode = Enum.KeyCode.E
 			prompt.Style = Enum.ProximityPromptStyle.Custom
+			prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
 			prompt.Parent = anchorPart
 			prompts[spot] = prompt
 			prompt.Triggered:Connect(function(player)

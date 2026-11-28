@@ -37,13 +37,17 @@ type PlayerNoise = {
 	lastEmit: number,
 	peak: number,
 	connections: { RBXScriptConnection },
+	lastPos: Vector3?, -- last sampled root position (displacement-based speed)
+	lastValid: Vector3?, -- last position that passed the speed check
+	ignoreUntil: number, -- server teleports (spawn, hiding) are not movement
+	violations: number,
 }
 local data: { [Player]: PlayerNoise } = {}
 
 local function state(player: Player): PlayerNoise
 	local entry = data[player]
 	if not entry then
-		entry = { meter = 0, impulse = 0, extra = 0, lastEmit = 0, peak = 0, connections = {} }
+		entry = { meter = 0, impulse = 0, extra = 0, lastEmit = 0, peak = 0, connections = {}, ignoreUntil = 0, violations = 0 }
 		data[player] = entry
 	end
 	return entry
@@ -80,6 +84,18 @@ function NoiseManager:AddContinuous(player: Player, loudness: number)
 	local entry = state(player)
 	entry.extra = math.max(entry.extra, loudness)
 end
+
+-- Call before the SERVER moves a character (spawn, hide, exit) so the jump in
+-- position is not treated as movement / a speed hack.
+function NoiseManager:IgnoreMovement(player: Player, seconds: number?)
+	local entry = state(player)
+	entry.ignoreUntil = os.clock() + (seconds or 0.6)
+	entry.lastPos = nil
+	entry.lastValid = nil
+end
+
+-- Max plausible horizontal speed (studs/s): sprint + knockback + margin
+local MAX_PLAUSIBLE_SPEED = 62
 
 function NoiseManager:GetPeak(player: Player): number
 	local entry = data[player]
@@ -142,6 +158,35 @@ local function step(dt: number)
 		if active and root and humanoid and S.GameManager:IsPlayerActive(player) and not player:GetAttribute("Hidden") then
 			local velocity = root.AssemblyLinearVelocity
 			local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+			-- Anti-bypass: also measure the real displacement since the last tick.
+			-- Moving the character by CFrame (exploit) has ~0 velocity but still
+			-- moves it, so the louder of the two values is used.
+			local position = root.Position
+			if now >= entry.ignoreUntil and entry.lastPos then
+				local delta = position - (entry.lastPos :: Vector3)
+				local displacementSpeed = Vector3.new(delta.X, 0, delta.Z).Magnitude / math.max(dt, 1 / 60)
+				if displacementSpeed > MAX_PLAUSIBLE_SPEED then
+					entry.violations += 1
+					if entry.violations >= 3 and entry.lastValid then
+						-- impossible movement: put the character back
+						entry.violations = 0
+						root.AssemblyLinearVelocity = Vector3.zero
+						local character = player.Character
+						if character then
+							character:PivotTo(CFrame.new(entry.lastValid :: Vector3) * root.CFrame.Rotation)
+						end
+						position = entry.lastValid :: Vector3
+						warn("[NoiseManager] movement correction for " .. player.Name)
+					end
+				else
+					entry.violations = math.max(0, entry.violations - 1)
+					entry.lastValid = position
+					speed = math.max(speed, math.min(displacementSpeed, 30))
+				end
+			elseif not entry.lastValid then
+				entry.lastValid = position
+			end
+			entry.lastPos = position
 			local grounded = humanoid.FloorMaterial ~= Enum.Material.Air
 			movementLoudness = NoiseConfig.movementLoudness(speed)
 			if grounded then
@@ -171,6 +216,8 @@ local function step(dt: number)
 					time = now,
 				} :: NoiseEvent)
 			end
+		else
+			entry.lastPos = nil
 		end
 		entry.extra = 0
 		-- smooth meter

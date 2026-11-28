@@ -48,6 +48,12 @@ function ClientState.set(key: string, value: any)
 	ClientState.Changed:Fire(key, value)
 end
 
+-- per-frame values (noise, danger): stored without firing Changed so that
+-- subscribers don't run every frame; readers poll with ClientState.get
+function ClientState.setQuiet(key: string, value: any)
+	store[key] = value
+end
+
 local matchFolder = ReplicatedStorage:WaitForChild("MatchState")
 ClientState.MatchFolder = matchFolder
 

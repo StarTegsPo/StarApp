@@ -211,6 +211,7 @@ function RoundManager:Start()
 	prompt.MaxActivationDistance = GameConfig.ClockOutRange
 	prompt.RequiresLineOfSight = false
 	prompt.Style = Enum.ProximityPromptStyle.Custom
+	prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
 	prompt.Enabled = false
 	prompt.Parent = clock
 	clockPrompt = prompt

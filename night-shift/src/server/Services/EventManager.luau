@@ -244,6 +244,7 @@ function EventManager:Start()
 	prompt.MaxActivationDistance = 8
 	prompt.RequiresLineOfSight = false
 	prompt.Style = Enum.ProximityPromptStyle.Custom
+	prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
 	prompt.Enabled = false
 	prompt.Parent = breaker
 	breakerPrompt = prompt

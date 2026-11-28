@@ -24,7 +24,7 @@ local S: any
 local player = Players.LocalPlayer
 local rng = Random.new()
 
-type Fixture = { part: BasePart, light: Light?, baseColor: Color3, baseBrightness: number, on: boolean }
+type Fixture = { part: BasePart, light: Light?, baseColor: Color3, baseBrightness: number, on: boolean, level: number, stateMultiplier: number }
 local fixtures: { Fixture } = {}
 local flickerUntil = 0
 local flickerCenter = Vector3.zero
@@ -43,6 +43,8 @@ local function addFixture(part: Instance)
 		baseColor = part.Color,
 		baseBrightness = if light then (light :: any).Brightness else 0,
 		on = true,
+		level = -2,
+		stateMultiplier = 1,
 	})
 end
 
@@ -84,16 +86,31 @@ local function updateFixtures()
 	local inMatch = ClientState.inMatch()
 	for _, f in fixtures do
 		local on, intensity = fixtureShouldBeOn(f, now, inMatch)
-		f.part.Color = if on then f.baseColor:Lerp(OFF_COLOR, 1 - math.clamp(intensity, 0, 1)) else OFF_COLOR
-		f.part.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		-- quantize so that only real changes cause property writes (perf)
+		local level = if on then math.floor(math.clamp(intensity, 0, 1) * 8 + 0.5) else -1
+		if level ~= f.level then
+			f.level = level
+			f.part.Color = if on then f.baseColor:Lerp(OFF_COLOR, 1 - level / 8) else OFF_COLOR
+			f.part.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		end
 		local light = f.light
 		if light then
-			local inRange = (f.part.Position - cameraPos).Magnitude < cull
-			light.Enabled = on and inRange
-			if on then
-				(light :: any).Brightness = f.baseBrightness * intensity
+			local distance = (f.part.Position - cameraPos).Magnitude
+			local inRange = distance < cull
+			local enabled = on and inRange
+			local shadows = quality.shadows and inRange and distance < 60
+			if light.Enabled ~= enabled then
+				light.Enabled = enabled
 			end
-			(light :: any).Shadows = quality.shadows and inRange and (f.part.Position - cameraPos).Magnitude < 60
+			if enabled then
+				local brightness = f.baseBrightness * f.stateMultiplier * (level / 8)
+				if math.abs((light :: any).Brightness - brightness) > 0.01 then
+					(light :: any).Brightness = brightness
+				end
+			end
+			if (light :: any).Shadows ~= shadows then
+				(light :: any).Shadows = shadows
+			end
 		end
 	end
 end

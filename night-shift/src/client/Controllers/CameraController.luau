@@ -121,6 +121,19 @@ function CameraController:Start()
 			root.AssemblyLinearVelocity += knockback * 42 + Vector3.new(0, 18, 0)
 		end
 	end)
+	Net.listen("Died", function()
+		-- the client owns its character: collapse it locally (replicates to others)
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+			local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if root then
+				root.AssemblyAngularVelocity = Vector3.new(math.random() * 4 - 2, 0, 3)
+			end
+		end
+		self:AddShake(0.6)
+	end)
 	Net.listen("MatchEvent", function(name)
 		if name == "MonsterChase" then
 			self:AddShake(0.35)

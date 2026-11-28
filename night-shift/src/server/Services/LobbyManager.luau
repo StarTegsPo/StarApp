@@ -427,6 +427,7 @@ function LobbyManager:Start()
 	prompt.MaxActivationDistance = 10
 	prompt.RequiresLineOfSight = false
 	prompt.Style = Enum.ProximityPromptStyle.Custom
+	prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
 	prompt.Parent = terminal
 	prompt.Triggered:Connect(function(player)
 		Net.fireClient("MatchEvent", player, "OpenLobby", {})

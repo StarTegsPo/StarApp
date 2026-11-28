@@ -111,7 +111,7 @@ end
 local function step(dt: number)
 	local rawDanger, state = computeDanger()
 	danger += (rawDanger - danger) * math.clamp(dt * 2.5, 0, 1)
-	ClientState.set("danger", danger)
+	ClientState.setQuiet("danger", danger)
 	local inMatch = ClientState.inMatch()
 	local menuOrLobby = not inMatch
 	if layers.Lobby then

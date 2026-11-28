@@ -182,6 +182,7 @@ local function createProduct(product: ProductConfig.Product, cf: CFrame, needed:
 		prompt.RequiresLineOfSight = false
 		prompt.KeyboardKeyCode = Enum.KeyCode.E
 		prompt.Style = Enum.ProximityPromptStyle.Custom
+		prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
 		prompt.Parent = model.PrimaryPart
 		prompt.Triggered:Connect(function(player)
 			ProductManager:TryPickup(player, uid)

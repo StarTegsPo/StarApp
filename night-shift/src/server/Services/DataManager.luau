@@ -15,6 +15,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local GameConfig = require(Shared.Config.GameConfig)
 local DifficultyConfig = require(Shared.Config.DifficultyConfig)
 local Net = require(Shared.Util.Net)
+local SessionLock = require(Shared.Util.SessionLock)
 
 local DataManager = {}
 local S: any
@@ -119,6 +120,13 @@ function DataManager:Init(services)
 	end
 end
 
+local LOCK_TIMEOUT = 300 -- seconds a lock stays valid without refresh (crashed server)
+local LOCK_WAIT = 30 -- how long a joining server waits for the previous one to save
+
+local function jobId(): string
+	return if game.JobId ~= "" then game.JobId else "studio"
+end
+
 function DataManager:Load(player: Player)
 	local session: Session = { profile = defaultProfile(), loaded = false, dirty = false, lastSave = os.clock() }
 	sessions[player] = session
@@ -126,17 +134,43 @@ function DataManager:Load(player: Player)
 		session.loaded = false -- session only
 		return session.profile
 	end
-	local ok, data = retry("load " .. player.Name, function()
-		return (store :: DataStore):GetAsync(key(player))
-	end)
+	-- acquire the session lock; wait while another server (e.g. the lobby we
+	-- just teleported from) still holds it and is saving
+	local started = os.clock()
+	local loadedData: any = nil
+	local ok = false
+	while player.Parent do
+		local status = "error"
+		local success = retry("load " .. player.Name, function()
+			(store :: DataStore):UpdateAsync(key(player), function(old)
+				local force = os.clock() - started > LOCK_WAIT -- assume the other server crashed
+				local value, result = SessionLock.acquire(old, jobId(), os.time(), if force then 0 else LOCK_TIMEOUT)
+				status = result
+				if value then
+					loadedData = value
+				end
+				return value
+			end)
+			return true
+		end)
+		if not success then
+			break
+		end
+		if status == "acquired" then
+			ok = true
+			break
+		end
+		task.wait(3)
+	end
 	if not player.Parent then
 		sessions[player] = nil
 		return nil
 	end
 	if ok then
-		if type(data) == "table" then
-			session.profile = deepMerge(data, defaultProfile())
+		if type(loadedData) == "table" then
+			session.profile = deepMerge(loadedData, defaultProfile())
 		end
+		session.profile._lock = nil
 		session.loaded = true
 	else
 		warn("[DataManager] could not load data for " .. player.Name .. "; progress will NOT be saved this session")
@@ -145,24 +179,35 @@ function DataManager:Load(player: Player)
 	return session.profile
 end
 
-function DataManager:Save(player: Player, force: boolean?)
+-- release = true when the player leaves (unlocks the profile for the next server)
+function DataManager:Save(player: Player, force: boolean?, release: boolean?)
 	local session = sessions[player]
 	if not session or not session.loaded or not store then
 		return
 	end
-	if not session.dirty and not force then
+	if not session.dirty and not force and not release then
 		return
 	end
 	local snapshot = table.clone(session.profile)
+	snapshot.stats = table.clone(session.profile.stats)
+	snapshot.settings = table.clone(session.profile.settings)
+	local status = "error"
 	local ok = retry("save " .. player.Name, function()
-		(store :: DataStore):UpdateAsync(key(player), function(_old)
-			return snapshot
+		(store :: DataStore):UpdateAsync(key(player), function(old)
+			local value, result = SessionLock.commit(old, snapshot, jobId(), os.time(), LOCK_TIMEOUT, release == true)
+			status = result
+			return value
 		end)
 		return true
 	end)
-	if ok then
+	if ok and status == "saved" then
 		session.dirty = false
 		session.lastSave = os.clock()
+		session.profile._version = (tonumber(session.profile._version) or 0) + 1
+	elseif status == "stolen" then
+		-- another server owns this profile now: never overwrite its newer data
+		warn("[DataManager] session for " .. player.Name .. " was taken by another server; not saving")
+		session.loaded = false
 	end
 end
 
@@ -336,7 +381,7 @@ function DataManager:Start()
 	end)
 
 	Players.PlayerRemoving:Connect(function(player)
-		self:Save(player)
+		self:Save(player, true, true) -- save + release the session lock
 		sessions[player] = nil
 	end)
 
@@ -345,7 +390,7 @@ function DataManager:Start()
 			task.wait(GameConfig.AutosaveInterval)
 			for player in sessions do
 				task.spawn(function()
-					self:Save(player)
+					self:Save(player, true) -- forced: also refreshes the session lock
 				end)
 			end
 		end
@@ -359,7 +404,7 @@ function DataManager:Start()
 		for player in sessions do
 			pending += 1
 			task.spawn(function()
-				self:Save(player, true)
+				self:Save(player, true, true)
 				pending -= 1
 			end)
 		end

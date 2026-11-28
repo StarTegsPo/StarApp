@@ -31,7 +31,7 @@ function NoiseController:Start()
 		-- rise fast, fall slower (feels responsive but readable)
 		local speed = if raw > smoothed then 14 else 4
 		smoothed += (raw - smoothed) * math.clamp(dt * speed, 0, 1)
-		ClientState.set("noise", smoothed)
+		ClientState.setQuiet("noise", smoothed)
 		-- impulse feedback
 		if raw - lastRaw > 18 then
 			ClientState.Changed:Fire("noiseSpike", raw)
