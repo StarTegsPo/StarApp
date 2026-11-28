@@ -144,8 +144,12 @@ local function sensitivity(): number
 	return s
 end
 
+local function aggression(): number
+	return if difficulty and difficulty.aggression then difficulty.aggression else 1
+end
+
 local function chaseThreshold(): number
-	return math.max(0.45, A.ChaseThreshold + A.ChaseThresholdPerDay * (day - 1))
+	return math.max(0.4, (A.ChaseThreshold + A.ChaseThresholdPerDay * (day - 1)) / aggression())
 end
 
 local function playSound(key: string, volume: number?)
@@ -218,6 +222,9 @@ local function setState(newState: string)
 			losing = nil
 		end
 	end
+	-- the store's lighting reacts to what the creature is doing
+	S.EventManager:SetLightFlag("hunt", newState == ST.Chase or newState == ST.Attack)
+	S.EventManager:SetLightFlag("alert", newState == ST.Investigate or newState == ST.Searching or newState == ST.LosingTarget)
 	if newState == ST.Chase then
 		playSound("MonsterScreech")
 		S.EventManager:Broadcast("MonsterChase", {})
@@ -421,7 +428,7 @@ local function beginSearch(center: Vector3)
 	end
 	-- hiding spots near the sound are suspicious
 	local spots = {}
-	local chance = MonsterConfig.HideSpotCheckChance + MonsterConfig.HideSpotCheckChancePerDay * (day - 1)
+	local chance = MonsterConfig.HideSpotCheckChance + MonsterConfig.HideSpotCheckChancePerDay * (day - 1) + (aggression() - 1) * 0.4
 	for _, spot in S.HidingManager:SpotsNear(center, MonsterConfig.HideSpotCheckRadius) do
 		local heardAt = suspicious[spot]
 		if heardAt and now() - heardAt < MonsterConfig.Hearing.SuspicionMemory then
@@ -435,7 +442,7 @@ local function beginSearch(center: Vector3)
 		center = center,
 		points = points,
 		index = 1,
-		endsAt = now() + rng:NextNumber(T.SearchDuration[1], T.SearchDuration[2]),
+		endsAt = now() + rng:NextNumber(T.SearchDuration[1], T.SearchDuration[2]) * aggression(),
 		hideSpots = spots,
 		checking = nil,
 		checkUntil = 0,

@@ -23,6 +23,12 @@ local S: any
 local rng = Random.new()
 local director: any = nil
 local lightingBase = "Normal"
+-- lighting resolver: outage > final escape > active hunt > alert > base
+local lightFlags = { outage = nil :: string?, final = false, hunt = false, alert = false }
+local function resolveLighting()
+	local state = lightFlags.outage or (if lightFlags.final then "Final" elseif lightFlags.hunt then "Hunt" elseif lightFlags.alert then "Alert" else lightingBase)
+	MatchState.set("LightingState", state)
+end
 local alarmPromptRef: ProximityPrompt? = nil
 local malfunction: { register: Model, prompt: ProximityPrompt, token: number }? = nil
 local running = false
@@ -74,10 +80,12 @@ function EventManager:PowerOutage(duration: number)
 	local token = outageToken
 	setPower(false)
 	-- total blackout first, then the emergency lighting kicks in
-	MatchState.set("LightingState", "Blackout")
+	lightFlags.outage = "Blackout"
+	resolveLighting()
 	task.delay(6, function()
 		if token == outageToken and MatchState.get("PowerOn") == false then
-			MatchState.set("LightingState", "Emergency")
+			lightFlags.outage = "Emergency"
+			resolveLighting()
 		end
 	end)
 	self:Broadcast("PowerOutage", { duration = duration })
@@ -95,7 +103,8 @@ function EventManager:RestorePower(byPlayer: Player?)
 	end
 	outageToken += 1
 	setPower(true)
-	MatchState.set("LightingState", lightingBase)
+	lightFlags.outage = nil
+	resolveLighting()
 	self:Broadcast("PowerRestored", { by = if byPlayer then byPlayer.DisplayName else nil })
 	if byPlayer then
 		Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), byPlayer.DisplayName .. " restored the power", "success", 3)
@@ -255,14 +264,26 @@ end
 ----------------------------------------------------------------------
 -- day scheduling
 ----------------------------------------------------------------------
-function EventManager:StartDay(dayIndex: number, dayConfig: any, dayLength: number)
+-- flags set by other systems (MonsterAI state, RoundManager escape phase)
+function EventManager:SetLightFlag(name: string, value: boolean)
+	if (lightFlags :: any)[name] ~= value then
+		(lightFlags :: any)[name] = value
+		if running then
+			resolveLighting()
+		end
+	end
+end
+
+function EventManager:StartDay(dayIndex: number, dayConfig: any, dayLength: number, difficulty: any?, tension: number?)
 	self:StopDay()
 	running = true
 	setPower(true)
 	MatchState.set("Alarm", false)
-	self:SetupLighting(dayConfig.brokenLights)
-	lightingBase = if dayConfig.brokenLights >= 0.3 then "Partial" else "Normal"
-	MatchState.set("LightingState", lightingBase)
+	local broken = math.clamp(dayConfig.brokenLights + (if difficulty then difficulty.extraBrokenLights else 0), 0, 0.7)
+	self:SetupLighting(broken)
+	lightingBase = if broken >= 0.3 then "Partial" else "Normal"
+	lightFlags.outage, lightFlags.final, lightFlags.hunt, lightFlags.alert = nil, false, false, false
+	resolveLighting()
 	local closed = S.HazardManager:CloseRandomShutters(dayConfig.closedPassages)
 	if closed > 0 then
 		task.delay(3, function()
@@ -272,10 +293,11 @@ function EventManager:StartDay(dayIndex: number, dayConfig: any, dayLength: numb
 	-- the event director picks events while the day runs (see Tick)
 	director = {
 		day = dayIndex,
-		majorsLeft = dayConfig.events,
+		majorsLeft = dayConfig.events + (if (tension or 0) > 0.15 then 1 else 0),
 		minorsLeft = 2 + dayIndex,
 		nextAt = 40 + rng:NextNumber(0, 20),
-		gap = math.max(35, 75 - dayIndex * 8),
+		-- difficulty and dynamic tension make events more frequent (never below 25 s apart)
+		gap = math.max(25, (75 - dayIndex * 8) * (if difficulty then difficulty.eventGapMultiplier else 1) / (1 + (tension or 0))),
 		intercomDone = false,
 		lastRun = {},
 		majorUntil = 0,
@@ -437,6 +459,7 @@ function EventManager:StopDay()
 		alarmPromptRef.Enabled = false
 	end
 	lightingBase = "Normal"
+	lightFlags.outage, lightFlags.final, lightFlags.hunt, lightFlags.alert = nil, false, false, false
 	MatchState.set("LightingState", "Normal")
 	MatchState.set("PAMusic", false)
 	outageToken += 1

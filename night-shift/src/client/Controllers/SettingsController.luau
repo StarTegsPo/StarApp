@@ -69,6 +69,12 @@ function SettingsController:Apply()
 		dof.Enabled = quality.dof and ClientState.inMatch()
 	end
 	Lighting.GlobalShadows = quality.shadows
+	-- the "particles" quality flag really controls particle effects
+	for _, emitter in game:GetService("CollectionService"):GetTagged("QualityParticles") do
+		if emitter:IsA("ParticleEmitter") then
+			emitter.Enabled = quality.particles
+		end
+	end
 	local playerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	if playerGui then
 		for _, gui in playerGui:GetChildren() do
@@ -98,6 +104,12 @@ end
 function SettingsController:Init() end
 
 function SettingsController:Start()
+	-- particle emitters created later (new rooms / lobby) follow the setting too
+	game:GetService("CollectionService"):GetInstanceAddedSignal("QualityParticles"):Connect(function(emitter)
+		if emitter:IsA("ParticleEmitter") then
+			emitter.Enabled = self:QualityProfile().particles
+		end
+	end)
 	Net.listen("ProfileUpdate", function(newProfile)
 		if type(newProfile) == "table" then
 			ClientState.set("profile", newProfile)

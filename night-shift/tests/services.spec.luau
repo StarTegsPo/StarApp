@@ -181,6 +181,52 @@ T.test("classes: data-driven modifiers, validation, every class has a cost", fun
 	end
 end)
 
+T.test("difficulty: 4 presets, each changes more than speed, ordered sensibly", function()
+	local Difficulty = requireModule(Shared.Config.DifficultyConfig)
+	local order = Difficulty.Order
+	T.eq(#order, 4)
+	local keys = { "eventGapMultiplier", "batteryMultiplier", "hideSpotFraction", "aggression", "extraBrokenLights", "quotaMultiplier", "timeMultiplier" }
+	for _, id in order do
+		for _, k in keys do
+			T.ok(type(Difficulty.get(id)[k]) == "number", id .. "." .. k)
+		end
+	end
+	for i = 2, #order do
+		local a, b = Difficulty.get(order[i - 1]), Difficulty.get(order[i])
+		T.ok(b.aggression >= a.aggression and b.hideSpotFraction <= a.hideSpotFraction and b.batteryMultiplier <= a.batteryMultiplier, order[i] .. " is harder than " .. order[i - 1])
+	end
+end)
+T.test("lighting priority: outage > final > hunt > alert > base", function()
+	local Difficulty = requireModule(Shared.Config.DifficultyConfig)
+	local GameConfig = requireModule(Shared.Config.GameConfig)
+	S.EventManager:StartDay(3, GameConfig.Days[3], 600, Difficulty.get("Normal"), 0)
+	S.EventManager:SetLightFlag("alert", true)
+	T.eq(S.MatchState.get("LightingState"), "Alert")
+	S.EventManager:SetLightFlag("hunt", true)
+	T.eq(S.MatchState.get("LightingState"), "Hunt")
+	S.EventManager:SetLightFlag("final", true)
+	T.eq(S.MatchState.get("LightingState"), "Final")
+	S.MatchState.set("PowerOn", true)
+	S.EventManager:PowerOutage(30)
+	T.eq(S.MatchState.get("LightingState"), "Blackout")
+	S.EventManager:RestorePower(nil)
+	T.eq(S.MatchState.get("LightingState"), "Final")
+	S.EventManager:StopDay()
+	T.eq(S.MatchState.get("LightingState"), "Normal")
+end)
+T.test("difficulty seals a share of hiding spots", function()
+	S.HidingManager:SetAvailableFraction(0.5)
+	local sealed = 0
+	for _, spot in layout.hideSpots do
+		if spot:GetAttribute("Sealed") then sealed += 1 end
+	end
+	T.ok(sealed > 0 and sealed < #layout.hideSpots, "some, not all, sealed: " .. sealed)
+	S.HidingManager:SetAvailableFraction(1)
+	for _, spot in layout.hideSpots do
+		T.ok(not spot:GetAttribute("Sealed"))
+	end
+end)
+
 -- monster hearing behaviour --------------------------------------------
 local Difficulty = requireModule(Shared.Config.DifficultyConfig)
 local fakePlayer = setmetatable({ Name = "Tester", Parent = true }, { __index = function() return nil end })

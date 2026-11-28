@@ -46,6 +46,8 @@ local DEFAULTS = {
 	InCart = 0,
 	Objective = "",
 	LightingState = "Normal",
+	Escape = false,
+	Tension = 0,
 }
 
 function MatchState.folder(): Folder

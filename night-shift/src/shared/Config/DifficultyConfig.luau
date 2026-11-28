@@ -13,11 +13,16 @@ export type Difficulty = {
 	reviveLives: number, -- lives a dead player comes back with on the next day (0 = no revive)
 	timeMultiplier: number,
 	tokenMultiplier: number,
+	eventGapMultiplier: number, -- < 1 = events more often
+	batteryMultiplier: number, -- batteries placed per day
+	hideSpotFraction: number, -- share of hiding spots that are usable ("safe zones")
+	aggression: number, -- chase threshold / search persistence / hide checks
+	extraBrokenLights: number, -- added to each day's broken light fraction
 }
 
 local DifficultyConfig = {}
 
-DifficultyConfig.Order = { "Easy", "Normal", "Nightmare" }
+DifficultyConfig.Order = { "Easy", "Normal", "Hard", "Nightmare" }
 
 DifficultyConfig.Presets = {
 	Easy = {
@@ -32,6 +37,11 @@ DifficultyConfig.Presets = {
 		reviveLives = 3,
 		timeMultiplier = 1.25,
 		tokenMultiplier = 0.75,
+		eventGapMultiplier = 1.3,
+		batteryMultiplier = 1.4,
+		hideSpotFraction = 1,
+		aggression = 0.85,
+		extraBrokenLights = -0.05,
 	},
 	Normal = {
 		id = "Normal",
@@ -45,6 +55,29 @@ DifficultyConfig.Presets = {
 		reviveLives = 2,
 		timeMultiplier = 1,
 		tokenMultiplier = 1,
+		eventGapMultiplier = 1,
+		batteryMultiplier = 1,
+		hideSpotFraction = 0.9,
+		aggression = 1,
+		extraBrokenLights = 0,
+	},
+	Hard = {
+		id = "Hard",
+		displayName = "HARD",
+		description = "Tighter time, fewer batteries and hiding spots, a more persistent hunter.",
+		quotaMultiplier = 1.15,
+		monsterSpeedMultiplier = 1.07,
+		hearingMultiplier = 1.15,
+		lives = 5,
+		livesRestoredPerDay = 1,
+		reviveLives = 1,
+		timeMultiplier = 0.92,
+		tokenMultiplier = 1.35,
+		eventGapMultiplier = 0.85,
+		batteryMultiplier = 0.8,
+		hideSpotFraction = 0.75,
+		aggression = 1.15,
+		extraBrokenLights = 0.06,
 	},
 	Nightmare = {
 		id = "Nightmare",
@@ -58,6 +91,11 @@ DifficultyConfig.Presets = {
 		reviveLives = 1,
 		timeMultiplier = 0.85,
 		tokenMultiplier = 1.75,
+		eventGapMultiplier = 0.7,
+		batteryMultiplier = 0.6,
+		hideSpotFraction = 0.55,
+		aggression = 1.3,
+		extraBrokenLights = 0.12,
 	},
 } :: { [string]: Difficulty }
 

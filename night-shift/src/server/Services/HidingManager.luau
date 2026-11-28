@@ -30,7 +30,7 @@ local function setPrompt(spot: Model)
 	local prompt = prompts[spot]
 	if prompt then
 		local occupied = occupants[spot] ~= nil
-		prompt.Enabled = not occupied
+		prompt.Enabled = not occupied and spot:GetAttribute("Sealed") ~= true
 	end
 end
 
@@ -124,6 +124,40 @@ end
 function HidingManager:ExitAll()
 	for player in hiddenIn do
 		self:ForceExit(player, "reset")
+	end
+end
+
+-- Difficulty: only a fraction of hiding spots is usable each day; the rest
+-- are taped shut (visible yellow tape, prompt disabled). Different every day.
+local sealedTape: { [Model]: BasePart } = {}
+function HidingManager:SetAvailableFraction(fraction: number)
+	local rng = Random.new()
+	for spot, tape in sealedTape do
+		tape:Destroy()
+		sealedTape[spot] = nil
+	end
+	for _, spot in S.Layout.hideSpots do
+		local sealed = rng:NextNumber() > fraction
+		spot:SetAttribute("Sealed", sealed)
+		local prompt = prompts[spot]
+		if prompt then
+			prompt.Enabled = not sealed and occupants[spot] == nil
+		end
+		local door = spot.PrimaryPart
+		if sealed and door then
+			local tape = Instance.new("Part")
+			tape.Name = "SealTape"
+			tape.Anchored = true
+			tape.CanCollide = false
+			tape.CanQuery = false
+			tape.CastShadow = false
+			tape.Size = Vector3.new(door.Size.X + 0.2, 0.35, 0.05)
+			tape.CFrame = door.CFrame * CFrame.new(0, 0.6, -door.Size.Z / 2 - 0.05) * CFrame.Angles(0, 0, math.rad(20))
+			tape.Color = Color3.fromRGB(235, 200, 40)
+			tape.Material = Enum.Material.Fabric
+			tape.Parent = spot
+			sealedTape[spot] = tape
+		end
 	end
 end
 

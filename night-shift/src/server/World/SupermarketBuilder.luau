@@ -483,6 +483,8 @@ function SupermarketBuilder.build(): Layout
 	Builder.surfaceText(clockScreen, Enum.NormalId.Front, "CLOCK OUT", { color = Color3.fromRGB(180, 255, 190), font = Enum.Font.Code })
 	Props.wallSign(decor, CFrame.new(-60, 9, 498.8) * CFrame.Angles(0, math.pi, 0), Vector2.new(10, 1.6), "TIME CLOCK", Color3.fromRGB(200, 200, 200))
 	layout.clockOut = clockBody
+	-- light accent: the way out glows faintly green
+	Builder.pointLight(clockScreen, 16, 0.9, Color3.fromRGB(120, 255, 150), false)
 
 	-- player spawns (front of the entrance)
 	for i = 1, 4 do
@@ -626,6 +628,21 @@ function SupermarketBuilder.build(): Layout
 	local breaker = Builder.part({ Name = "BreakerPanel", Size = Vector3.new(6, 7, 1.2), Position = Vector3.new(330, 5, -198.4), Color = Color3.fromRGB(90, 95, 90), Material = Enum.Material.Metal, Parent = interactables })
 	Builder.surfaceText(breaker, Enum.NormalId.Back, "MAIN BREAKER", { color = Color3.fromRGB(255, 220, 60), font = Enum.Font.GothamBlack })
 	layout.breaker = breaker
+	Builder.pointLight(breaker, 14, 0.7, Color3.fromRGB(255, 210, 90), false)
+	-- low drifting fog in the warehouse and the cold wing (particles setting)
+	for _, data in { { Vector3.new(-300, 1, -350), Vector3.new(300, 1, 260) }, { Vector3.new(0, 1, -380), Vector3.new(300, 1, 220) }, { Vector3.new(-470, 1, 100), Vector3.new(50, 1, 560) } } do
+		local emitterPart = Builder.decor({ Name = "FogEmitter", Size = data[2], Position = data[1], Transparency = 1, Parent = decor })
+		local fog = Instance.new("ParticleEmitter")
+		fog.Rate = 3
+		fog.Lifetime = NumberRange.new(12, 18)
+		fog.Speed = NumberRange.new(0.2, 0.6)
+		fog.Size = NumberSequence.new(16, 26)
+		fog.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.35, 0.9), NumberSequenceKeypoint.new(1, 1) })
+		fog.Color = ColorSequence.new(Color3.fromRGB(150, 160, 170))
+		fog.LightInfluence = 0.8
+		fog.Parent = emitterPart
+		Builder.tag(fog, "QualityParticles")
+	end
 	for i = 1, 5 do
 		Builder.part({ Name = "Generator", Size = Vector3.new(8, 6, 5), Position = Vector3.new(290 + i * 15, 3, -150), Color = Color3.fromRGB(60, 80, 60), Material = Enum.Material.Metal, Parent = fixtures })
 	end

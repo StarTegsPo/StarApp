@@ -36,6 +36,11 @@ function RoundManager:OnQuotaComplete()
 	if not dayRunning then
 		return
 	end
+	-- ESCAPE: the list is done, now get to the time clock. Final lighting,
+	-- and the creature is restless until the crew clocks out.
+	MatchState.set("Escape", true)
+	S.EventManager:SetLightFlag("final", true)
+	S.MonsterAI:SetModifier("restless", true)
 	if clockPrompt then
 		clockPrompt.Enabled = true
 	end
@@ -76,7 +81,8 @@ local function placePlayers(players: { Player })
 	end
 end
 
-function RoundManager:RunDay(dayIndex: number, difficulty: any): DayResult
+function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?): DayResult
+	tension = tension or 0
 	local dayConfig = GameConfig.Days[dayIndex]
 	local quota = Quota.scaled(dayConfig.quota, difficulty.quotaMultiplier)
 	local dayLength = math.floor(dayConfig.time * difficulty.timeMultiplier)
@@ -103,9 +109,12 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any): DayResult
 	if #spawnProblems > 0 then
 		warn("[RoundManager] product placement problems: " .. table.concat(spawnProblems, "; "))
 	end
-	S.FlashlightManager:SpawnBatteries(GameConfig.BatteriesPerDay)
+	S.FlashlightManager:SpawnBatteries(math.max(1, math.floor(GameConfig.BatteriesPerDay * (difficulty.batteryMultiplier or 1) + 0.5)))
+	S.HidingManager:SetAvailableFraction(difficulty.hideSpotFraction or 1)
 	S.NoteManager:SpawnForDay(players)
-	S.EventManager:StartDay(dayIndex, dayConfig, dayLength)
+	S.EventManager:StartDay(dayIndex, dayConfig, dayLength, difficulty, tension)
+	MatchState.set("Escape", false)
+	MatchState.set("Tension", tension)
 
 	local subtitle = string.format("Collect %d products · %s", quota, difficulty.displayName)
 	Net.fireClients("Transition", players, "DAY " .. dayIndex, subtitle, GameConfig.IntroSeconds)
@@ -120,7 +129,12 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any): DayResult
 	for _, cf in S.Layout.playerSpawns do
 		table.insert(avoid, cf.Position)
 	end
-	S.MonsterAI:Spawn(dayIndex, difficulty, avoid)
+	-- dynamic tension: a crew that breezes through the nights meets a sharper hunter
+	local tuned = table.clone(difficulty)
+	tuned.monsterSpeedMultiplier = difficulty.monsterSpeedMultiplier * (1 + tension * 0.25)
+	tuned.hearingMultiplier = difficulty.hearingMultiplier * (1 + tension * 0.3)
+	S.MonsterAI:Spawn(dayIndex, tuned, avoid)
+	local pressured = false
 	S.EventManager:Broadcast("DayStart", { day = dayIndex })
 
 	local started = os.clock()
@@ -143,6 +157,11 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any): DayResult
 				Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "YOU'RE OUT OF TIME. IT IS ENRAGED.", "danger", 5)
 			end
 			S.EventManager:Tick(elapsed)
+			-- in-day tension: ahead of schedule -> it gets restless early (once)
+			if not pressured and elapsed < dayLength * 0.35 and S.ProductManager:QuotaTotal() > 0 and S.ProductManager:CollectedTotal() + S.ProductManager:InCartTotal() >= S.ProductManager:QuotaTotal() * 0.6 then
+				pressured = true
+				S.EventManager:RunEvent("Restless", elapsed)
+			end
 		end
 		local current = S.GameManager:GetMatchPlayers()
 		if #current == 0 then

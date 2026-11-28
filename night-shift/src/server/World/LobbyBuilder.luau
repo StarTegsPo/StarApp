@@ -177,6 +177,7 @@ function LobbyBuilder.build(): LobbyLayout
 	particles.Color = ColorSequence.new(Color3.fromRGB(150, 160, 175))
 	particles.LightInfluence = 0.6
 	particles.Parent = fogEmitter
+	Builder.tag(particles, "QualityParticles")
 
 	-- SHIFT TERMINAL (matchmaking kiosk)
 	local kiosk = Builder.model("ShiftTerminal", root)

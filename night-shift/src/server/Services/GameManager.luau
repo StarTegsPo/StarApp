@@ -27,6 +27,7 @@ type Match = {
 	stats: { [Player]: { products: number, hits: number, accidents: number } },
 	dayResults: { any },
 	ending: boolean,
+	tension: number,
 }
 
 local match: Match? = nil
@@ -195,7 +196,7 @@ local function runMatch(current: Match)
 			updateCounts()
 		end
 		local ok, dayResult = pcall(function()
-			return S.RoundManager:RunDay(dayIndex, difficulty)
+			return S.RoundManager:RunDay(dayIndex, difficulty, current.tension)
 		end)
 		if not ok then
 			warn("[GameManager] day crashed: " .. tostring(dayResult))
@@ -213,6 +214,13 @@ local function runMatch(current: Match)
 		end
 		-- day complete
 		reachedDay = dayIndex + 1
+		-- dynamic difficulty: fast flawless days raise the tension, rough days ease it a bit
+		local dayLength = GameConfig.Days[dayIndex].time * difficulty.timeMultiplier
+		if dayResult.elapsed < dayLength * 0.55 and dayResult.livesLost == 0 then
+			current.tension = math.min(0.3, current.tension + 0.1)
+		elseif dayResult.livesLost >= math.max(2, #GameManager:GetMatchPlayers() * 2) then
+			current.tension = math.max(0, current.tension - 0.05)
+		end
 		local tokensByPlayer = {}
 		for _, player in GameManager:GetMatchPlayers() do
 			tokensByPlayer[tostring(player.UserId)] = awardDay(player, dayResult, difficulty)
@@ -318,6 +326,7 @@ function GameManager:StartMatch(players: { Player }, difficultyId: string): bool
 		stats = {},
 		dayResults = {},
 		ending = false,
+		tension = 0,
 	}
 	match = current
 	MatchState.reset()
