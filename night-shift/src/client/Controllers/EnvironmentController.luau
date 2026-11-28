@@ -1,0 +1,310 @@
+--!strict
+-- EnvironmentController: all purely visual world effects (client only).
+--   * light fixtures: power state, broken / flickering lamps, distance culling
+--   * emergency lights during a power failure (pulsing red)
+--   * flicker events (a zone stutters), neon screens flicker
+--   * zone fog (warehouse / cold storage are foggy)
+--   * cart wheels spin + rolling squeak loops
+--   * local camera-aimed flashlight for the owner
+
+local CollectionService = game:GetService("CollectionService")
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local GameConfig = require(Shared.Config.GameConfig)
+local AudioPlayer = require(Shared.Util.AudioPlayer)
+local Net = require(Shared.Util.Net)
+local ClientState = require(script.Parent.Parent.ClientState)
+
+local EnvironmentController = {}
+local S: any
+
+local player = Players.LocalPlayer
+local rng = Random.new()
+
+type Fixture = { part: BasePart, light: Light?, baseColor: Color3, baseBrightness: number, on: boolean }
+local fixtures: { Fixture } = {}
+local flickerUntil = 0
+local flickerCenter = Vector3.zero
+local flickerRadius = 0
+
+local OFF_COLOR = Color3.fromRGB(40, 42, 46)
+
+local function addFixture(part: Instance)
+	if not part:IsA("BasePart") then
+		return
+	end
+	local light = part:FindFirstChildWhichIsA("Light")
+	table.insert(fixtures, {
+		part = part,
+		light = light,
+		baseColor = part.Color,
+		baseBrightness = if light then (light :: any).Brightness else 0,
+		on = true,
+	})
+end
+
+local function fixtureShouldBeOn(f: Fixture, now: number, inStore: boolean): (boolean, number)
+	if not inStore then
+		return true, 1
+	end
+	if ClientState.match("PowerOn") == false then
+		return false, 0
+	end
+	if f.part:GetAttribute("Broken") then
+		return false, 0
+	end
+	local intensity = 1
+	if f.part:GetAttribute("Flicker") then
+		local n = math.noise(now * 7, f.part.Position.X * 0.1, f.part.Position.Z * 0.1)
+		if n > 0.25 then
+			return false, 0
+		end
+		intensity = 0.6 + n
+	end
+	if now < flickerUntil and (f.part.Position - flickerCenter).Magnitude < flickerRadius then
+		if rng:NextNumber() < 0.45 then
+			return false, 0
+		end
+	end
+	return true, intensity
+end
+
+local function updateFixtures()
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local now = os.clock()
+	local cameraPos = camera.CFrame.Position
+	local quality = S.SettingsController:QualityProfile()
+	local cull = quality.cullDistance
+	local inMatch = ClientState.inMatch()
+	for _, f in fixtures do
+		local on, intensity = fixtureShouldBeOn(f, now, inMatch)
+		f.part.Color = if on then f.baseColor:Lerp(OFF_COLOR, 1 - math.clamp(intensity, 0, 1)) else OFF_COLOR
+		f.part.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		local light = f.light
+		if light then
+			local inRange = (f.part.Position - cameraPos).Magnitude < cull
+			light.Enabled = on and inRange
+			if on then
+				(light :: any).Brightness = f.baseBrightness * intensity
+			end
+			(light :: any).Shadows = quality.shadows and inRange and (f.part.Position - cameraPos).Magnitude < 60
+		end
+	end
+end
+
+local function updateEmergency(now: number)
+	local outage = ClientState.match("PowerOn") == false and ClientState.inMatch()
+	for _, lamp in CollectionService:GetTagged("EmergencyLight") do
+		if lamp:IsA("BasePart") then
+			local light = lamp:FindFirstChildWhichIsA("PointLight")
+			local pulse = 0.6 + math.sin(now * 3) * 0.4
+			lamp.Material = if outage then Enum.Material.Neon else Enum.Material.SmoothPlastic
+			lamp.Color = if outage then Color3.fromRGB(255, 40, 30):Lerp(Color3.fromRGB(90, 10, 10), 1 - pulse) else Color3.fromRGB(90, 20, 20)
+			if light then
+				light.Brightness = if outage then 1.4 * pulse else 0
+			end
+		end
+	end
+end
+
+local function updateNeon(now: number)
+	for _, part in CollectionService:GetTagged("FlickerNeon") do
+		if part:IsA("BasePart") then
+			local base = part:GetAttribute("BaseTransparency")
+			if base == nil then
+				base = part.Transparency
+				part:SetAttribute("BaseTransparency", base)
+			end
+			local n = math.noise(now * 5, part.Position.X, part.Position.Z)
+			part.Transparency = if n > 0.38 then 0.9 else base :: number
+		end
+	end
+end
+
+----------------------------------------------------------------------
+-- fog per zone
+----------------------------------------------------------------------
+local function updateFog(dt: number)
+	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+	if not atmosphere then
+		return
+	end
+	local zone = ClientState.get("zone")
+	local target = 0.28
+	if ClientState.inMatch() and zone then
+		target = 0.3 + zone.fog * 0.45
+		if ClientState.match("PowerOn") == false then
+			target += 0.08
+		end
+	end
+	atmosphere.Density += (target - atmosphere.Density) * math.clamp(dt * 0.8, 0, 1)
+	local grade = Lighting:FindFirstChild("Grade")
+	if grade and grade:IsA("ColorCorrectionEffect") then
+		local powerOut = ClientState.inMatch() and ClientState.match("PowerOn") == false
+		local targetBrightness = if powerOut then -0.08 else -0.02
+		grade.Brightness += (targetBrightness - grade.Brightness) * math.clamp(dt * 2, 0, 1)
+	end
+end
+
+----------------------------------------------------------------------
+-- carts
+----------------------------------------------------------------------
+type CartVisual = { model: Model, base: BasePart, wheels: { Motor6D }, roll: Sound?, angle: number }
+local carts: { CartVisual } = {}
+
+local function addCart(model: Instance)
+	if not model:IsA("Model") then
+		return
+	end
+	task.spawn(function()
+		local base = model:WaitForChild("Base", 5) :: BasePart?
+		if not base then
+			return
+		end
+		local wheels = {}
+		for _, d in model:GetDescendants() do
+			if d:IsA("Motor6D") and d.Name == "WheelJoint" then
+				table.insert(wheels, d)
+			end
+		end
+		local roll = AudioPlayer.create("CartRoll", base)
+		if roll then
+			roll.Volume = 0
+			roll:Play()
+		end
+		table.insert(carts, { model = model, base = base, wheels = wheels, roll = roll, angle = 0 })
+	end)
+end
+
+local function updateCarts(dt: number)
+	local camera = workspace.CurrentCamera
+	for i = #carts, 1, -1 do
+		local cart = carts[i]
+		if not cart.model.Parent then
+			if cart.roll then
+				cart.roll:Destroy()
+			end
+			table.remove(carts, i)
+			continue
+		end
+		local v = cart.base.AssemblyLinearVelocity
+		local speed = Vector3.new(v.X, 0, v.Z).Magnitude
+		local forward = v:Dot(cart.base.CFrame.LookVector)
+		cart.angle += dt * forward / 0.45
+		local near = camera and (cart.base.Position - camera.CFrame.Position).Magnitude < 90
+		if near then
+			for _, wheel in cart.wheels do
+				local base = wheel:GetAttribute("BaseC0") :: CFrame?
+				if not base then
+					wheel:SetAttribute("BaseC0", wheel.C0)
+					base = wheel.C0
+				end
+				wheel.C0 = (base :: CFrame) * CFrame.Angles(-cart.angle, 0, 0)
+			end
+		end
+		if cart.roll then
+			local target = if speed > 1.5 then math.clamp(speed / 16, 0, 1) * 0.45 else 0
+			cart.roll.Volume += (target - cart.roll.Volume) * math.clamp(dt * 6, 0, 1)
+			cart.roll.PlaybackSpeed = 1.6 + math.clamp(speed / 20, 0, 1) * 1.2 + math.sin(os.clock() * 9) * 0.1
+		end
+	end
+end
+
+----------------------------------------------------------------------
+-- local flashlight (aimed with the camera)
+----------------------------------------------------------------------
+local flashPart: Part? = nil
+local flashLight: SpotLight? = nil
+
+local function updateFlashlight()
+	local on = player:GetAttribute("Flashlight") == true and ClientState.inMatch() and ClientState.isAlive()
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	if head then
+		local serverLight = head:FindFirstChild("Flashlight")
+		if serverLight and serverLight:IsA("SpotLight") then
+			serverLight.Enabled = false -- replaced locally by the camera light
+		end
+	end
+	if not flashPart then
+		local p = Instance.new("Part")
+		p.Name = "LocalFlashlight"
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Transparency = 1
+		p.Size = Vector3.new(0.2, 0.2, 0.2)
+		p.Parent = workspace.CurrentCamera
+		local light = Instance.new("SpotLight")
+		light.Face = Enum.NormalId.Front
+		light.Range = GameConfig.Flashlight.Range
+		light.Angle = GameConfig.Flashlight.Angle
+		light.Brightness = GameConfig.Flashlight.Brightness
+		light.Color = Color3.fromRGB(255, 244, 220)
+		light.Shadows = true
+		light.Parent = p
+		flashPart = p
+		flashLight = light
+	end
+	local camera = workspace.CurrentCamera
+	if flashPart and flashLight and camera then
+		flashLight.Enabled = on
+		if on then
+			flashPart.CFrame = camera.CFrame * CFrame.new(0.6, -0.5, 0)
+			local battery = player:GetAttribute("Battery") or 100
+			-- weak battery: dim + flicker
+			flashLight.Brightness = GameConfig.Flashlight.Brightness * (if battery < 15 then (0.4 + math.noise(os.clock() * 9) * 0.5) else 1)
+			flashLight.Shadows = S.SettingsController:QualityProfile().shadows
+		end
+	end
+end
+
+function EnvironmentController:Init(services)
+	S = services
+end
+
+function EnvironmentController:Start()
+	CollectionService:GetInstanceAddedSignal("LightFixture"):Connect(addFixture)
+	for _, part in CollectionService:GetTagged("LightFixture") do
+		addFixture(part)
+	end
+	CollectionService:GetInstanceAddedSignal("Cart"):Connect(addCart)
+	for _, model in CollectionService:GetTagged("Cart") do
+		addCart(model)
+	end
+	Net.listen("MatchEvent", function(name, data)
+		if name == "Flicker" and type(data) == "table" then
+			flickerCenter = data.center or Vector3.zero
+			flickerRadius = data.radius or 120
+			flickerUntil = os.clock() + (data.duration or 8)
+		elseif name == "PowerOutage" then
+			flickerCenter = Vector3.zero
+			flickerRadius = 2000
+			flickerUntil = os.clock() + 1.2
+		end
+	end)
+	local accumulator = 0
+	RunService.Heartbeat:Connect(function(dt)
+		local now = os.clock()
+		accumulator += dt
+		-- fixtures are cheap but numerous: 8 updates / second (fast while flickering)
+		if accumulator >= (if now < flickerUntil then 0.05 else 0.125) then
+			accumulator = 0
+			updateFixtures()
+			updateNeon(now)
+		end
+		updateEmergency(now)
+		updateFog(dt)
+		updateCarts(dt)
+	end)
+	RunService.RenderStepped:Connect(updateFlashlight)
+end
+
+return EnvironmentController

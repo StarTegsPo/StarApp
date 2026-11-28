@@ -1,0 +1,446 @@
+--!strict
+-- GameManager: owns the match lifecycle (one match per server at a time).
+--   StartMatch -> day 1..5 (RoundManager) -> results between days ->
+--   Victory / Defeat screen -> rewards + DataStore -> back to the lobby
+--   (single-place) or teleport back to the lobby place (multi-place).
+-- Handles players leaving mid-match: the match continues while at least one
+-- player is alive; it ends cleanly when everyone is gone.
+
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local GameConfig = require(Shared.Config.GameConfig)
+local DifficultyConfig = require(Shared.Config.DifficultyConfig)
+local Net = require(Shared.Util.Net)
+local MatchState = require(script.Parent.MatchState)
+
+local GameManager = {}
+local S: any
+
+type Match = {
+	id: number,
+	players: { Player },
+	difficulty: DifficultyConfig.Difficulty,
+	startedAt: number,
+	day: number,
+	stats: { [Player]: { products: number, hits: number, accidents: number } },
+	dayResults: { any },
+	ending: boolean,
+}
+
+local match: Match? = nil
+local matchCounter = 0
+
+----------------------------------------------------------------------
+-- queries
+----------------------------------------------------------------------
+function GameManager:IsMatchActive(): boolean
+	return match ~= nil
+end
+
+function GameManager:IsInMatch(player: Player): boolean
+	return match ~= nil and table.find(match.players, player) ~= nil
+end
+
+function GameManager:GetMatchPlayers(): { Player }
+	if not match then
+		return {}
+	end
+	local list = {}
+	for _, player in match.players do
+		if player.Parent then
+			table.insert(list, player)
+		end
+	end
+	return list
+end
+
+function GameManager:GetAlivePlayers(): { Player }
+	local list = {}
+	for _, player in self:GetMatchPlayers() do
+		if player:GetAttribute("Alive") then
+			table.insert(list, player)
+		end
+	end
+	return list
+end
+
+-- Active = can interact with the world right now.
+function GameManager:IsPlayerActive(player: Player): boolean
+	return match ~= nil
+		and MatchState.get("Phase") == "Day"
+		and table.find(match.players, player) ~= nil
+		and player:GetAttribute("Alive") == true
+		and S.CharacterService:GetRoot(player) ~= nil
+end
+
+function GameManager:RecordStat(player: Player, key: string, delta: number)
+	if not match then
+		return
+	end
+	local stats = match.stats[player]
+	if stats and (stats :: any)[key] ~= nil then
+		(stats :: any)[key] += delta
+	end
+end
+
+local function updateCounts()
+	MatchState.set("PlayersAlive", #GameManager:GetAlivePlayers())
+	MatchState.set("PlayersTotal", #GameManager:GetMatchPlayers())
+end
+
+----------------------------------------------------------------------
+-- player placement
+----------------------------------------------------------------------
+function GameManager:SendToLobby(player: Player)
+	if not player.Parent then
+		return
+	end
+	player.CameraMode = Enum.CameraMode.Classic
+	if S.Mode == "GamePlace" then
+		-- no lobby in the game place: teleport home
+		if GameConfig.LobbyPlaceId ~= 0 then
+			pcall(function()
+				TeleportService:TeleportAsync(GameConfig.LobbyPlaceId, { player })
+			end)
+		end
+		return
+	end
+	local spawns = S.LobbyLayout.spawns
+	S.CharacterService:Spawn(player, spawns[math.random(1, #spawns)])
+end
+
+function GameManager:RespawnInStore(player: Player)
+	local spawns = S.Layout.playerSpawns
+	S.CharacterService:Spawn(player, spawns[math.random(1, #spawns)])
+	player.CameraMode = Enum.CameraMode.LockFirstPerson
+end
+
+----------------------------------------------------------------------
+-- player state
+----------------------------------------------------------------------
+function GameManager:OnPlayerDied(_player: Player)
+	updateCounts()
+end
+
+-- Removes a player from the current match (left the game or chose to leave).
+function GameManager:RemovePlayer(player: Player, sendToLobby: boolean)
+	if not match then
+		return
+	end
+	local index = table.find(match.players, player)
+	if not index then
+		return
+	end
+	S.CartManager:ReleaseByPlayer(player)
+	S.HidingManager:ForceExit(player, "reset")
+	S.ProductManager:RemovePlayer(player)
+	S.FlashlightManager:ForceOff(player)
+	S.MonsterAI:ForgetPlayer(player)
+	table.remove(match.players, index)
+	match.stats[player] = nil
+	player:SetAttribute("InMatch", false)
+	S.HealthManager:Clear(player)
+	updateCounts()
+	if player.Parent then
+		Net.fireClients("Notify", self:GetMatchPlayers(), player.DisplayName .. " left the shift", "info", 3)
+		if sendToLobby then
+			Net.fireClient("Transition", player, "CLOCKED OUT", "Returning to the parking lot...", 3)
+			task.delay(1.2, function()
+				self:SendToLobby(player)
+			end)
+		end
+	end
+end
+
+----------------------------------------------------------------------
+-- rewards
+----------------------------------------------------------------------
+local function awardDay(player: Player, dayResult: any, difficulty: DifficultyConfig.Difficulty)
+	local stats = nil
+	for _, entry in dayResult.players do
+		if entry.userId == player.UserId then
+			stats = entry
+		end
+	end
+	local tokens = GameConfig.Rewards.PerDay + (if stats then stats.products * GameConfig.Rewards.PerProduct else 0)
+	if stats and stats.livesLost == 0 and stats.alive then
+		tokens += GameConfig.Rewards.NoDeathBonus
+	end
+	tokens = math.floor(tokens * difficulty.tokenMultiplier)
+	S.DataManager:AddTokens(player, tokens)
+	S.DataManager:AddStat(player, "daysSurvived", 1)
+	S.DataManager:RecordFastestDay(player, dayResult.elapsed)
+	return tokens
+end
+
+----------------------------------------------------------------------
+-- match flow
+----------------------------------------------------------------------
+local function runMatch(current: Match)
+	local difficulty = current.difficulty
+	local finalResult = "Defeat"
+	local reachedDay = 0
+	for dayIndex = 1, #GameConfig.Days do
+		if match ~= current then
+			return
+		end
+		current.day = dayIndex
+		if dayIndex > 1 then
+			for _, player in GameManager:GetMatchPlayers() do
+				S.HealthManager:ApplyDayRecovery(player, difficulty)
+			end
+			updateCounts()
+		end
+		local ok, dayResult = pcall(function()
+			return S.RoundManager:RunDay(dayIndex, difficulty)
+		end)
+		if not ok then
+			warn("[GameManager] day crashed: " .. tostring(dayResult))
+			dayResult = { result = "Abandoned", day = dayIndex, elapsed = 0, quota = 0, collected = 0, livesLost = 0, players = {}, frenzy = false }
+		end
+		table.insert(current.dayResults, dayResult)
+		if dayResult.result == "Abandoned" then
+			finalResult = "Abandoned"
+			break
+		end
+		if dayResult.result == "Defeat" then
+			finalResult = "Defeat"
+			reachedDay = dayIndex
+			break
+		end
+		-- day complete
+		reachedDay = dayIndex + 1
+		local tokensByPlayer = {}
+		for _, player in GameManager:GetMatchPlayers() do
+			tokensByPlayer[tostring(player.UserId)] = awardDay(player, dayResult, difficulty)
+		end
+		if dayIndex == #GameConfig.Days then
+			finalResult = "Victory"
+			break
+		end
+		MatchState.set("Phase", "Results")
+		Net.fireClients("Results", GameManager:GetMatchPlayers(), {
+			kind = "Day",
+			day = dayIndex,
+			maxDays = #GameConfig.Days,
+			quota = dayResult.quota,
+			collected = dayResult.collected,
+			livesLost = dayResult.livesLost,
+			time = dayResult.elapsed,
+			frenzy = dayResult.frenzy,
+			players = dayResult.players,
+			tokens = tokensByPlayer,
+			nextDay = dayIndex + 1,
+			nextQuota = GameConfig.Days[dayIndex + 1].quota,
+			duration = GameConfig.ResultsSeconds,
+		})
+		task.wait(GameConfig.ResultsSeconds)
+	end
+
+	if match ~= current then
+		return
+	end
+	-- ENDING --------------------------------------------------------------
+	current.ending = true
+	local players = GameManager:GetMatchPlayers()
+	MatchState.set("Phase", if finalResult == "Victory" then "Victory" else "Defeat")
+	local totalProducts, totalLivesLost, totalTime = 0, 0, 0
+	for _, r in current.dayResults do
+		totalProducts += r.collected or 0
+		totalLivesLost += r.livesLost or 0
+		totalTime += r.elapsed or 0
+	end
+	local tokens = {}
+	for _, player in players do
+		local reward = 0
+		if finalResult == "Victory" then
+			reward = math.floor(GameConfig.Rewards.Victory * difficulty.tokenMultiplier)
+			S.DataManager:AddTokens(player, reward)
+			S.DataManager:AddStat(player, "wins", 1)
+		end
+		tokens[tostring(player.UserId)] = reward
+		if finalResult ~= "Abandoned" then
+			S.DataManager:SubmitScore(player, math.max(1, reachedDay), difficulty.id)
+		end
+		task.spawn(function()
+			S.DataManager:Save(player)
+		end)
+	end
+	if finalResult ~= "Abandoned" and #players > 0 then
+		local lastDay = current.dayResults[#current.dayResults]
+		Net.fireClients("Results", players, {
+			kind = finalResult,
+			day = current.day,
+			maxDays = #GameConfig.Days,
+			daysCleared = if finalResult == "Victory" then #GameConfig.Days else current.day - 1,
+			totalProducts = totalProducts,
+			livesLost = totalLivesLost,
+			time = totalTime,
+			players = if lastDay then lastDay.players else {},
+			tokens = tokens,
+			difficulty = difficulty.displayName,
+			duration = GameConfig.EndingSeconds,
+		})
+		task.wait(GameConfig.EndingSeconds)
+	end
+	GameManager:EndMatch()
+end
+
+function GameManager:StartMatch(players: { Player }, difficultyId: string): boolean
+	if match then
+		return false -- one match per server: prevents duplicated matches
+	end
+	local valid = {}
+	for _, player in players do
+		if player.Parent and not table.find(valid, player) then
+			table.insert(valid, player)
+		end
+	end
+	if #valid == 0 then
+		return false
+	end
+	matchCounter += 1
+	local difficulty = DifficultyConfig.get(difficultyId)
+	local current: Match = {
+		id = matchCounter,
+		players = valid,
+		difficulty = difficulty,
+		startedAt = os.clock(),
+		day = 0,
+		stats = {},
+		dayResults = {},
+		ending = false,
+	}
+	match = current
+	MatchState.reset()
+	MatchState.set("MatchActive", true)
+	MatchState.set("Difficulty", difficulty.id)
+	for _, player in valid do
+		current.stats[player] = { products = 0, hits = 0, accidents = 0 }
+		player:SetAttribute("InMatch", true)
+		S.HealthManager:Setup(player, difficulty.lives)
+		S.DataManager:AddStat(player, "gamesPlayed", 1)
+	end
+	updateCounts()
+	task.spawn(function()
+		local ok, err = pcall(runMatch, current)
+		if not ok then
+			warn("[GameManager] match crashed: " .. tostring(err))
+			if match == current then
+				GameManager:EndMatch()
+			end
+		end
+	end)
+	return true
+end
+
+function GameManager:EndMatch()
+	local current = match
+	if not current then
+		return
+	end
+	match = nil
+	S.MonsterAI:Despawn()
+	S.EventManager:StopDay()
+	S.HidingManager:ExitAll()
+	S.ProductManager:EndDay()
+	S.CartManager:Clear()
+	S.FlashlightManager:ClearBatteries()
+	MatchState.reset()
+	local players = {}
+	for _, player in current.players do
+		if player.Parent then
+			table.insert(players, player)
+			player:SetAttribute("InMatch", false)
+			S.HealthManager:Clear(player)
+		end
+	end
+	if S.Mode == "GamePlace" and GameConfig.LobbyPlaceId ~= 0 and #players > 0 then
+		local ok, err = pcall(function()
+			TeleportService:TeleportAsync(GameConfig.LobbyPlaceId, players)
+		end)
+		if not ok then
+			warn("[GameManager] teleport back failed: " .. tostring(err))
+		end
+		return
+	end
+	for _, player in players do
+		task.spawn(function()
+			self:SendToLobby(player)
+		end)
+	end
+	S.LobbyManager:OnMatchEnded()
+end
+
+----------------------------------------------------------------------
+-- multi-place: the game place waits for the teleported crew
+----------------------------------------------------------------------
+local function runGamePlace()
+	local expected: { number } = {}
+	local difficultyId = "Normal"
+	local deadline = os.clock() + GameConfig.WaitForTeleportedPlayers
+	local arrived: { Player } = {}
+	local function onJoin(player: Player)
+		local data = player:GetJoinData()
+		local teleportData = data and data.TeleportData
+		if type(teleportData) == "table" then
+			if type(teleportData.expected) == "table" and #expected == 0 then
+				for _, id in teleportData.expected do
+					if type(id) == "number" then
+						table.insert(expected, id)
+					end
+				end
+			end
+			if DifficultyConfig.isValid(teleportData.difficulty) then
+				difficultyId = teleportData.difficulty
+			end
+		end
+		if match then
+			-- latecomer: this crew is already on shift
+			Net.fireClient("Notify", player, "This shift already started. Sending you back...", "info", 4)
+			task.delay(3, function()
+				GameManager:SendToLobby(player)
+			end)
+			return
+		end
+		table.insert(arrived, player)
+		S.CharacterService:Spawn(player, S.Layout.playerSpawns[1])
+	end
+	Players.PlayerAdded:Connect(onJoin)
+	for _, player in Players:GetPlayers() do
+		onJoin(player)
+	end
+	while os.clock() < deadline do
+		if #expected > 0 and #arrived >= #expected then
+			break
+		end
+		task.wait(0.5)
+	end
+	-- give the last joiner a moment to load
+	task.wait(2)
+	GameManager:StartMatch(arrived, difficultyId)
+end
+
+function GameManager:Init(services)
+	S = services
+end
+
+function GameManager:Start()
+	Net.on("LeaveMatch", function(player)
+		if self:IsInMatch(player) then
+			self:RemovePlayer(player, true)
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		if self:IsInMatch(player) then
+			self:RemovePlayer(player, false)
+		end
+	end)
+	if S.Mode == "GamePlace" then
+		task.spawn(runGamePlace)
+	end
+end
+
+return GameManager

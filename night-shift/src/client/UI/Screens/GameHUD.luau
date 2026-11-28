@@ -1,0 +1,478 @@
+--!strict
+-- GameHUD: everything on screen during a shift.
+--   top-left     day + timer (FRENZY when it runs out)
+--   top-right    shopping list (have / need / carried) + quota counter
+--   bottom-mid   NOISE METER (5 levels, smooth, pulses when critical) + hands
+--   bottom-left  lives (diamond pips), stamina, flashlight battery
+--   bottom-right contextual key hints
+--   top-center   toasts + event banner;  spectator bar when dead
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local UIConfig = require(Shared.Config.UIConfig)
+local NoiseConfig = require(Shared.Config.NoiseConfig)
+local ProductConfig = require(Shared.Config.ProductConfig)
+local GameConfig = require(Shared.Config.GameConfig)
+local Format = require(Shared.Util.Format)
+local AudioPlayer = require(Shared.Util.AudioPlayer)
+local Components = require(script.Parent.Parent.Components)
+local ClientState = require(script.Parent.Parent.Parent.ClientState)
+
+local C = UIConfig.Colors
+local F = UIConfig.Fonts
+local create = Components.create
+local player = Players.LocalPlayer
+
+local GameHUD = {}
+
+local root: Frame
+local dayLabel: TextLabel
+local timerLabel: TextLabel
+local listFrame: Frame
+local listHeader: TextLabel
+local listRows: Frame
+local listStatus: TextLabel
+local noiseFill: Frame
+local noiseLevelLabel: TextLabel
+local noiseValueLabel: TextLabel
+local noiseHolder: Frame
+local noiseGlow: UIStroke
+local segments: { Frame } = {}
+local livesFrame: Frame
+local pips: { Frame } = {}
+local staminaFill: Frame
+local batteryFill: Frame
+local batteryLabel: TextLabel
+local handSlots: { Frame } = {}
+local hintsLabel: TextLabel
+local toastHolder: Frame
+local banner: TextLabel
+local bannerSub: TextLabel
+local spectateBar: Frame
+local spectateLabel: TextLabel
+local statusLabel: TextLabel
+GameHUD.MobileContainer = nil :: Frame?
+GameHUD.PauseButton = nil :: TextButton?
+
+local displayedNoise = 0
+local lastLives = -1
+
+----------------------------------------------------------------------
+-- build helpers
+----------------------------------------------------------------------
+local function card(props: { [string]: any }): Frame
+	local frame = create("Frame", {
+		BackgroundColor3 = C.Background,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+	})
+	for k, v in props do
+		(frame :: any)[k] = v
+	end
+	Components.corner(6).Parent = frame
+	Components.stroke(C.Stroke, 1, 0.5).Parent = frame
+	return frame
+end
+
+local function bar(parent: Instance, position: UDim2, size: UDim2, color: Color3): Frame
+	local track = create("Frame", { Size = size, Position = position, BackgroundColor3 = C.PanelLight, BorderSizePixel = 0, Parent = parent })
+	Components.corner(3).Parent = track
+	local fill = create("Frame", { Name = "Fill", Size = UDim2.fromScale(1, 1), BackgroundColor3 = color, BorderSizePixel = 0, Parent = track })
+	Components.corner(3).Parent = fill
+	return fill
+end
+
+function GameHUD.build(parent: Frame)
+	root = create("Frame", { Name = "GameHUD", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = parent })
+
+	-- DAY + TIMER ---------------------------------------------------------
+	local dayCard = card({ Size = UDim2.fromOffset(230, 78), Position = UDim2.fromOffset(24, 68), Parent = root })
+	dayLabel = Components.label({ Text = "DAY 1 / 5", Font = F.Title, TextSize = 26, Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(14, 8), Parent = dayCard })
+	timerLabel = Components.label({ Text = "00:00", Font = F.Mono, TextSize = 26, TextColor3 = C.White, Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(14, 40), Parent = dayCard })
+	statusLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 12, TextColor3 = C.Amber, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(10, 42), Parent = dayCard })
+
+	-- SHOPPING LIST -------------------------------------------------------
+	listFrame = card({ Size = UDim2.fromOffset(290, 60), AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.new(1, -24, 0, 68), AnchorPoint = Vector2.new(1, 0), Parent = root })
+	Components.padding(12).Parent = listFrame
+	Components.list(6).Parent = listFrame
+	listHeader = Components.label({ Text = "SHOPPING LIST", Font = F.Heading, TextSize = 15, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 1, Parent = listFrame })
+	listRows = create("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 2, Parent = listFrame })
+	Components.list(4).Parent = listRows
+	listStatus = Components.label({ Text = "", Font = F.Bold, TextSize = 13, TextColor3 = C.Green, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3, Parent = listFrame })
+
+	-- NOISE METER ---------------------------------------------------------
+	noiseHolder = card({ Size = UDim2.fromOffset(420, 64), Position = UDim2.new(0.5, 0, 1, -24), AnchorPoint = Vector2.new(0.5, 1), Parent = root })
+	noiseGlow = noiseHolder:FindFirstChildOfClass("UIStroke") :: UIStroke
+	Components.label({ Text = "NOISE", Font = F.Heading, TextSize = 13, TextColor3 = C.TextDim, Size = UDim2.fromOffset(80, 16), Position = UDim2.fromOffset(14, 8), Parent = noiseHolder })
+	noiseLevelLabel = Components.label({ Text = "SILENT", Font = F.Heading, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, -28, 0, 16), Position = UDim2.fromOffset(14, 8), Parent = noiseHolder })
+	noiseValueLabel = Components.label({ Text = "0%", Font = F.Mono, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(1, -28, 0, 16), Position = UDim2.fromOffset(14, 8), Parent = noiseHolder })
+	local track = create("Frame", { Size = UDim2.new(1, -28, 0, 18), Position = UDim2.fromOffset(14, 32), BackgroundColor3 = C.Black, BorderSizePixel = 0, ClipsDescendants = true, Parent = noiseHolder })
+	Components.corner(4).Parent = track
+	noiseFill = create("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = NoiseConfig.Levels[1].color, BorderSizePixel = 0, Parent = track })
+	create("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) }), Parent = noiseFill })
+	for i = 1, 4 do
+		create("Frame", { Size = UDim2.new(0, 2, 1, 0), Position = UDim2.fromScale(i * 0.2, 0), BackgroundColor3 = C.Background, BorderSizePixel = 0, ZIndex = 2, Parent = track })
+	end
+	for i, level in NoiseConfig.Levels do
+		local seg = create("Frame", { Size = UDim2.new(0.2, -2, 0, 3), Position = UDim2.new((i - 1) * 0.2, 1, 1, 4), BackgroundColor3 = level.color, BackgroundTransparency = 0.7, BorderSizePixel = 0, Parent = track.Parent })
+		seg.Position = UDim2.new(0, 14 + (i - 1) * (392 / 5), 0, 54)
+		seg.Size = UDim2.fromOffset(392 / 5 - 3, 3)
+		segments[i] = seg
+	end
+
+	-- HANDS (carried items) -----------------------------------------------
+	local hands = create("Frame", { Size = UDim2.fromOffset(3 * 52, 46), Position = UDim2.new(0.5, 0, 1, -98), AnchorPoint = Vector2.new(0.5, 1), BackgroundTransparency = 1, Parent = root })
+	Components.list(6, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Center).Parent = hands
+	for i = 1, GameConfig.CarryCapacity do
+		local slot = card({ Size = UDim2.fromOffset(46, 46), LayoutOrder = i, Parent = hands })
+		Components.label({ Name = "Text", Text = "", Font = F.Bold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = slot })
+		handSlots[i] = slot
+	end
+
+	-- LIVES / STAMINA / BATTERY ------------------------------------------
+	livesFrame = card({ Size = UDim2.fromOffset(250, 104), Position = UDim2.new(0, 24, 1, -24), AnchorPoint = Vector2.new(0, 1), Parent = root })
+	Components.label({ Text = "LIVES", Font = F.Heading, TextSize = 12, TextColor3 = C.TextDim, Size = UDim2.fromOffset(80, 14), Position = UDim2.fromOffset(14, 8), Parent = livesFrame })
+	for i = 1, 5 do
+		local pip = create("Frame", { Name = "Pip" .. i, Size = UDim2.fromOffset(20, 20), Position = UDim2.fromOffset(22 + (i - 1) * 34, 38), AnchorPoint = Vector2.new(0.5, 0.5), Rotation = 45, BackgroundColor3 = C.RedBright, BorderSizePixel = 0, Parent = livesFrame })
+		Components.stroke(C.RedBright, 1.5, 0).Parent = pip
+		create("UIScale", { Parent = pip })
+		pips[i] = pip
+	end
+	Components.label({ Text = "STAMINA", Font = F.Bold, TextSize = 10, TextColor3 = C.TextDim, Size = UDim2.fromOffset(80, 12), Position = UDim2.fromOffset(14, 58), Parent = livesFrame })
+	staminaFill = bar(livesFrame, UDim2.fromOffset(80, 61), UDim2.new(1, -96, 0, 6), C.White)
+	batteryLabel = Components.label({ Text = "LIGHT 100%", Font = F.Bold, TextSize = 10, TextColor3 = C.TextDim, Size = UDim2.fromOffset(80, 12), Position = UDim2.fromOffset(14, 78), Parent = livesFrame })
+	batteryFill = bar(livesFrame, UDim2.fromOffset(80, 81), UDim2.new(1, -96, 0, 6), C.Amber)
+
+	-- HINTS ---------------------------------------------------------------
+	hintsLabel = Components.label({ Text = "", Font = F.Body, TextSize = 13, TextColor3 = C.TextDim, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.fromOffset(420, 90), Position = UDim2.new(1, -24, 1, -24), AnchorPoint = Vector2.new(1, 1), TextYAlignment = Enum.TextYAlignment.Bottom, Parent = root })
+
+	-- TOASTS + BANNER -----------------------------------------------------
+	toastHolder = create("Frame", { Size = UDim2.fromOffset(520, 300), Position = UDim2.new(0.5, 0, 0, 70), AnchorPoint = Vector2.new(0.5, 0), BackgroundTransparency = 1, Parent = parent })
+	Components.list(6, Enum.FillDirection.Vertical, Enum.HorizontalAlignment.Center).Parent = toastHolder
+	banner = Components.label({ Text = "", Font = F.Title, TextSize = 46, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = C.RedBright, Size = UDim2.new(1, 0, 0, 60), Position = UDim2.fromScale(0, 0.24), TextTransparency = 1, Parent = root })
+	bannerSub = Components.label({ Text = "", Font = F.Body, TextSize = 18, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = C.White, Size = UDim2.new(1, 0, 0, 26), Position = UDim2.new(0, 0, 0.24, 62), TextTransparency = 1, Parent = root })
+
+	-- SPECTATOR -----------------------------------------------------------
+	spectateBar = card({ Size = UDim2.fromOffset(460, 70), Position = UDim2.new(0.5, 0, 1, -24), AnchorPoint = Vector2.new(0.5, 1), Visible = false, Parent = parent })
+	Components.label({ Text = "YOU ARE DEAD  ·  SPECTATING", Font = F.Heading, TextSize = 12, TextColor3 = C.RedBright, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 8), Parent = spectateBar })
+	spectateLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 20, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, -120, 0, 30), Position = UDim2.new(0.5, 0, 0, 30), AnchorPoint = Vector2.new(0.5, 0), Parent = spectateBar })
+	GameHUD.SpectatePrev = Components.button({ text = "‹", size = UDim2.fromOffset(44, 40), position = UDim2.new(0, 12, 0, 22), style = "ghost", parent = spectateBar })
+	GameHUD.SpectateNext = Components.button({ text = "›", size = UDim2.fromOffset(44, 40), position = UDim2.new(1, -56, 0, 22), style = "ghost", parent = spectateBar })
+
+	-- MOBILE --------------------------------------------------------------
+	GameHUD.MobileContainer = create("Frame", { Name = "Mobile", Size = UDim2.fromOffset(260, 260), Position = UDim2.new(1, -24, 1, -130), AnchorPoint = Vector2.new(1, 1), BackgroundTransparency = 1, Visible = UserInputService.TouchEnabled, Parent = root })
+	GameHUD.PauseButton = Components.button({ text = "II", size = UDim2.fromOffset(44, 44), position = UDim2.new(0, 266, 0, 68), style = "ghost", parent = root })
+	GameHUD.PauseButton.Visible = UserInputService.TouchEnabled
+end
+
+----------------------------------------------------------------------
+-- updates
+----------------------------------------------------------------------
+function GameHUD.updateDay()
+	local day = ClientState.match("Day") or 1
+	dayLabel.Text = string.format("DAY %d / %d", day, ClientState.match("MaxDays") or 5)
+end
+
+function GameHUD.updateTimer()
+	local left = ClientState.match("TimeLeft") or 0
+	if ClientState.match("Frenzy") then
+		timerLabel.Text = "FRENZY"
+		timerLabel.TextColor3 = C.RedBright
+	else
+		timerLabel.Text = Format.time(left)
+		timerLabel.TextColor3 = if left <= 60 then C.RedBright elseif left <= 120 then C.Amber else C.White
+	end
+	local status = {}
+	if ClientState.match("PowerOn") == false then
+		table.insert(status, "NO POWER")
+	end
+	if ClientState.match("Alarm") then
+		table.insert(status, "ALARM")
+	end
+	statusLabel.Text = table.concat(status, " · ")
+end
+
+function GameHUD.updateList()
+	for _, child in listRows:GetChildren() do
+		if child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+	local required = ClientState.required()
+	local collected, total = 0, 0
+	for i, entry in required do
+		local product = ProductConfig.get(entry.id)
+		local done = entry.have >= entry.need
+		collected += math.min(entry.have, entry.need)
+		total += entry.need
+		local rowFrame = create("Frame", { Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, LayoutOrder = i, Parent = listRows })
+		local chip = create("Frame", { Size = UDim2.fromOffset(38, 20), Position = UDim2.fromOffset(0, 2), BackgroundColor3 = if product then product.color else C.PanelLight, BorderSizePixel = 0, Parent = rowFrame })
+		Components.corner(4).Parent = chip
+		Components.label({ Text = if product then product.icon else "?", Font = F.Bold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = if product and (product.color.R + product.color.G + product.color.B) > 2 then C.Black else C.White, Size = UDim2.fromScale(1, 1), Parent = chip })
+		Components.label({
+			Text = if done then string.format('<s>%s</s>', if product then product.displayName else entry.id) else (if product then product.displayName else entry.id),
+			Font = F.Body,
+			TextSize = 15,
+			TextColor3 = if done then C.TextFaint else C.White,
+			Size = UDim2.new(1, -120, 1, 0),
+			Position = UDim2.fromOffset(48, 0),
+			Parent = rowFrame,
+		})
+		local carriedText = if (entry.carried or 0) > 0 then string.format(' <font color="#D7A546">+%d</font>', entry.carried) else ""
+		Components.label({
+			Text = (if done then "✓ " else "") .. string.format("%d/%d", entry.have, entry.need) .. carriedText,
+			Font = F.Mono,
+			TextSize = 15,
+			TextColor3 = if done then C.Green else C.White,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			Size = UDim2.new(0, 70, 1, 0),
+			Position = UDim2.new(1, -70, 0, 0),
+			Parent = rowFrame,
+		})
+	end
+	listHeader.Text = string.format("SHOPPING LIST   %d / %d", collected, total)
+	if ClientState.match("QuotaComplete") then
+		listStatus.Text = "LIST COMPLETE · CLOCK OUT AT THE TIME CLOCK (ENTRANCE)"
+		listStatus.TextColor3 = C.Green
+	else
+		listStatus.Text = "Load products into a cart to count them"
+		listStatus.TextColor3 = C.TextFaint
+	end
+end
+
+function GameHUD.updateHands()
+	local carrying = ClientState.carrying()
+	for i, slot in handSlots do
+		local id = carrying[i]
+		local product = id and ProductConfig.get(id)
+		local text = slot:FindFirstChild("Text") :: TextLabel
+		if product then
+			text.Text = product.icon
+			slot.BackgroundColor3 = product.color:Lerp(C.Black, 0.35)
+			slot.BackgroundTransparency = 0.05
+		else
+			text.Text = ""
+			slot.BackgroundColor3 = C.Background
+			slot.BackgroundTransparency = 0.45
+		end
+	end
+end
+
+function GameHUD.updateLives(animated: boolean)
+	local lives = player:GetAttribute("Lives") or 0
+	local maxLives = player:GetAttribute("MaxLives") or 5
+	for i, pip in pips do
+		pip.Visible = i <= maxLives
+		local alive = i <= lives
+		local scale = pip:FindFirstChildOfClass("UIScale") :: UIScale
+		if animated and lastLives > lives and i > lives and i <= lastLives then
+			-- lost life animation: pop, flash white, shatter to outline
+			scale.Scale = 1.8
+			pip.BackgroundColor3 = C.White
+			Components.tween(scale, TweenInfo.new(0.5, Enum.EasingStyle.Back), { Scale = 1 })
+			task.delay(0.12, function()
+				Components.tween(pip, TweenInfo.new(0.4), { BackgroundTransparency = 1 })
+				pip.BackgroundColor3 = C.RedBright
+			end)
+		else
+			pip.BackgroundTransparency = if alive then 0 else 1
+		end
+		local stroke = pip:FindFirstChildOfClass("UIStroke") :: UIStroke
+		stroke.Color = if alive then C.RedBright else C.TextFaint
+	end
+	lastLives = lives
+end
+
+function GameHUD.updateStamina()
+	local stamina = player:GetAttribute("Stamina") or 100
+	Components.tween(staminaFill, UIConfig.Tween.Fast, { Size = UDim2.fromScale(math.clamp(stamina / GameConfig.Movement.StaminaMax, 0, 1), 1) })
+	staminaFill.BackgroundColor3 = if player:GetAttribute("MoveMode") == "Exhausted" or stamina < GameConfig.Movement.ExhaustedThreshold then C.RedBright else C.White
+	local battery = player:GetAttribute("Battery") or 100
+	batteryFill.Size = UDim2.fromScale(math.clamp(battery / 100, 0, 1), 1)
+	batteryFill.BackgroundColor3 = if battery < 20 then C.RedBright else C.Amber
+	batteryLabel.Text = string.format("LIGHT %d%%%s", battery, if player:GetAttribute("Flashlight") then " ON" else "")
+end
+
+function GameHUD.updateHints()
+	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	if touch then
+		hintsLabel.Text = ""
+		return
+	end
+	local lines = {}
+	if player:GetAttribute("Hidden") then
+		table.insert(lines, "<b>[E]</b> leave hiding spot  ·  stay still, stay quiet")
+	else
+		table.insert(lines, "<b>[C]</b> sneak   <b>[Shift]</b> run   <b>[F]</b> flashlight")
+		if (player:GetAttribute("CarryCount") or 0) > 0 then
+			table.insert(lines, "<b>[G]</b> throw item (distraction)   <b>[R]</b> load into a cart")
+		end
+		if player:GetAttribute("Pushing") then
+			table.insert(lines, "<b>[Q]</b> release cart  ·  carts squeak - go slow")
+		end
+	end
+	table.insert(lines, "<b>[P]</b> pause")
+	hintsLabel.Text = table.concat(lines, "\n")
+end
+
+-- called every frame with the smoothed noise value (0..100)
+function GameHUD.renderNoise(value: number, dt: number)
+	if not root.Visible then
+		return
+	end
+	displayedNoise += (value - displayedNoise) * math.clamp(dt * 10, 0, 1)
+	local level = NoiseConfig.levelFor(displayedNoise)
+	noiseFill.Size = UDim2.fromScale(math.clamp(displayedNoise / 100, 0, 1), 1)
+	noiseFill.BackgroundColor3 = noiseFill.BackgroundColor3:Lerp(level.color, math.clamp(dt * 8, 0, 1))
+	noiseLevelLabel.Text = level.name
+	noiseLevelLabel.TextColor3 = level.color
+	local settings = ClientState.get("settings")
+	noiseValueLabel.Visible = settings.showNoiseNumbers
+	noiseValueLabel.Text = Format.percent(displayedNoise)
+	for i, seg in segments do
+		local active = displayedNoise > (i - 1) * 20
+		seg.BackgroundTransparency = if active then 0.05 else 0.75
+	end
+	-- critical: pulse + shake
+	if displayedNoise > 80 then
+		local t = os.clock()
+		noiseGlow.Color = C.RedBright
+		noiseGlow.Transparency = 0.2 + math.sin(t * 14) * 0.2
+		noiseGlow.Thickness = 2
+		local shake = (displayedNoise - 80) / 20 * 2.5
+		noiseHolder.Position = UDim2.new(0.5, math.sin(t * 60) * shake, 1, -24 + math.cos(t * 47) * shake)
+	else
+		noiseGlow.Color = if displayedNoise > 60 then level.color else C.Stroke
+		noiseGlow.Transparency = 0.5
+		noiseGlow.Thickness = 1
+		noiseHolder.Position = UDim2.new(0.5, 0, 1, -24)
+	end
+end
+
+----------------------------------------------------------------------
+-- toasts / banner / spectating
+----------------------------------------------------------------------
+local KIND_COLORS = {
+	info = C.White,
+	success = C.Green,
+	warning = C.Amber,
+	danger = C.RedBright,
+}
+
+function GameHUD.toast(text: string, kind: string?, duration: number?)
+	if not toastHolder then
+		return
+	end
+	local color = KIND_COLORS[kind or "info"] or C.White
+	local toast = card({ Size = UDim2.fromOffset(0, 38), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 0.1, Parent = toastHolder })
+	Components.padding(0, 16).Parent = toast
+	local label = Components.label({ Text = text, Font = F.Bold, TextSize = 15, TextColor3 = color, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 38), TextWrapped = false, Parent = toast })
+	local accent = create("Frame", { Size = UDim2.new(0, 3, 1, -12), Position = UDim2.new(0, -10, 0, 6), BackgroundColor3 = color, BorderSizePixel = 0, Parent = toast })
+	local _ = accent
+	label.TextTransparency = 1
+	Components.tween(label, UIConfig.Tween.Normal, { TextTransparency = 0 })
+	if kind == "danger" then
+		AudioPlayer.play("UIError", nil, 0.7, AudioPlayer.Groups.UI)
+	end
+	-- keep at most 4 toasts
+	local count = 0
+	for _, child in toastHolder:GetChildren() do
+		if child:IsA("Frame") then
+			count += 1
+		end
+	end
+	if count > 4 then
+		for _, child in toastHolder:GetChildren() do
+			if child:IsA("Frame") and child ~= toast then
+				child:Destroy()
+				break
+			end
+		end
+	end
+	task.delay(duration or 3, function()
+		if toast.Parent then
+			Components.tween(label, UIConfig.Tween.Normal, { TextTransparency = 1 })
+			Components.tween(toast, UIConfig.Tween.Normal, { BackgroundTransparency = 1 })
+			task.wait(0.3)
+			toast:Destroy()
+		end
+	end)
+end
+
+function GameHUD.banner(text: string, sub: string?, color: Color3?)
+	banner.Text = text
+	banner.TextColor3 = color or C.RedBright
+	bannerSub.Text = sub or ""
+	banner.TextTransparency = 0
+	bannerSub.TextTransparency = 0
+	local scale = banner:FindFirstChildOfClass("UIScale") or create("UIScale", { Parent = banner })
+	;(scale :: UIScale).Scale = 1.25
+	Components.tween(scale :: UIScale, UIConfig.Tween.Slow, { Scale = 1 })
+	task.delay(3, function()
+		if banner.Text == text then
+			Components.tween(banner, UIConfig.Tween.Slow, { TextTransparency = 1 })
+			Components.tween(bannerSub, UIConfig.Tween.Slow, { TextTransparency = 1 })
+		end
+	end)
+end
+
+function GameHUD.setSpectating(targetName: string?)
+	spectateBar.Visible = targetName ~= nil
+	if targetName then
+		spectateLabel.Text = targetName
+	end
+end
+
+function GameHUD.setVisible(visible: boolean)
+	root.Visible = visible
+	if visible then
+		GameHUD.updateDay()
+		GameHUD.updateTimer()
+		GameHUD.updateList()
+		GameHUD.updateHands()
+		GameHUD.updateLives(false)
+		GameHUD.updateStamina()
+		GameHUD.updateHints()
+	end
+end
+
+function GameHUD.isVisible(): boolean
+	return root ~= nil and root.Visible
+end
+
+function GameHUD.connect()
+	ClientState.MatchChanged:Connect(function(attribute)
+		if not root then
+			return
+		end
+		if attribute == "Day" or attribute == "MaxDays" then
+			GameHUD.updateDay()
+		elseif attribute == "TimeLeft" or attribute == "Frenzy" or attribute == "PowerOn" or attribute == "Alarm" then
+			GameHUD.updateTimer()
+		elseif attribute == "Required" or attribute == "QuotaComplete" then
+			GameHUD.updateList()
+		end
+	end)
+	for _, attribute in { "Lives", "MaxLives" } do
+		player:GetAttributeChangedSignal(attribute):Connect(function()
+			GameHUD.updateLives(true)
+		end)
+	end
+	for _, attribute in { "Stamina", "Battery", "Flashlight", "MoveMode" } do
+		player:GetAttributeChangedSignal(attribute):Connect(GameHUD.updateStamina)
+	end
+	for _, attribute in { "Carrying", "CarryCount", "Hidden", "Pushing" } do
+		player:GetAttributeChangedSignal(attribute):Connect(function()
+			GameHUD.updateHands()
+			GameHUD.updateHints()
+		end)
+	end
+	RunService.RenderStepped:Connect(function(dt)
+		GameHUD.renderNoise(ClientState.get("noise") or 0, dt)
+	end)
+end
+
+return GameHUD

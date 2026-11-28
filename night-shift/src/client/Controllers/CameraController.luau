@@ -1,0 +1,138 @@
+--!strict
+-- CameraController:
+--   * main-menu cinematic (slow drift in front of the store facade)
+--   * first-person head bob scaled by speed (sneak/walk/run/sprint)
+--   * camera shake: damage, nearby monster footsteps, chase
+--   * FOV: user setting + sprint widening + fear "tunnel" when it is close
+--   * knockback impulse when hit
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local MapLayout = require(Shared.Config.MapLayout)
+local Net = require(Shared.Util.Net)
+local ClientState = require(script.Parent.Parent.ClientState)
+
+local CameraController = {}
+
+local player = Players.LocalPlayer
+local shake = 0 -- trauma 0..1
+local bobTime = 0
+local currentFov = 75
+local menuTime = 0
+
+function CameraController:AddShake(amount: number)
+	shake = math.clamp(shake + amount, 0, 1)
+end
+
+function CameraController:Init() end
+
+local function settings()
+	return ClientState.get("settings")
+end
+
+local function updateMenuCamera(camera: Camera, dt: number)
+	menuTime += dt
+	local o = MapLayout.LobbyOrigin
+	local position = o + Vector3.new(-38 + math.sin(menuTime * 0.06) * 18, 9 + math.sin(menuTime * 0.11) * 1.5, 34 + math.cos(menuTime * 0.05) * 8)
+	local focus = o + Vector3.new(math.sin(menuTime * 0.04) * 10, 17, -150)
+	camera.CameraType = Enum.CameraType.Scriptable
+	camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(position, focus), math.clamp(dt * 2, 0, 1))
+	camera.FieldOfView = 62
+end
+
+local function onRender(dt: number)
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local screen = ClientState.get("screen")
+	if screen == "Menu" then
+		updateMenuCamera(camera, dt)
+		return
+	end
+	if camera.CameraType == Enum.CameraType.Scriptable and screen ~= "Spectate" then
+		camera.CameraType = Enum.CameraType.Custom
+		local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			camera.CameraSubject = humanoid
+		end
+	end
+	local s = settings()
+	local effects = s.cameraEffects
+	-- FOV
+	local targetFov = s.fieldOfView
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local speed = 0
+	if root then
+		local v = root.AssemblyLinearVelocity
+		speed = Vector3.new(v.X, 0, v.Z).Magnitude
+	end
+	if effects and ClientState.inMatch() then
+		if player:GetAttribute("MoveMode") == "Sprint" and speed > 18 then
+			targetFov += 7
+		end
+		targetFov -= (ClientState.get("danger") or 0) * 8
+	end
+	currentFov += (targetFov - currentFov) * math.clamp(dt * 5, 0, 1)
+	camera.FieldOfView = currentFov
+	if not ClientState.inMatch() or not ClientState.isAlive() then
+		shake = math.max(0, shake - dt)
+		return
+	end
+	-- head bob (first person)
+	local offset = CFrame.identity
+	if s.headBob and root and not player:GetAttribute("Hidden") then
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local grounded = humanoid and humanoid.FloorMaterial ~= Enum.Material.Air
+		if grounded and speed > 1 then
+			bobTime += dt * (4 + speed * 0.42)
+			local amplitude = math.clamp(speed / 22, 0, 1) * 0.22
+			offset = CFrame.new(math.cos(bobTime) * amplitude * 0.6, math.abs(math.sin(bobTime)) * amplitude, 0) * CFrame.Angles(0, 0, math.cos(bobTime) * amplitude * 0.05)
+		else
+			bobTime = 0
+		end
+	end
+	-- danger rumble
+	local danger = ClientState.get("danger") or 0
+	if effects and danger > 0.55 then
+		shake = math.max(shake, (danger - 0.55) * 0.5)
+	end
+	if effects and shake > 0 then
+		local t = os.clock() * 28
+		local power = shake * shake
+		-- position + roll only: pitch/yaw offsets would feed back into the
+		-- camera module's look vector and make the aim drift
+		offset *= CFrame.new(math.noise(t, 1) * power * 0.7, math.noise(t, 2) * power * 0.7, 0) * CFrame.Angles(0, 0, math.noise(t, 5) * power * 0.1)
+	end
+	shake = math.max(0, shake - dt * 1.4)
+	camera.CFrame *= offset
+end
+
+function CameraController:Start()
+	RunService:BindToRenderStep("NightShiftCamera", Enum.RenderPriority.Camera.Value + 1, onRender)
+	Net.listen("Damage", function(_lives, _max, knockback)
+		self:AddShake(0.9)
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if root and typeof(knockback) == "Vector3" then
+			root.AssemblyLinearVelocity += knockback * 42 + Vector3.new(0, 18, 0)
+		end
+	end)
+	Net.listen("MatchEvent", function(name)
+		if name == "MonsterChase" then
+			self:AddShake(0.35)
+		elseif name == "PowerOutage" or name == "StorageNoise" then
+			self:AddShake(0.25)
+		end
+	end)
+	ClientState.Changed:Connect(function(key, value)
+		if key == "noiseSpike" and type(value) == "number" and value > 50 then
+			self:AddShake(0.12)
+		end
+	end)
+end
+
+return CameraController

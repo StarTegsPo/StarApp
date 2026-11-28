@@ -1,0 +1,134 @@
+--!strict
+-- GameConfig: global tuning values for NIGHT SHIFT.
+-- Everything gameplay-related that a designer may want to tweak lives here
+-- (or in the sibling *Config modules), never hardcoded inside services.
+
+local GameConfig = {}
+
+GameConfig.Version = "1.0.0"
+GameConfig.GameName = "NIGHT SHIFT"
+
+----------------------------------------------------------------------
+-- Places / matchmaking
+----------------------------------------------------------------------
+-- Multi-place mode: publish the same project to two places of one
+-- experience, then fill in both IDs. The lobby place reserves a private
+-- server of the game place for every room and teleports the members there.
+-- Leave both at 0 (or run in Studio) to use single-place mode: the lobby
+-- and the supermarket live in the same server and only one match runs at a time.
+GameConfig.LobbyPlaceId = 0
+GameConfig.GamePlaceId = 0
+GameConfig.UseTeleport = true
+
+GameConfig.MaxPlayersPerRoom = 4
+GameConfig.MinPlayersToStart = 1
+GameConfig.StartCountdown = 5 -- seconds of "Shift starts in..." countdown
+GameConfig.RoomCodeLength = 4
+GameConfig.WaitForTeleportedPlayers = 25 -- game place: how long to wait for room members
+
+----------------------------------------------------------------------
+-- Day progression
+----------------------------------------------------------------------
+-- quota: number of products the team has to load into carts
+-- time: seconds before the night manager "frenzy" kicks in (monster becomes enraged)
+-- brokenLights: fraction of store lights that are dead this day
+-- events: how many random events may fire during the day
+GameConfig.Days = {
+	{ quota = 5, time = 540, brokenLights = 0.10, events = 1, closedPassages = 0 },
+	{ quota = 8, time = 600, brokenLights = 0.18, events = 2, closedPassages = 0 },
+	{ quota = 12, time = 660, brokenLights = 0.26, events = 3, closedPassages = 1 },
+	{ quota = 16, time = 720, brokenLights = 0.34, events = 3, closedPassages = 2 },
+	{ quota = 20, time = 780, brokenLights = 0.42, events = 4, closedPassages = 3 },
+}
+
+GameConfig.IntroSeconds = 6 -- title card before each day
+GameConfig.ResultsSeconds = 12 -- results screen between days
+GameConfig.EndingSeconds = 14 -- victory / defeat screen before returning to lobby
+GameConfig.MonsterGraceSeconds = 12 -- monster ignores sounds at the start of a day
+GameConfig.FrenzySpeedMultiplier = 1.15
+GameConfig.FrenzyHearingMultiplier = 1.5
+
+----------------------------------------------------------------------
+-- Health
+----------------------------------------------------------------------
+GameConfig.StartingLives = 5
+GameConfig.InvulnerableAfterHit = 3.5 -- seconds
+
+----------------------------------------------------------------------
+-- Products / carts
+----------------------------------------------------------------------
+GameConfig.CarryCapacity = 3 -- items a player can hold without a cart
+GameConfig.PickupRange = 11
+GameConfig.CartAutoLoadRange = 14 -- picked items go straight into a cart this close
+GameConfig.CartLoadRange = 10
+GameConfig.CartCapacity = 30
+GameConfig.ExtraProductRatio = 0.6 -- extra copies of needed products spawned (more choice)
+GameConfig.DecoyProducts = 25 -- products that are NOT on the list (cannot be taken)
+GameConfig.BatteriesPerDay = 5
+GameConfig.ClockOutRange = 12
+
+----------------------------------------------------------------------
+-- Movement (server-enforced WalkSpeeds)
+----------------------------------------------------------------------
+GameConfig.Movement = {
+	Sneak = 7,
+	Walk = 12,
+	Run = 17,
+	Sprint = 22,
+	PushMultiplier = 0.8, -- pushing a cart slows you down
+	SprintAfter = 1.1, -- seconds of holding run before sprint kicks in
+	StaminaMax = 100,
+	SprintDrain = 16, -- per second
+	RunDrain = 4,
+	StaminaRegen = 11,
+	ExhaustedThreshold = 20, -- must recover above this before running again
+	JumpPower = 32,
+}
+
+----------------------------------------------------------------------
+-- Flashlight
+----------------------------------------------------------------------
+GameConfig.Flashlight = {
+	DrainPerSecond = 0.85, -- % per second while on
+	RechargePerSecond = 0.25, -- % per second while off
+	BatteryPickupAmount = 55,
+	Range = 55,
+	Angle = 55,
+	Brightness = 2.6,
+}
+
+----------------------------------------------------------------------
+-- Rewards / progression (DataStore)
+----------------------------------------------------------------------
+GameConfig.Rewards = {
+	PerProduct = 2,
+	PerDay = 25,
+	Victory = 150,
+	NoDeathBonus = 40,
+}
+
+-- Titles unlocked by total tokens earned (shown in lobby)
+GameConfig.Titles = {
+	{ tokens = 0, title = "Trainee" },
+	{ tokens = 150, title = "Stock Clerk" },
+	{ tokens = 500, title = "Night Crew" },
+	{ tokens = 1200, title = "Shift Lead" },
+	{ tokens = 2500, title = "Night Manager" },
+	{ tokens = 5000, title = "The One Who Stayed" },
+}
+
+GameConfig.DataStoreName = "NightShift_PlayerData_v1"
+GameConfig.LeaderboardStoreName = "NightShift_BestDay_v1"
+GameConfig.AutosaveInterval = 120
+
+----------------------------------------------------------------------
+-- Remote rate limits (calls per second, burst)
+----------------------------------------------------------------------
+GameConfig.RateLimits = {
+	Default = { rate = 8, burst = 12 },
+	Lobby = { rate = 4, burst = 8 },
+	SetMovement = { rate = 20, burst = 30 },
+	SaveSettings = { rate = 0.5, burst = 3 },
+}
+
+return GameConfig

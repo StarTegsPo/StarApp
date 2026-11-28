@@ -1,0 +1,475 @@
+--!strict
+-- CartManager: physical shopping carts.
+--
+-- * Push: AlignPosition + AlignOrientation attach the cart handle in front of
+--   the player. The pusher gets network ownership => smooth on their screen.
+-- * Release: Q / prompt again / getting hit / hiding. A released cart keeps
+--   its momentum (you can shove it away as a distraction!).
+-- * An always-on "Upright" AlignOrientation keeps carts from tipping over.
+-- * Noise: rolling squeak (continuous, scales with speed) and crashes
+--   (sudden deceleration) are registered in NoiseManager.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local GameConfig = require(Shared.Config.GameConfig)
+local NoiseConfig = require(Shared.Config.NoiseConfig)
+local ProductConfig = require(Shared.Config.ProductConfig)
+local Net = require(Shared.Util.Net)
+local AudioPlayer = require(Shared.Util.AudioPlayer)
+local Props = require(script.Parent.Parent.World.Props)
+local Builder = require(script.Parent.Parent.World.Builder)
+
+local CartManager = {}
+local S: any
+
+type CartState = {
+	model: Model,
+	base: BasePart,
+	spawn: CFrame,
+	pusher: Player?,
+	lastPusher: Player?,
+	lastPushTime: number,
+	contents: { string },
+	prevSpeed: number,
+	lastBump: number,
+	tippedSince: number?,
+	alignPosition: AlignPosition,
+	alignOrientation: AlignOrientation,
+	upright: AlignOrientation,
+	pushPrompt: ProximityPrompt,
+	loadPrompt: ProximityPrompt,
+}
+
+local folder: Folder? = nil
+local carts: { CartState } = {}
+local pushing: { [Player]: CartState } = {}
+local rng = Random.new()
+
+local function stateOf(model: Model): CartState?
+	for _, cart in carts do
+		if cart.model == model then
+			return cart
+		end
+	end
+	return nil
+end
+
+local function gripAttachment(player: Player): Attachment?
+	local root = S.CharacterService:GetRoot(player)
+	if not root then
+		return nil
+	end
+	local grip = root:FindFirstChild("CartGrip")
+	if grip and grip:IsA("Attachment") then
+		return grip
+	end
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "CartGrip"
+	-- handle sits in front of the player's hips
+	attachment.CFrame = CFrame.new(0, -1.9, -2.0)
+	attachment.Parent = root
+	return attachment
+end
+
+local function updatePrompts(cart: CartState)
+	cart.pushPrompt.ActionText = if cart.pusher then "Release" else "Push"
+	cart.pushPrompt.ObjectText = "Cart " .. tostring(cart.model:GetAttribute("CartIndex"))
+	cart.loadPrompt.ObjectText = string.format("%d items inside", #cart.contents)
+end
+
+function CartManager:Release(cart: CartState)
+	local pusher = cart.pusher
+	cart.alignPosition.Enabled = false
+	cart.alignOrientation.Enabled = false
+	cart.upright.Enabled = true
+	cart.alignPosition.Attachment1 = nil
+	cart.alignOrientation.Attachment1 = nil
+	if pusher then
+		pushing[pusher] = nil
+		pusher:SetAttribute("Pushing", false)
+		cart.lastPusher = pusher
+		cart.lastPushTime = os.clock()
+	end
+	cart.pusher = nil
+	-- give physics back to the server after it settles (keeps crash detection authoritative)
+	task.delay(1.5, function()
+		if not cart.pusher and cart.base.Parent then
+			pcall(function()
+				cart.base:SetNetworkOwner(nil)
+			end)
+		end
+	end)
+	updatePrompts(cart)
+end
+
+function CartManager:ReleaseByPlayer(player: Player)
+	local cart = pushing[player]
+	if cart then
+		self:Release(cart)
+	end
+end
+
+function CartManager:Push(player: Player, cart: CartState)
+	if cart.pusher == player then
+		self:Release(cart)
+		return
+	end
+	if cart.pusher then
+		Net.fireClient("Notify", player, cart.pusher.DisplayName .. " is pushing this cart", "info", 2)
+		return
+	end
+	if not S.GameManager:IsPlayerActive(player) or player:GetAttribute("Hidden") then
+		return
+	end
+	local root = S.CharacterService:GetRoot(player)
+	if not root or (root.Position - cart.base.Position).Magnitude > 10 then
+		return
+	end
+	self:ReleaseByPlayer(player)
+	local grip = gripAttachment(player)
+	if not grip then
+		return
+	end
+	-- face the cart the same way as the player before attaching (no violent spin)
+	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	if look.Magnitude > 0.1 then
+		local target = root.CFrame * grip.CFrame * CFrame.new(0, 0, -3.2)
+		cart.model:PivotTo(CFrame.lookAt(Vector3.new(target.X, cart.base.Position.Y, target.Z), Vector3.new(target.X, cart.base.Position.Y, target.Z) + look))
+	end
+	cart.pusher = player
+	pushing[player] = cart
+	player:SetAttribute("Pushing", true)
+	cart.alignPosition.Attachment1 = grip
+	cart.alignOrientation.Attachment1 = grip
+	cart.upright.Enabled = false
+	cart.alignPosition.Enabled = true
+	cart.alignOrientation.Enabled = true
+	pcall(function()
+		cart.base:SetNetworkOwner(player)
+	end)
+	updatePrompts(cart)
+end
+
+local function createCart(index: number, cf: CFrame): CartState
+	local model = Props.cart(folder :: Folder, cf, index)
+	local base = model.PrimaryPart :: BasePart
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.CollisionGroup = "Cart"
+		end
+	end
+	-- attachments
+	local pushPoint = Instance.new("Attachment")
+	pushPoint.Name = "PushPoint"
+	pushPoint.CFrame = CFrame.new(0, 0, 3.2) -- handle side
+	pushPoint.Parent = base
+	local center = Instance.new("Attachment")
+	center.Name = "Center"
+	center.Parent = base
+	local upAxis = Instance.new("Attachment")
+	upAxis.Name = "UpAxis"
+	upAxis.CFrame = CFrame.Angles(0, 0, math.rad(90)) -- attachment X axis -> world up
+	upAxis.Parent = base
+
+	local alignPosition = Instance.new("AlignPosition")
+	alignPosition.Name = "PushAlign"
+	alignPosition.Attachment0 = pushPoint
+	alignPosition.MaxForce = 9000
+	alignPosition.Responsiveness = 35
+	alignPosition.Enabled = false
+	alignPosition.Parent = base
+
+	local alignOrientation = Instance.new("AlignOrientation")
+	alignOrientation.Name = "PushOrient"
+	alignOrientation.Attachment0 = center
+	alignOrientation.MaxTorque = 30000
+	alignOrientation.Responsiveness = 30
+	alignOrientation.Enabled = false
+	alignOrientation.Parent = base
+
+	local upright = Instance.new("AlignOrientation")
+	upright.Name = "Upright"
+	upright.Mode = Enum.OrientationAlignmentMode.OneAttachment
+	upright.Attachment0 = upAxis
+	upright.AlignType = Enum.AlignType.PrimaryAxisParallel
+	upright.PrimaryAxis = Vector3.yAxis
+	upright.MaxTorque = 20000
+	upright.Responsiveness = 25
+	upright.Parent = base
+
+	local handle = model:FindFirstChild("Handle") :: BasePart
+	local pushPrompt = Instance.new("ProximityPrompt")
+	pushPrompt.Name = "PushPrompt"
+	pushPrompt.ActionText = "Push"
+	pushPrompt.KeyboardKeyCode = Enum.KeyCode.E
+	pushPrompt.GamepadKeyCode = Enum.KeyCode.ButtonX
+	pushPrompt.HoldDuration = 0
+	pushPrompt.MaxActivationDistance = 7
+	pushPrompt.RequiresLineOfSight = false
+	pushPrompt.Style = Enum.ProximityPromptStyle.Custom
+	pushPrompt.Parent = handle
+
+	local hull = model:FindFirstChild("Hull") :: BasePart
+	local loadPrompt = Instance.new("ProximityPrompt")
+	loadPrompt.Name = "LoadPrompt"
+	loadPrompt.ActionText = "Load items"
+	loadPrompt.KeyboardKeyCode = Enum.KeyCode.R
+	loadPrompt.GamepadKeyCode = Enum.KeyCode.ButtonY
+	loadPrompt.HoldDuration = 0.25
+	loadPrompt.MaxActivationDistance = GameConfig.CartLoadRange
+	loadPrompt.RequiresLineOfSight = false
+	loadPrompt.Style = Enum.ProximityPromptStyle.Custom
+	loadPrompt.Parent = hull
+
+	local cart: CartState = {
+		model = model,
+		base = base,
+		spawn = cf,
+		pusher = nil,
+		lastPusher = nil,
+		lastPushTime = 0,
+		contents = {},
+		prevSpeed = 0,
+		lastBump = 0,
+		tippedSince = nil,
+		alignPosition = alignPosition,
+		alignOrientation = alignOrientation,
+		upright = upright,
+		pushPrompt = pushPrompt,
+		loadPrompt = loadPrompt,
+	}
+	pushPrompt.Triggered:Connect(function(player)
+		CartManager:Push(player, cart)
+	end)
+	loadPrompt.Triggered:Connect(function(player)
+		if not S.GameManager:IsPlayerActive(player) then
+			return
+		end
+		local root = S.CharacterService:GetRoot(player)
+		if not root or (root.Position - base.Position).Magnitude > GameConfig.CartLoadRange + 3 then
+			return
+		end
+		local loaded = S.ProductManager:LoadIntoCart(player, model)
+		if loaded == 0 then
+			Net.fireClient("Notify", player, if S.ProductManager:CarriedBy(player) > 0 then "This cart is full" else "You are not carrying anything", "info", 2)
+		end
+	end)
+	updatePrompts(cart)
+	pcall(function()
+		base:SetNetworkOwner(nil)
+	end)
+	return cart
+end
+
+----------------------------------------------------------------------
+-- contents
+----------------------------------------------------------------------
+function CartManager:AddItem(model: Model, productId: string): boolean
+	local cart = stateOf(model)
+	if not cart or not model.Parent or #cart.contents >= GameConfig.CartCapacity then
+		return false
+	end
+	table.insert(cart.contents, productId)
+	model:SetAttribute("Items", #cart.contents)
+	-- small visual stand-in welded into the basket
+	local product = ProductConfig.get(productId)
+	local contentsFolder = model:FindFirstChild("Contents")
+	if product and contentsFolder then
+		local n = #cart.contents
+		local col = (n - 1) % 3
+		local row = ((n - 1) // 3) % 5
+		local layer = (n - 1) // 15
+		local size = Vector3.new(math.min(product.size.X, 0.95), math.min(product.size.Y, 0.9), math.min(product.size.Z, 0.9))
+		local cf = cart.base.CFrame * CFrame.new(-1 + col, 2.4 + layer * 0.9 + size.Y / 2, -2 + row * 1) * CFrame.Angles(0, rng:NextNumber(-0.4, 0.4), 0)
+		local item = Builder.part({
+			Name = productId,
+			Size = size,
+			CFrame = cf,
+			Color = product.color,
+			Anchored = false,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+			Massless = true,
+			CastShadow = false,
+			Parent = contentsFolder,
+		})
+		item.CollisionGroup = "Cart"
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = cart.base
+		weld.Part1 = item
+		weld.Parent = item
+	end
+	updatePrompts(cart)
+	return true
+end
+
+function CartManager:BasketPosition(model: Model): Vector3?
+	local cart = stateOf(model)
+	if not cart or not cart.base.Parent then
+		return nil
+	end
+	return (cart.base.CFrame * CFrame.new(0, 3, 0)).Position
+end
+
+-- Nearest cart to a position (prefers the one the player is pushing).
+function CartManager:NearestCart(position: Vector3, range: number, player: Player?): Model?
+	if player and pushing[player] then
+		local own = pushing[player]
+		if #own.contents < GameConfig.CartCapacity then
+			return own.model
+		end
+	end
+	local best, bestDistance = nil, range
+	for _, cart in carts do
+		local d = (cart.base.Position - position).Magnitude
+		if d <= bestDistance and #cart.contents < GameConfig.CartCapacity then
+			best, bestDistance = cart.model, d
+		end
+	end
+	return best
+end
+
+function CartManager:TotalItems(): number
+	local total = 0
+	for _, cart in carts do
+		total += #cart.contents
+	end
+	return total
+end
+
+----------------------------------------------------------------------
+-- lifecycle
+----------------------------------------------------------------------
+function CartManager:SpawnForDay(playerCount: number)
+	self:Clear()
+	local spawns = S.Layout.cartSpawns
+	local count = math.clamp(playerCount + 1, 2, #spawns)
+	for i = 1, count do
+		table.insert(carts, createCart(i, spawns[i]))
+	end
+end
+
+function CartManager:Clear()
+	for player in pushing do
+		player:SetAttribute("Pushing", false)
+	end
+	pushing = {}
+	for _, cart in carts do
+		cart.model:Destroy()
+	end
+	carts = {}
+end
+
+local function respawnCart(cart: CartState)
+	if cart.pusher then
+		CartManager:Release(cart)
+	end
+	cart.base.AssemblyLinearVelocity = Vector3.zero
+	cart.base.AssemblyAngularVelocity = Vector3.zero
+	cart.model:PivotTo(cart.spawn)
+end
+
+local accumulator = 0
+local function step(dt: number)
+	for _, cart in carts do
+		local base = cart.base
+		if not base.Parent then
+			continue
+		end
+		-- fell out of the map
+		if base.Position.Y < -30 then
+			respawnCart(cart)
+			continue
+		end
+		-- tipped over for too long -> stand it back up
+		if base.CFrame.UpVector.Y < 0.5 then
+			cart.tippedSince = cart.tippedSince or os.clock()
+			if os.clock() - (cart.tippedSince :: number) > 2 then
+				cart.tippedSince = nil
+				local pos = base.Position
+				local look = base.CFrame.LookVector * Vector3.new(1, 0, 1)
+				if look.Magnitude < 0.1 then
+					look = Vector3.new(0, 0, -1)
+				end
+				cart.model:PivotTo(CFrame.lookAt(pos + Vector3.new(0, 2, 0), pos + Vector3.new(0, 2, 0) + look))
+			end
+		else
+			cart.tippedSince = nil
+		end
+		local pusher = cart.pusher
+		-- auto release when the player is gone/far (stuck on a shelf corner)
+		if pusher then
+			local root = S.CharacterService:GetRoot(pusher)
+			if not root or not S.GameManager:IsPlayerActive(pusher) or (root.Position - base.Position).Magnitude > 11 then
+				CartManager:Release(cart)
+				pusher = nil
+			end
+		end
+		local v = base.AssemblyLinearVelocity
+		local speed = Vector3.new(v.X, 0, v.Z).Magnitude
+		local decel = (cart.prevSpeed - speed)
+		local noiseOwner = pusher or (if os.clock() - cart.lastPushTime < 4 then cart.lastPusher else nil)
+		-- crash detection: a fast cart that suddenly stops hit something
+		if cart.prevSpeed > 9 and decel > 7 and os.clock() - cart.lastBump > 0.6 then
+			local pusherMoving = true
+			if pusher then
+				local root = S.CharacterService:GetRoot(pusher)
+				local rv = if root then root.AssemblyLinearVelocity else Vector3.zero
+				pusherMoving = Vector3.new(rv.X, 0, rv.Z).Magnitude > 6
+			end
+			if pusherMoving then
+				cart.lastBump = os.clock()
+				local t = math.clamp((decel - 7) / 18, 0, 1)
+				local loudness = NoiseConfig.Impulses.CartBumpMin + (NoiseConfig.Impulses.CartBumpMax - NoiseConfig.Impulses.CartBumpMin) * t
+				S.NoiseManager:Emit(base.Position, loudness, noiseOwner, "Cart")
+				AudioPlayer.play("CartBump", base, 0.5 + t)
+			end
+		end
+		-- rolling squeak counts toward the owner's noise meter
+		if speed > 3 and noiseOwner then
+			S.NoiseManager:AddContinuous(noiseOwner, NoiseConfig.Impulses.CartRolling * math.clamp(speed / 18, 0, 1.4))
+		elseif speed > 6 then
+			-- an unattended rolling cart is noise without an owner
+			if rng:NextNumber() < dt * 2 then
+				S.NoiseManager:Emit(base.Position, NoiseConfig.Impulses.CartRolling * math.clamp(speed / 18, 0, 1.4), nil, "Event")
+			end
+		end
+		cart.prevSpeed = speed
+	end
+end
+
+function CartManager:Init(services)
+	S = services
+end
+
+function CartManager:Start()
+	local existing = workspace:FindFirstChild("Carts")
+	if existing then
+		existing:Destroy()
+	end
+	local f = Instance.new("Folder")
+	f.Name = "Carts"
+	f.Parent = workspace
+	folder = f
+	Net.on("CartAction", function(player, action)
+		if action == "Release" then
+			self:ReleaseByPlayer(player)
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		self:ReleaseByPlayer(player)
+	end)
+	RunService.Heartbeat:Connect(function(dt)
+		accumulator += dt
+		if accumulator >= 0.1 then
+			local elapsed = accumulator
+			accumulator = 0
+			step(elapsed)
+		end
+	end)
+end
+
+return CartManager

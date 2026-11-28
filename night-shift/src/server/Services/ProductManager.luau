@@ -1,0 +1,480 @@
+--!strict
+-- ProductManager: daily shopping list, random product spawning, pickups,
+-- carrying, dropping and loading products into carts.
+--
+-- Anti-duplication: every product instance has a UID and a server-side
+-- state ("Available" -> "Claimed" -> gone). A pickup request first flips the
+-- state synchronously, so two simultaneous requests can never both succeed.
+-- Counts are only ever changed by the server.
+
+local CollectionService = game:GetService("CollectionService")
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local GameConfig = require(Shared.Config.GameConfig)
+local ProductConfig = require(Shared.Config.ProductConfig)
+local NoiseConfig = require(Shared.Config.NoiseConfig)
+local Quota = require(Shared.Util.Quota)
+local Net = require(Shared.Util.Net)
+local AudioPlayer = require(Shared.Util.AudioPlayer)
+local MatchState = require(script.Parent.MatchState)
+local ProductModels = require(script.Parent.Parent.World.ProductModels)
+
+local ProductManager = {}
+local S: any
+
+type ProductRecord = { uid: string, id: string, model: Model, state: string, needed: boolean }
+
+local rng = Random.new()
+local folder: Folder? = nil
+local records: { [string]: ProductRecord } = {}
+local required: { Quota.Entry } = {}
+local requiredById: { [string]: number } = {}
+local carted: { [string]: number } = {} -- loaded into carts (counts toward the quota)
+local carried: { [Player]: { string } } = {} -- product ids in hands
+local pickedBy: { [Player]: number } = {} -- stats for results
+local pending: { [string]: number } = {} -- flying toward a cart right now
+local quotaComplete = false
+local uidCounter = 0
+
+local function nextUid(): string
+	uidCounter += 1
+	return "P" .. tostring(uidCounter)
+end
+
+local function carriedCount(id: string): number
+	local total = 0
+	for _, list in carried do
+		for _, pid in list do
+			if pid == id then
+				total += 1
+			end
+		end
+	end
+	return total
+end
+
+function ProductManager:RemainingNeed(id: string): number
+	local need = requiredById[id] or 0
+	return need - (carted[id] or 0) - carriedCount(id) - (pending[id] or 0)
+end
+
+function ProductManager:CollectedTotal(): number
+	local total = 0
+	for _, entry in required do
+		total += math.min(carted[entry.id] or 0, entry.need)
+	end
+	return total
+end
+
+function ProductManager:QuotaTotal(): number
+	return Quota.total(required)
+end
+
+function ProductManager:IsQuotaComplete(): boolean
+	return quotaComplete
+end
+
+function ProductManager:PickedBy(player: Player): number
+	return pickedBy[player] or 0
+end
+
+local function updatePrompts()
+	for _, record in records do
+		if record.state == "Available" then
+			local stillNeeded = record.needed and ProductManager:RemainingNeed(record.id) > 0
+			record.model:SetAttribute("Needed", stillNeeded)
+			local handle = record.model.PrimaryPart
+			local prompt = handle and handle:FindFirstChildOfClass("ProximityPrompt")
+			if prompt then
+				prompt.Enabled = stillNeeded
+			end
+		end
+	end
+end
+
+local function publish()
+	local list = {}
+	for _, entry in required do
+		table.insert(list, { id = entry.id, need = entry.need, have = math.min(carted[entry.id] or 0, entry.need), carried = carriedCount(entry.id) })
+	end
+	MatchState.setRequired(list)
+	MatchState.set("Quota", ProductManager:QuotaTotal())
+	MatchState.set("Collected", ProductManager:CollectedTotal())
+	for _, player in Players:GetPlayers() do
+		local hands = carried[player]
+		player:SetAttribute("CarryCount", if hands then #hands else 0)
+		player:SetAttribute("Carrying", if hands and #hands > 0 then HttpService:JSONEncode(hands) else "")
+	end
+	local complete = #required > 0 and ProductManager:CollectedTotal() >= ProductManager:QuotaTotal()
+	if complete and not quotaComplete then
+		quotaComplete = true
+		MatchState.set("QuotaComplete", true)
+		S.RoundManager:OnQuotaComplete()
+	end
+	updatePrompts()
+end
+
+----------------------------------------------------------------------
+-- spawning
+----------------------------------------------------------------------
+local function spawnPoints(department: string): { Attachment }
+	local root = workspace:FindFirstChild("ProductSpawns")
+	local anchor = root and root:FindFirstChild(department)
+	if not anchor then
+		return {}
+	end
+	local list = {}
+	for _, child in anchor:GetChildren() do
+		if child:IsA("Attachment") then
+			table.insert(list, child)
+		end
+	end
+	return list
+end
+
+local usedSpawns: { [Attachment]: boolean } = {}
+
+local function takeSpawn(department: string, allowWarehouse: boolean): Attachment?
+	local candidates = spawnPoints(department)
+	if allowWarehouse and rng:NextNumber() < 0.28 then
+		candidates = spawnPoints("Any")
+	end
+	for _ = 1, 40 do
+		if #candidates == 0 then
+			break
+		end
+		local attachment = candidates[rng:NextInteger(1, #candidates)]
+		if not usedSpawns[attachment] then
+			usedSpawns[attachment] = true
+			return attachment
+		end
+	end
+	-- fallback: any free attachment of the department
+	for _, attachment in spawnPoints(department) do
+		if not usedSpawns[attachment] then
+			usedSpawns[attachment] = true
+			return attachment
+		end
+	end
+	return nil
+end
+
+local function createProduct(product: ProductConfig.Product, cf: CFrame, needed: boolean): ProductRecord
+	local model = ProductModels.build(product, cf, folder)
+	local uid = nextUid()
+	model.Name = product.id .. "_" .. uid
+	model:SetAttribute("UID", uid)
+	model:SetAttribute("Needed", needed)
+	model:SetAttribute("DisplayName", product.displayName)
+	CollectionService:AddTag(model, "Product")
+	local record: ProductRecord = { uid = uid, id = product.id, model = model, state = "Available", needed = needed }
+	records[uid] = record
+	if needed then
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "TakePrompt"
+		prompt.ActionText = "Take"
+		prompt.ObjectText = product.displayName
+		prompt.HoldDuration = 0.3
+		prompt.MaxActivationDistance = 8
+		prompt.RequiresLineOfSight = false
+		prompt.KeyboardKeyCode = Enum.KeyCode.E
+		prompt.Style = Enum.ProximityPromptStyle.Custom
+		prompt.Parent = model.PrimaryPart
+		prompt.Triggered:Connect(function(player)
+			ProductManager:TryPickup(player, uid)
+		end)
+	end
+	return record
+end
+
+function ProductManager:Clear()
+	for _, record in records do
+		if record.model then
+			record.model:Destroy()
+		end
+	end
+	records = {}
+	usedSpawns = {}
+	if folder then
+		folder:ClearAllChildren()
+	end
+end
+
+function ProductManager:StartDay(totalQuota: number)
+	self:Clear()
+	carted = {}
+	carried = {}
+	pickedBy = {}
+	pending = {}
+	quotaComplete = false
+	MatchState.set("QuotaComplete", false)
+	local ids = {}
+	for _, product in ProductConfig.List do
+		table.insert(ids, product.id)
+	end
+	required = Quota.generate(totalQuota, ids, rng, nil)
+	requiredById = {}
+	for _, entry in required do
+		requiredById[entry.id] = entry.need
+	end
+	-- needed products + extra copies so players can choose the safest one
+	for _, entry in required do
+		local product = ProductConfig.get(entry.id) :: ProductConfig.Product
+		local copies = entry.need + math.max(1, math.ceil(entry.need * GameConfig.ExtraProductRatio))
+		for _ = 1, copies do
+			local attachment = takeSpawn(product.department, true)
+			if attachment then
+				createProduct(product, attachment.WorldCFrame, true)
+			end
+		end
+	end
+	-- decoys: products that are NOT on the list (no prompt, no marker)
+	for _ = 1, GameConfig.DecoyProducts do
+		local product = ProductConfig.List[rng:NextInteger(1, #ProductConfig.List)]
+		if not requiredById[product.id] then
+			local attachment = takeSpawn(product.department, false)
+			if attachment then
+				createProduct(product, attachment.WorldCFrame, false)
+			end
+		end
+	end
+	publish()
+	return required
+end
+
+function ProductManager:EndDay()
+	self:Clear()
+	carried = {}
+	publish()
+end
+
+----------------------------------------------------------------------
+-- pickup / carry / drop
+----------------------------------------------------------------------
+local function animateTo(model: Model, goal: () -> Vector3?, onDone: () -> ())
+	local handle = model.PrimaryPart
+	if not handle then
+		onDone()
+		return
+	end
+	for _, d in model:GetDescendants() do
+		if d:IsA("ProximityPrompt") then
+			d.Enabled = false
+		end
+	end
+	handle.Anchored = true
+	handle.CanCollide = false
+	local destination = goal() or handle.Position
+	local tween = TweenService:Create(handle, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		CFrame = CFrame.new(destination) * handle.CFrame.Rotation * CFrame.Angles(0, math.pi, 0),
+	})
+	tween:Play()
+	tween.Completed:Once(function()
+		onDone()
+	end)
+end
+
+function ProductManager:TryPickup(player: Player, uid: string)
+	local record = records[uid]
+	if not record or record.state ~= "Available" or not record.needed then
+		return
+	end
+	if not S.GameManager:IsPlayerActive(player) or player:GetAttribute("Hidden") then
+		return
+	end
+	local root = S.CharacterService:GetRoot(player)
+	local handle = record.model.PrimaryPart
+	if not root or not handle then
+		return
+	end
+	if (root.Position - handle.Position).Magnitude > GameConfig.PickupRange then
+		return -- too far (exploit or lag)
+	end
+	if self:RemainingNeed(record.id) <= 0 then
+		Net.fireClient("Notify", player, "The team already has enough " .. record.id, "info", 2)
+		return
+	end
+	-- choose destination: nearby cart first, then hands
+	local cart = S.CartManager:NearestCart(root.Position, GameConfig.CartAutoLoadRange, player)
+	local hands = carried[player] or {}
+	if not cart and #hands >= GameConfig.CarryCapacity then
+		Net.fireClient("Notify", player, "Your hands are full! Load them into a cart.", "warning", 2.5)
+		AudioPlayer.play("UIError", root)
+		return
+	end
+	-- claim synchronously (anti duplication)
+	record.state = "Claimed"
+	records[uid] = nil
+	pickedBy[player] = (pickedBy[player] or 0) + 1
+	S.DataManager:AddStat(player, "productsCollected", 1)
+	S.GameManager:RecordStat(player, "products", 1)
+	AudioPlayer.play("PickupItem", handle)
+	S.NoiseManager:Emit(handle.Position, NoiseConfig.Impulses.ItemPickup, player, "Interact")
+	Net.fireClient("PickupFx", player, record.id)
+	if cart then
+		pending[record.id] = (pending[record.id] or 0) + 1
+		animateTo(record.model, function()
+			return S.CartManager:BasketPosition(cart)
+		end, function()
+			pending[record.id] = math.max(0, (pending[record.id] or 0) - 1)
+			record.model:Destroy()
+			if S.CartManager:AddItem(cart, record.id) then
+				carted[record.id] = (carted[record.id] or 0) + 1
+				S.NoiseManager:Emit(S.CartManager:BasketPosition(cart) or root.Position, NoiseConfig.Impulses.CartLoad, player, "Cart")
+			else
+				table.insert(hands, record.id)
+				carried[player] = hands
+			end
+			publish()
+		end)
+	else
+		table.insert(hands, record.id)
+		carried[player] = hands
+		publish()
+		animateTo(record.model, function()
+			local r = S.CharacterService:GetRoot(player)
+			return if r then r.Position + Vector3.new(0, 1.5, 0) else nil
+		end, function()
+			record.model:Destroy()
+		end)
+	end
+end
+
+-- Load everything a player carries into a cart.
+function ProductManager:LoadIntoCart(player: Player, cart: Model): number
+	local hands = carried[player]
+	if not hands or #hands == 0 then
+		return 0
+	end
+	local loaded = 0
+	while #hands > 0 do
+		local id = hands[#hands]
+		if not S.CartManager:AddItem(cart, id) then
+			break
+		end
+		table.remove(hands)
+		carted[id] = (carted[id] or 0) + 1
+		loaded += 1
+	end
+	if loaded > 0 then
+		local position = S.CartManager:BasketPosition(cart)
+		if position then
+			S.NoiseManager:Emit(position, NoiseConfig.Impulses.CartLoad, player, "Cart")
+			AudioPlayer.playAt("CartLoad", position)
+		end
+	end
+	publish()
+	return loaded
+end
+
+local function dropOne(player: Player, id: string, position: Vector3, velocity: Vector3)
+	local product = ProductConfig.get(id)
+	if not product then
+		return
+	end
+	local record = createProduct(product, CFrame.new(position), true)
+	local handle = record.model.PrimaryPart :: BasePart
+	handle.Anchored = false
+	handle.CanCollide = true
+	handle.AssemblyLinearVelocity = velocity
+	-- the impact makes noise where it lands
+	local loudness = math.max(0.35, NoiseConfig.Impulses.ItemDrop * (0.6 + product.weight * 0.6))
+	task.delay(0.45, function()
+		if handle.Parent then
+			S.NoiseManager:Emit(handle.Position, loudness, player, "Drop")
+			AudioPlayer.play("DropItem", handle, 0.5 + product.weight)
+		end
+	end)
+	-- settle: anchor again after it stops so it is cheap and stable
+	task.delay(3, function()
+		if handle.Parent and record.state == "Available" then
+			handle.Anchored = true
+			handle.CanCollide = false
+		end
+	end)
+end
+
+-- Throw / drop the last carried item (G). A great distraction tool.
+function ProductManager:DropOne(player: Player)
+	if not S.GameManager:IsPlayerActive(player) or player:GetAttribute("Hidden") then
+		return
+	end
+	local hands = carried[player]
+	if not hands or #hands == 0 then
+		return
+	end
+	local root = S.CharacterService:GetRoot(player)
+	if not root then
+		return
+	end
+	local id = table.remove(hands) :: string
+	local look = root.CFrame.LookVector
+	dropOne(player, id, root.Position + look * 2.5 + Vector3.new(0, 1.5, 0), look * 26 + Vector3.new(0, 14, 0))
+	publish()
+end
+
+function ProductManager:DropAll(player: Player)
+	local hands = carried[player]
+	if not hands or #hands == 0 then
+		return
+	end
+	local root = S.CharacterService:GetRoot(player)
+	local position = if root then root.Position else nil
+	for _, id in hands do
+		if position then
+			local spread = Vector3.new(rng:NextNumber(-12, 12), rng:NextNumber(8, 14), rng:NextNumber(-12, 12))
+			dropOne(player, id, position + Vector3.new(0, 1.5, 0), spread)
+		end
+	end
+	carried[player] = {}
+	publish()
+end
+
+function ProductManager:OnCartContentsLost(contents: { string })
+	for _, id in contents do
+		carted[id] = math.max(0, (carted[id] or 0) - 1)
+	end
+	publish()
+end
+
+function ProductManager:CarriedBy(player: Player): number
+	local hands = carried[player]
+	return if hands then #hands else 0
+end
+
+function ProductManager:RemovePlayer(player: Player)
+	self:DropAll(player)
+	carried[player] = nil
+	publish()
+end
+
+function ProductManager:GetRequired(): { Quota.Entry }
+	return required
+end
+
+function ProductManager:Init(services)
+	S = services
+end
+
+function ProductManager:Start()
+	local existing = workspace:FindFirstChild("ActiveProducts")
+	if existing then
+		existing:Destroy()
+	end
+	local f = Instance.new("Folder")
+	f.Name = "ActiveProducts"
+	f.Parent = workspace
+	folder = f
+	Net.on("DropItem", function(player)
+		self:DropOne(player)
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		carried[player] = nil
+		pickedBy[player] = nil
+	end)
+end
+
+return ProductManager

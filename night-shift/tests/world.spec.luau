@@ -1,0 +1,311 @@
+--!nocheck
+-- World generation test: runs the real builders against the Roblox mock and
+-- validates the generated geometry.
+--   python3 tests/bundle.py && luau tests/world.spec.luau
+local R = require("./mock/Roblox")
+local T = require("./TestKit")
+local bundle = require("./_bundle")
+
+local Loader = require("./mock/Loader")
+local requireModule, Shared, Server = Loader.requireModule, Loader.Shared, Loader.Server
+local game = R.game
+
+----------------------------------------------------------------------
+-- build the world
+----------------------------------------------------------------------
+local World = Server:FindFirstChild("World")
+local layout, lobby, monster
+T.test("SupermarketBuilder.build runs", function()
+	layout = requireModule(World:FindFirstChild("SupermarketBuilder")).build()
+	T.ok(layout)
+end)
+T.test("LobbyBuilder.build runs", function()
+	lobby = requireModule(World:FindFirstChild("LobbyBuilder")).build()
+	T.ok(lobby and #lobby.spawns > 0)
+end)
+T.test("MonsterBuilder.build runs", function()
+	local folder = R.Instance.new("Folder")
+	folder.Parent = R.workspace
+	monster = requireModule(World:FindFirstChild("MonsterBuilder")).build(folder, R.CFrame.new(0, 7.6, -300))
+	T.ok(monster:FindFirstChild("HumanoidRootPart"))
+	local joints = 0
+	for _, d in monster:GetDescendants() do
+		if d.ClassName == "Motor6D" then
+			joints += 1
+		end
+	end
+	T.ok(joints > 20, "rig has joints: " .. joints)
+end)
+T.test("every product model builds", function()
+	local ProductConfig = requireModule(Shared.Config.ProductConfig)
+	local ProductModels = requireModule(World:FindFirstChild("ProductModels"))
+	for _, product in ProductConfig.List do
+		local model = ProductModels.build(product, R.CFrame.new(0, 0, 0), nil)
+		T.ok(model.PrimaryPart, product.id)
+	end
+	T.ok(ProductModels.battery(R.CFrame.new(), nil).PrimaryPart)
+end)
+
+if not layout then
+	T.summary()
+	error("world did not build")
+end
+
+----------------------------------------------------------------------
+-- geometry validation
+----------------------------------------------------------------------
+local function aabb(part)
+	local cf, s = part.CFrame, part.Size
+	local function absv(v)
+		return R.Vector3.new(math.abs(v.X), math.abs(v.Y), math.abs(v.Z))
+	end
+	local half = absv(cf.r) * (s.X / 2) + absv(cf.u) * (s.Y / 2) + absv(cf.b) * (s.Z / 2)
+	return cf.p - half, cf.p + half
+end
+
+local solids = {}
+local storeRoot = R.workspace:FindFirstChild("Supermarket")
+for _, d in storeRoot:GetDescendants() do
+	if d:IsA("BasePart") and d.CanCollide ~= false and not d.Destroyed then
+		local lo, hi = aabb(d)
+		-- ignore floors and the ceiling/roof
+		if hi.Y > 0.6 and lo.Y < 20 then
+			table.insert(solids, { part = d, lo = lo, hi = hi })
+		end
+	end
+end
+
+local function blockedAt(position, radius, minY, maxY)
+	for _, s in solids do
+		if position.X + radius > s.lo.X and position.X - radius < s.hi.X and position.Z + radius > s.lo.Z and position.Z - radius < s.hi.Z and maxY > s.lo.Y and minY < s.hi.Y then
+			return s.part
+		end
+	end
+	return nil
+end
+
+local partCount = #R.allParts
+print(string.format("\n  world: %d parts total, %d solid obstacles, %d waypoints, %d product spawns, %d hide spots, %d doors", partCount, #solids, #layout.waypoints, layout.spawnCount, #layout.hideSpots, #layout.doors))
+
+T.test("part budget is reasonable (< 12000)", function()
+	T.ok(partCount < 12000, "parts: " .. partCount)
+end)
+
+T.test("monster waypoints are not inside geometry", function()
+	local bad = {}
+	for _, wp in layout.waypoints do
+		local hit = blockedAt(wp.position, 2.2, 0.5, 9)
+		if hit then
+			table.insert(bad, string.format("%s in %s (%s)", tostring(wp.position), hit.Name, hit.Parent and hit.Parent.Name or "?"))
+		end
+	end
+	if #bad > 0 then
+		for i = 1, math.min(#bad, 25) do
+			print("    blocked waypoint: " .. bad[i])
+		end
+	end
+	T.eq(#bad, 0, "blocked waypoints")
+end)
+
+T.test("player / cart / monster spawns are free", function()
+	local bad = {}
+	for _, cf in layout.playerSpawns do
+		local hit = blockedAt(cf.p, 1.2, 0.5, 6)
+		if hit then table.insert(bad, "player " .. tostring(cf.p) .. " " .. hit.Name) end
+	end
+	for _, cf in layout.cartSpawns do
+		local hit = blockedAt(cf.p, 1.8, 0.5, 6)
+		if hit then table.insert(bad, "cart " .. tostring(cf.p) .. " " .. hit.Name) end
+	end
+	for _, cf in layout.monsterSpawns do
+		local hit = blockedAt(cf.p, 2.6, 0.5, 9)
+		if hit then table.insert(bad, "monster " .. tostring(cf.p) .. " " .. hit.Name) end
+	end
+	for _, b in bad do print("    " .. b) end
+	T.eq(#bad, 0, "blocked spawns")
+end)
+
+T.test("hide spot exits are free", function()
+	local bad = {}
+	for _, spot in layout.hideSpots do
+		local exit = spot:FindFirstChild("Exit")
+		local hit = blockedAt(exit.Position, 1, 0.5, 5)
+		if hit and hit.Parent ~= spot then
+			table.insert(bad, spot.Name .. " exit blocked by " .. hit.Name .. " at " .. tostring(exit.Position))
+		end
+	end
+	for _, b in bad do print("    " .. b) end
+	T.eq(#bad, 0, "blocked hide exits")
+end)
+
+T.test("doors sit in wall openings (not overlapping walls)", function()
+	local bad = {}
+	for _, door in layout.doors do
+		local panel = door.PrimaryPart
+		local p = panel.CFrame.p
+		for _, s in solids do
+			if s.part.Name == "Wall" and p.X > s.lo.X and p.X < s.hi.X and p.Z > s.lo.Z and p.Z < s.hi.Z and p.Y > s.lo.Y and p.Y < s.hi.Y then
+				table.insert(bad, "door at " .. tostring(p) .. " inside wall")
+			end
+		end
+	end
+	for _, b in bad do print("    " .. b) end
+	T.eq(#bad, 0, "doors in walls")
+end)
+
+T.test("enough product spawns for every department (day 5 nightmare)", function()
+	local ProductConfig = requireModule(Shared.Config.ProductConfig)
+	local spawnRoot = R.workspace:FindFirstChild("ProductSpawns")
+	for _, dept in ProductConfig.Departments do
+		local anchor = spawnRoot:FindFirstChild(dept)
+		local count = if anchor then #anchor:GetChildren() else 0
+		T.ok(count >= 20, dept .. " spawns: " .. count)
+	end
+	T.ok(spawnRoot:FindFirstChild("Any") and #spawnRoot:FindFirstChild("Any"):GetChildren() > 50, "warehouse spawns")
+end)
+
+T.test("waypoints cover every zone", function()
+	local MapLayout = requireModule(Shared.Config.MapLayout)
+	local seen = {}
+	for _, wp in layout.waypoints do
+		local zone = MapLayout.zoneAt(wp.position)
+		if zone then
+			seen[zone.id] = (seen[zone.id] or 0) + 1
+		end
+	end
+	for _, zone in MapLayout.Zones do
+		T.ok((seen[zone.id] or 0) > 0, "no waypoints in " .. zone.id)
+	end
+end)
+
+T.test("interactables exist", function()
+	T.ok(layout.clockOut and layout.breaker)
+	T.ok(#layout.shutters == 4)
+	T.ok(#layout.canStacks > 0 and #layout.glassPatches > 0 and #layout.puddles > 0)
+	T.ok(#layout.batterySpawns >= 5)
+end)
+
+----------------------------------------------------------------------
+-- connectivity: BFS on a 2-stud occupancy grid
+----------------------------------------------------------------------
+local CELL = 2
+local N = 1000 // CELL
+local function gridFor(radius)
+	local blocked = {}
+	for _, s in solids do
+		local name = s.part.Name
+		-- doors are passable (PathfindingModifier.PassThrough / players open them)
+		local isDoor = s.part.Parent and s.part.Parent.Name == "Door"
+		if not isDoor and s.lo.Y < 7 then
+			local x0 = math.max(0, math.floor((s.lo.X - radius + 500) / CELL))
+			local x1 = math.min(N - 1, math.floor((s.hi.X + radius + 500) / CELL))
+			local z0 = math.max(0, math.floor((s.lo.Z - radius + 500) / CELL))
+			local z1 = math.min(N - 1, math.floor((s.hi.Z + radius + 500) / CELL))
+			for x = x0, x1 do
+				for z = z0, z1 do
+					blocked[x * N + z] = true
+				end
+			end
+		end
+		local _ = name
+	end
+	return blocked
+end
+local function cellOf(v)
+	return math.clamp(math.floor((v.X + 500) / CELL), 0, N - 1), math.clamp(math.floor((v.Z + 500) / CELL), 0, N - 1)
+end
+local function flood(blocked, start)
+	local seen = {}
+	local sx, sz = cellOf(start)
+	local queue = { sx * N + sz }
+	seen[queue[1]] = true
+	local head = 1
+	while head <= #queue do
+		local id = queue[head]
+		head += 1
+		local x, z = id // N, id % N
+		for _, d in { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } } do
+			local nx, nz = x + d[1], z + d[2]
+			if nx >= 0 and nx < N and nz >= 0 and nz < N then
+				local nid = nx * N + nz
+				if not seen[nid] and not blocked[nid] then
+					seen[nid] = true
+					table.insert(queue, nid)
+				end
+			end
+		end
+	end
+	return seen
+end
+local function reachable(seen, v, slack)
+	local cx, cz = cellOf(v)
+	local r = math.ceil((slack or 0) / CELL)
+	for x = cx - r, cx + r do
+		for z = cz - r, cz + r do
+			if seen[x * N + z] then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+T.test("monster can reach every waypoint from its spawn", function()
+	local seen = flood(gridFor(2.2), layout.monsterSpawns[1].p)
+	local bad = {}
+	for _, wp in layout.waypoints do
+		if not reachable(seen, wp.position, 0) then
+			table.insert(bad, tostring(wp.position) .. " " .. wp.zone)
+		end
+	end
+	for _, cf in layout.playerSpawns do
+		if not reachable(seen, cf.p, 0) then
+			table.insert(bad, "player spawn " .. tostring(cf.p))
+		end
+	end
+	for i = 1, math.min(#bad, 20) do
+		print("    unreachable: " .. bad[i])
+	end
+	T.eq(#bad, 0, "unreachable waypoints")
+end)
+
+T.test("players can reach every product spawn", function()
+	local seen = flood(gridFor(1.2), layout.playerSpawns[1].p)
+	local spawnRoot = R.workspace:FindFirstChild("ProductSpawns")
+	local bad, total = 0, 0
+	local examples = {}
+	for _, anchor in spawnRoot:GetChildren() do
+		for _, attachment in anchor:GetChildren() do
+			total += 1
+			-- a product is reachable when the player can stand within ~6 studs
+			if not reachable(seen, attachment.CFrame.p, 6) then
+				bad += 1
+				if #examples < 10 then
+					table.insert(examples, anchor.Name .. " " .. tostring(attachment.CFrame.p))
+				end
+			end
+		end
+	end
+	for _, e in examples do
+		print("    unreachable product spawn: " .. e)
+	end
+	print(string.format("    %d / %d product spawns reachable", total - bad, total))
+	T.eq(bad, 0, "unreachable product spawns")
+end)
+
+T.test("batteries and interactables are reachable", function()
+	local seen = flood(gridFor(1.2), layout.playerSpawns[1].p)
+	for _, cf in layout.batterySpawns do
+		T.ok(reachable(seen, cf.p, 4), "battery " .. tostring(cf.p))
+	end
+	T.ok(reachable(seen, layout.clockOut.Position, 6), "clock out")
+	T.ok(reachable(seen, layout.breaker.Position, 6), "breaker")
+	for _, spot in layout.hideSpots do
+		T.ok(reachable(seen, spot:FindFirstChild("Exit").Position, 3), "hide spot " .. spot.Name)
+	end
+end)
+
+local failures = T.summary()
+if failures > 0 then
+	error("world tests failed")
+end

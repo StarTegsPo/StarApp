@@ -1,0 +1,107 @@
+--!nocheck
+-- Client smoke test: builds every ScreenGui and drives the main UI flows
+-- against the Roblox mock (catches nil-index / bad-call errors in UI code).
+--   python3 tests/bundle.py && luau tests/client.spec.luau
+local R = require("./mock/Roblox")
+R.lenientEvents = true
+local T = require("./TestKit")
+local Loader = require("./mock/Loader")
+local requireModule, Shared, Server, Client = Loader.requireModule, Loader.Shared, Loader.Server, Loader.Client
+
+-- environment a LocalScript expects
+requireModule(Server.Services.MatchState) -- creates ReplicatedStorage.MatchState
+requireModule(Shared.Util.Net).init()
+local Players = R.game:GetService("Players")
+local localPlayer = R.Instance.new("Player")
+localPlayer.Name = "LocalTester"
+localPlayer.UserId = 1
+localPlayer.DisplayName = "Tester"
+local playerGui = R.Instance.new("PlayerGui")
+playerGui.Name = "PlayerGui"
+playerGui.Parent = localPlayer
+localPlayer.Parent = Players
+rawset(Players, "LocalPlayer", localPlayer)
+local camera = R.Instance.new("Camera")
+camera.ViewportSize = R.Vector2.new(1366, 768)
+camera.CFrame = R.CFrame.new(0, 10, 0)
+rawset(R.workspace, "CurrentCamera", camera)
+
+local ORDER = { "SettingsController", "UIController", "NoiseController", "InteractionController", "CameraController", "AudioController", "MonsterAnimator", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController" }
+local C = {}
+T.test("client controllers load", function()
+	for _, name in ORDER do
+		C[name] = requireModule(Client.Controllers[name])
+		T.ok(C[name], name)
+	end
+end)
+T.test("client controllers Init + Start", function()
+	for _, name in ORDER do
+		C[name]:Init(C)
+	end
+	for _, name in ORDER do
+		local ok, err = pcall(function() C[name]:Start() end)
+		T.ok(ok, name .. ": " .. tostring(err))
+	end
+end)
+T.test("all ScreenGuis exist", function()
+	for _, name in { "MainMenu", "LobbyUI", "GameHUD", "PauseMenu", "SettingsUI", "ResultsUI", "Transition", "Effects" } do
+		T.ok(playerGui:FindFirstChild(name), name)
+	end
+end)
+
+local UI = Client.UI
+local LobbyUI = requireModule(UI.Screens.LobbyUI)
+local GameHUD = requireModule(UI.Screens.GameHUD)
+local ResultsUI = requireModule(UI.Screens.ResultsUI)
+local SettingsUI = requireModule(UI.Screens.SettingsUI)
+local PauseMenu = requireModule(UI.Screens.PauseMenu)
+local Transition = requireModule(UI.Screens.Transition)
+local MainMenu = requireModule(UI.Screens.MainMenu)
+
+T.test("main menu + profile", function()
+	C.UIController:OpenMenu()
+	MainMenu.setProfile({ tokens = 120, totalTokens = 300, title = "Stock Clerk", saving = true, stats = { bestDay = 3, wins = 1, productsCollected = 44, fastestDay = 210 } })
+	MainMenu.setProfile(nil)
+end)
+T.test("lobby browser and room render", function()
+	C.UIController:OpenLobby()
+	LobbyUI.update({ rooms = { { id = "room1", name = "A's Shift", host = "A", players = 2, max = 4, difficulty = "Normal", status = "Open" }, { id = "room2", name = "B", host = "B", players = 4, max = 4, difficulty = "Nightmare", status = "Countdown" } }, myRoom = nil, storeBusy = false, mode = "Single", maxPlayers = 4 })
+	LobbyUI.update({ rooms = {}, myRoom = { id = "room1", name = "Tester's Shift", host = "Tester", players = 2, max = 4, difficulty = "Easy", status = "Open", code = "AB2C", isPrivate = true, isHost = true, queued = false, canStart = true, members = { { name = "Tester", userId = 1, ready = true, host = true, title = "Trainee" }, { name = "Friend", userId = 2, ready = false, host = false, title = "Night Crew" } } }, storeBusy = false, mode = "Single", maxPlayers = 4 })
+	LobbyUI.countdown(3)
+	LobbyUI.countdown(0)
+	LobbyUI.countdown(-1)
+	C.UIController:CloseLobby()
+end)
+T.test("game HUD renders every widget", function()
+	GameHUD.setVisible(true)
+	GameHUD.updateList()
+	GameHUD.renderNoise(95, 0.016)
+	GameHUD.renderNoise(10, 0.016)
+	GameHUD.toast("Hello", "danger", 1)
+	GameHUD.banner("POWER FAILURE", "sub")
+	GameHUD.setSpectating("Friend")
+	GameHUD.setSpectating(nil)
+	GameHUD.updateLives(true)
+	GameHUD.updateHints()
+end)
+T.test("results: day, victory and defeat", function()
+	local players = { { name = "Tester", userId = 1, products = 4, livesLost = 1, lives = 4, alive = true, noisePeak = 77, clockedOut = true } }
+	ResultsUI.show({ kind = "Day", day = 1, maxDays = 5, quota = 5, collected = 5, livesLost = 1, time = 301, frenzy = false, players = players, tokens = { ["1"] = 33 }, nextDay = 2, nextQuota = 8, duration = 2 })
+	ResultsUI.show({ kind = "Victory", day = 5, maxDays = 5, daysCleared = 5, totalProducts = 61, livesLost = 3, time = 3000, players = players, tokens = {}, difficulty = "NORMAL", duration = 2 })
+	ResultsUI.show({ kind = "Defeat", day = 3, maxDays = 5, daysCleared = 2, totalProducts = 20, livesLost = 10, time = 1200, players = players, tokens = {}, difficulty = "NIGHTMARE", duration = 2 })
+	ResultsUI.hide()
+end)
+T.test("settings, pause, transition", function()
+	SettingsUI.show()
+	C.SettingsController:Set("musicVolume", 0.3)
+	C.SettingsController:Set("quality", "Low")
+	SettingsUI.hide()
+	PauseMenu.show()
+	PauseMenu.hide()
+	Transition.play("DAY 1", "Collect 5 products", 4)
+	Transition.blink(0.2)
+	Transition.clear()
+end)
+
+local failures = T.summary()
+if failures > 0 then error("client tests failed") end

@@ -1,0 +1,160 @@
+--!strict
+-- MainMenu: PLAY · HOW TO PLAY · SETTINGS · CREDITS, plus the player's profile.
+-- Shown over a slow cinematic shot of the lobby (CameraController).
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local UIConfig = require(Shared.Config.UIConfig)
+local GameConfig = require(Shared.Config.GameConfig)
+local Format = require(Shared.Util.Format)
+local Components = require(script.Parent.Parent.Components)
+
+local C = UIConfig.Colors
+local F = UIConfig.Fonts
+local create = Components.create
+
+local MainMenu = {}
+
+export type Callbacks = { onPlay: () -> (), onSettings: () -> () }
+
+local root: Frame
+local menu: Frame
+local howTo: Frame
+local credits: Frame
+local profileLabel: TextLabel
+local titleLabel: TextLabel
+
+local HOW_TO = {
+	{ "THE JOB", "Every night your crew must collect the products on the list and load them into a cart. When the list is complete, CLOCK OUT at the time clock by the entrance." },
+	{ "THE STOCKER", "Something lives in the store. It is blind - but it hears EVERYTHING. Footsteps, carts, dropped items, doors. The louder you are, the farther it hears you." },
+	{ "NOISE", "Watch the NOISE meter. Sneak (C / Ctrl) to stay silent, walk normally, run (Shift) only when you must. Sprinting is fast but deafening." },
+	{ "CARTS", "Push a cart (E) and products go straight in. Release it with Q. Carts squeak and crash loudly - you can even shove one away as a distraction." },
+	{ "SURVIVE", "You have 5 lives. Hide in lockers, stalls and box forts. Throw items (G) to lure it away. Flashlight (F) has limited battery." },
+	{ "DAYS", "Each day needs more products, the creature gets faster and its hearing sharper. Power cuts, alarms and sealed passages make things worse. Survive 5 days." },
+}
+
+local function section(parent: Instance, heading: string, body: string, order: number)
+	local frame = create("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = order, Parent = parent })
+	Components.list(4).Parent = frame
+	Components.label({ Text = heading, Font = F.Heading, TextSize = 15, TextColor3 = C.RedBright, Size = UDim2.new(1, 0, 0, 18), LayoutOrder = 1, Parent = frame })
+	Components.label({ Text = body, Font = F.Body, TextSize = 15, TextColor3 = C.White, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2, Parent = frame })
+end
+
+local function modal(name: string, heading: string): (Frame, Frame)
+	local panel = Components.panel({ Name = name, Size = UDim2.fromOffset(560, 560), Position = UDim2.new(0.5, 120, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), Visible = false, Parent = root })
+	Components.label({ Text = heading, Font = F.Title, TextSize = 34, Size = UDim2.new(1, -40, 0, 50), Position = UDim2.fromOffset(24, 16), Parent = panel })
+	local scroll = create("ScrollingFrame", {
+		Size = UDim2.new(1, -48, 1, -140),
+		Position = UDim2.fromOffset(24, 74),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 4,
+		ScrollBarImageColor3 = C.Red,
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		Parent = panel,
+	})
+	Components.list(14).Parent = scroll
+	Components.button({ text = "BACK", size = UDim2.fromOffset(160, 42), position = UDim2.new(1, -24, 1, -18), anchor = Vector2.new(1, 1), style = "ghost", parent = panel, onClick = function()
+		Components.hide(panel)
+	end })
+	return panel, scroll
+end
+
+function MainMenu.build(parent: Frame, callbacks: Callbacks)
+	root = create("Frame", { Name = "MainMenu", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = true, Parent = parent })
+	-- left darkening gradient for readability
+	local shade = create("Frame", { Size = UDim2.fromScale(0.62, 1), BackgroundColor3 = C.Black, BorderSizePixel = 0, Parent = root })
+	create("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(0.7, 0.45), NumberSequenceKeypoint.new(1, 1) }), Parent = shade })
+	local bottom = create("Frame", { Size = UDim2.fromScale(1, 0.3), Position = UDim2.fromScale(0, 0.7), BackgroundColor3 = C.Black, BorderSizePixel = 0, Parent = root })
+	create("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.2) }), Parent = bottom })
+
+	menu = create("Frame", { Name = "Menu", Size = UDim2.fromOffset(420, 520), Position = UDim2.new(0, 90, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), BackgroundTransparency = 1, Parent = root })
+	titleLabel = Components.label({ Text = GameConfig.GameName, Font = F.Title, TextSize = 82, Size = UDim2.new(1, 200, 0, 90), TextColor3 = C.White, TextWrapped = false, Parent = menu })
+	create("UIStroke", { Color = C.RedDark, Thickness = 2, Transparency = 0.3, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual, Parent = titleLabel })
+	Components.label({ Text = "A CO-OP HORROR SHIFT  ·  1-4 PLAYERS", Font = F.Bold, TextSize = 15, TextColor3 = C.RedBright, Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(4, 92), Parent = menu })
+	local buttons = create("Frame", { Size = UDim2.new(1, 0, 0, 260), Position = UDim2.fromOffset(0, 150), BackgroundTransparency = 1, Parent = menu })
+	Components.list(12).Parent = buttons
+	Components.button({ text = "PLAY", style = "primary", size = UDim2.fromOffset(300, 54), textSize = 20, layoutOrder = 1, parent = buttons, onClick = callbacks.onPlay })
+	Components.button({ text = "HOW TO PLAY", size = UDim2.fromOffset(300, 46), layoutOrder = 2, parent = buttons, onClick = function()
+		Components.hide(credits, true)
+		Components.show(howTo)
+	end })
+	Components.button({ text = "SETTINGS", size = UDim2.fromOffset(300, 46), layoutOrder = 3, parent = buttons, onClick = callbacks.onSettings })
+	Components.button({ text = "CREDITS", size = UDim2.fromOffset(300, 46), layoutOrder = 4, parent = buttons, onClick = function()
+		Components.hide(howTo, true)
+		Components.show(credits)
+	end })
+	profileLabel = Components.label({ Text = "Loading profile...", Font = F.Body, TextSize = 14, TextColor3 = C.TextDim, Size = UDim2.new(1, 0, 0, 80), Position = UDim2.fromOffset(4, 430), Parent = menu })
+	Components.label({ Text = "v" .. GameConfig.Version, Font = F.Mono, TextSize = 12, TextColor3 = C.TextFaint, Size = UDim2.fromOffset(200, 16), Position = UDim2.new(1, -20, 1, -16), AnchorPoint = Vector2.new(1, 1), TextXAlignment = Enum.TextXAlignment.Right, Parent = root })
+
+	local _howToPanel, howToScroll = modal("HowToPlay", "HOW TO PLAY")
+	howTo = _howToPanel
+	for i, entry in HOW_TO do
+		section(howToScroll, entry[1], entry[2], i)
+	end
+	section(howToScroll, "CONTROLS (PC)", "WASD move · Shift run · C/Ctrl sneak · E interact / push cart · R load cart · Q release cart · G throw item · F flashlight · P pause · Q/E switch player while spectating", 20)
+	section(howToScroll, "CONTROLS (MOBILE)", "Thumbstick to move · on-screen buttons for RUN, SNEAK, LIGHT, THROW and CART · tap prompts to interact", 21)
+
+	local _creditsPanel, creditsScroll = modal("Credits", "CREDITS")
+	credits = _creditsPanel
+	section(creditsScroll, "NIGHT SHIFT", "An original co-op horror experience built entirely with Luau and Roblox primitives.", 1)
+	section(creditsScroll, "DESIGN & CODE", "Game design, systems, AI, UI and level generation: the NIGHT SHIFT team.", 2)
+	section(creditsScroll, "AUDIO", "All sounds are Roblox built-in client sounds, reshaped with pitch, reverb and distortion effects. Plug your own uploaded audio into AudioConfig.", 3)
+	section(creditsScroll, "THANK YOU", "...for working the night shift. Please stay quiet.", 4)
+
+	-- slow neon flicker on the title
+	task.spawn(function()
+		local rng = Random.new()
+		while root.Parent do
+			task.wait(rng:NextNumber(2, 6))
+			if root.Visible then
+				for _ = 1, rng:NextInteger(1, 3) do
+					titleLabel.TextTransparency = 0.6
+					task.wait(0.05)
+					titleLabel.TextTransparency = 0
+					task.wait(rng:NextNumber(0.04, 0.12))
+				end
+			end
+		end
+	end)
+end
+
+function MainMenu.setProfile(profile: any)
+	if not profileLabel then
+		return
+	end
+	if not profile then
+		profileLabel.Text = "Profile unavailable"
+		return
+	end
+	local stats = profile.stats or {}
+	local best = if (stats.bestDay or 0) > #GameConfig.Days then "ALL DAYS SURVIVED" elseif (stats.bestDay or 0) > 0 then "best: day " .. stats.bestDay else "no shifts yet"
+	local fastest = if (stats.fastestDay or 0) > 0 then "  ·  fastest day " .. Format.time(stats.fastestDay) else ""
+	profileLabel.Text = string.format(
+		'<font color="#CD2D30">%s</font>  ·  %d tokens\n%s  ·  %d wins  ·  %d products%s%s',
+		string.upper(profile.title or "Trainee"),
+		profile.tokens or 0,
+		best,
+		stats.wins or 0,
+		stats.productsCollected or 0,
+		fastest,
+		if profile.saving == false then "\n(progress is not being saved this session)" else ""
+	)
+end
+
+function MainMenu.show()
+	root.Visible = true
+	Components.show(menu, 30)
+end
+
+function MainMenu.hide()
+	Components.hide(howTo, true)
+	Components.hide(credits, true)
+	root.Visible = false
+end
+
+function MainMenu.isVisible(): boolean
+	return root.Visible
+end
+
+return MainMenu

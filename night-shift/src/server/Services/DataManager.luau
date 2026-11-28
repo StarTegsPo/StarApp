@@ -1,0 +1,373 @@
+--!strict
+-- DataManager: persistent player profiles (stats, tokens, settings) and the
+-- global "longest shift" leaderboard.
+--
+-- * UpdateAsync with retries + exponential backoff
+-- * a profile that failed to load is never saved (protects real data)
+-- * autosave loop + save on leave + BindToClose
+-- * works in Studio without API access (falls back to session-only data)
+
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local GameConfig = require(Shared.Config.GameConfig)
+local DifficultyConfig = require(Shared.Config.DifficultyConfig)
+local Net = require(Shared.Util.Net)
+
+local DataManager = {}
+local S: any
+
+export type Settings = {
+	musicVolume: number,
+	sfxVolume: number,
+	sensitivity: number,
+	quality: string,
+	cameraEffects: boolean,
+	headBob: boolean,
+	uiScale: number,
+	showNoiseNumbers: boolean,
+	fieldOfView: number,
+}
+
+local DEFAULT_SETTINGS: Settings = {
+	musicVolume = 0.7,
+	sfxVolume = 0.85,
+	sensitivity = 1,
+	quality = "High",
+	cameraEffects = true,
+	headBob = true,
+	uiScale = 1,
+	showNoiseNumbers = true,
+	fieldOfView = 75,
+}
+
+local function defaultProfile()
+	return {
+		version = 1,
+		tokens = 0,
+		totalTokens = 0,
+		stats = {
+			gamesPlayed = 0,
+			wins = 0,
+			bestDay = 0,
+			bestScore = 0,
+			daysSurvived = 0,
+			productsCollected = 0,
+			deaths = 0,
+			livesLost = 0,
+			fastestDay = 0, -- seconds, 0 = none
+		},
+		settings = table.clone(DEFAULT_SETTINGS),
+	}
+end
+
+type Session = { profile: any, loaded: boolean, dirty: boolean, lastSave: number }
+local sessions: { [Player]: Session } = {}
+
+local store: DataStore? = nil
+local leaderboardStore: OrderedDataStore? = nil
+local storesAvailable = true
+local leaderboardCache: { any } = {}
+local leaderboardFetchedAt = -math.huge
+
+local function deepMerge(target: any, defaults: any): any
+	for key, value in defaults do
+		if type(value) == "table" then
+			if type(target[key]) ~= "table" then
+				target[key] = table.clone(value)
+			else
+				deepMerge(target[key], value)
+			end
+		elseif target[key] == nil or typeof(target[key]) ~= typeof(value) then
+			target[key] = value
+		end
+	end
+	return target
+end
+
+local function retry<T>(label: string, fn: () -> T): (boolean, T?)
+	local delay = 1
+	for attempt = 1, 4 do
+		local ok, result = pcall(fn)
+		if ok then
+			return true, result
+		end
+		warn(string.format("[DataManager] %s failed (attempt %d): %s", label, attempt, tostring(result)))
+		if attempt < 4 then
+			task.wait(delay)
+			delay *= 2
+		end
+	end
+	return false, nil
+end
+
+local function key(player: Player): string
+	return "player_" .. tostring(player.UserId)
+end
+
+function DataManager:Init(services)
+	S = services
+	local ok, err = pcall(function()
+		store = DataStoreService:GetDataStore(GameConfig.DataStoreName)
+		leaderboardStore = DataStoreService:GetOrderedDataStore(GameConfig.LeaderboardStoreName)
+	end)
+	if not ok then
+		storesAvailable = false
+		warn("[DataManager] DataStores unavailable (enable Studio API access to test saving): " .. tostring(err))
+	end
+end
+
+function DataManager:Load(player: Player)
+	local session: Session = { profile = defaultProfile(), loaded = false, dirty = false, lastSave = os.clock() }
+	sessions[player] = session
+	if not storesAvailable or not store or player.UserId <= 0 then
+		session.loaded = false -- session only
+		return session.profile
+	end
+	local ok, data = retry("load " .. player.Name, function()
+		return (store :: DataStore):GetAsync(key(player))
+	end)
+	if not player.Parent then
+		sessions[player] = nil
+		return nil
+	end
+	if ok then
+		if type(data) == "table" then
+			session.profile = deepMerge(data, defaultProfile())
+		end
+		session.loaded = true
+	else
+		warn("[DataManager] could not load data for " .. player.Name .. "; progress will NOT be saved this session")
+		Net.fireClient("Notify", player, "Your progress could not be loaded. It won't be saved this session.", "warning", 8)
+	end
+	return session.profile
+end
+
+function DataManager:Save(player: Player, force: boolean?)
+	local session = sessions[player]
+	if not session or not session.loaded or not store then
+		return
+	end
+	if not session.dirty and not force then
+		return
+	end
+	local snapshot = table.clone(session.profile)
+	local ok = retry("save " .. player.Name, function()
+		(store :: DataStore):UpdateAsync(key(player), function(_old)
+			return snapshot
+		end)
+		return true
+	end)
+	if ok then
+		session.dirty = false
+		session.lastSave = os.clock()
+	end
+end
+
+function DataManager:Get(player: Player): any
+	local session = sessions[player]
+	return session and session.profile
+end
+
+local function markDirty(player: Player)
+	local session = sessions[player]
+	if session then
+		session.dirty = true
+	end
+end
+
+function DataManager:AddStat(player: Player, stat: string, delta: number)
+	local profile = self:Get(player)
+	if profile and type(profile.stats[stat]) == "number" then
+		profile.stats[stat] += delta
+		markDirty(player)
+	end
+end
+
+function DataManager:SetStatMax(player: Player, stat: string, value: number)
+	local profile = self:Get(player)
+	if profile and type(profile.stats[stat]) == "number" and value > profile.stats[stat] then
+		profile.stats[stat] = value
+		markDirty(player)
+	end
+end
+
+function DataManager:RecordFastestDay(player: Player, seconds: number)
+	local profile = self:Get(player)
+	if profile and (profile.stats.fastestDay == 0 or seconds < profile.stats.fastestDay) then
+		profile.stats.fastestDay = math.floor(seconds)
+		markDirty(player)
+	end
+end
+
+function DataManager:AddTokens(player: Player, amount: number)
+	local profile = self:Get(player)
+	if profile and amount > 0 then
+		profile.tokens += amount
+		profile.totalTokens += amount
+		markDirty(player)
+		Net.fireClient("ProfileUpdate", player, self:PublicProfile(player))
+	end
+end
+
+function DataManager:TitleFor(totalTokens: number): string
+	local title = GameConfig.Titles[1].title
+	for _, entry in GameConfig.Titles do
+		if totalTokens >= entry.tokens then
+			title = entry.title
+		end
+	end
+	return title
+end
+
+-- score encodes the reached day and the difficulty: day * 10 + difficultyRank
+function DataManager:SubmitScore(player: Player, dayReached: number, difficulty: string)
+	local rank = table.find(DifficultyConfig.Order, difficulty) or 2
+	local score = dayReached * 10 + rank
+	local profile = self:Get(player)
+	if not profile then
+		return
+	end
+	self:SetStatMax(player, "bestDay", dayReached)
+	if score > profile.stats.bestScore then
+		profile.stats.bestScore = score
+		markDirty(player)
+		if leaderboardStore and player.UserId > 0 then
+			task.spawn(function()
+				retry("leaderboard", function()
+					(leaderboardStore :: OrderedDataStore):UpdateAsync(tostring(player.UserId), function(old)
+						return math.max(tonumber(old) or 0, score)
+					end)
+					return true
+				end)
+			end)
+		end
+	end
+end
+
+function DataManager:GetLeaderboard(): { any }
+	if os.clock() - leaderboardFetchedAt < 60 or not leaderboardStore then
+		return leaderboardCache
+	end
+	leaderboardFetchedAt = os.clock()
+	local ok, pages = pcall(function()
+		return (leaderboardStore :: OrderedDataStore):GetSortedAsync(false, 10)
+	end)
+	if not ok or not pages then
+		return leaderboardCache
+	end
+	local entries = {}
+	for rank, item in (pages :: DataStorePages):GetCurrentPage() do
+		local userId = tonumber(item.key) or 0
+		local nameOk, name = pcall(function()
+			return Players:GetNameFromUserIdAsync(userId)
+		end)
+		local score = tonumber(item.value) or 0
+		local day = score // 10
+		local diff = DifficultyConfig.Order[score % 10] or "Normal"
+		table.insert(entries, { rank = rank, name = if nameOk then name else ("#" .. userId), day = day, difficulty = diff })
+	end
+	leaderboardCache = entries
+	return entries
+end
+
+local function clamp(value: any, min: number, max: number, default: number): number
+	if type(value) ~= "number" or value ~= value then
+		return default
+	end
+	return math.clamp(value, min, max)
+end
+
+function DataManager:SetSettings(player: Player, incoming: any)
+	if type(incoming) ~= "table" then
+		return
+	end
+	local profile = self:Get(player)
+	if not profile then
+		return
+	end
+	local current = profile.settings
+	local nextSettings: Settings = {
+		musicVolume = clamp(incoming.musicVolume, 0, 1, current.musicVolume),
+		sfxVolume = clamp(incoming.sfxVolume, 0, 1, current.sfxVolume),
+		sensitivity = clamp(incoming.sensitivity, 0.1, 3, current.sensitivity),
+		quality = if incoming.quality == "Low" or incoming.quality == "Medium" or incoming.quality == "High" then incoming.quality else current.quality,
+		cameraEffects = if type(incoming.cameraEffects) == "boolean" then incoming.cameraEffects else current.cameraEffects,
+		headBob = if type(incoming.headBob) == "boolean" then incoming.headBob else current.headBob,
+		uiScale = clamp(incoming.uiScale, 0.7, 1.3, current.uiScale),
+		showNoiseNumbers = if type(incoming.showNoiseNumbers) == "boolean" then incoming.showNoiseNumbers else current.showNoiseNumbers,
+		fieldOfView = clamp(incoming.fieldOfView, 60, 95, current.fieldOfView),
+	}
+	profile.settings = nextSettings
+	markDirty(player)
+end
+
+function DataManager:PublicProfile(player: Player): any
+	local profile = self:Get(player)
+	if not profile then
+		return nil
+	end
+	return {
+		tokens = profile.tokens,
+		totalTokens = profile.totalTokens,
+		title = self:TitleFor(profile.totalTokens),
+		stats = table.clone(profile.stats),
+		settings = table.clone(profile.settings),
+		saving = sessions[player] ~= nil and sessions[player].loaded,
+	}
+end
+
+function DataManager:Start()
+	Net.handle("GetProfile", function(player)
+		-- wait briefly for the profile to load
+		local waited = 0
+		while not self:Get(player) and waited < 10 do
+			waited += task.wait(0.25)
+		end
+		return self:PublicProfile(player)
+	end)
+	Net.handle("GetLeaderboard", function(_player)
+		return self:GetLeaderboard()
+	end)
+	Net.on("SaveSettings", function(player, settings)
+		self:SetSettings(player, settings)
+	end)
+
+	Players.PlayerRemoving:Connect(function(player)
+		self:Save(player)
+		sessions[player] = nil
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(GameConfig.AutosaveInterval)
+			for player in sessions do
+				task.spawn(function()
+					self:Save(player)
+				end)
+			end
+		end
+	end)
+
+	game:BindToClose(function()
+		if RunService:IsStudio() and not storesAvailable then
+			return
+		end
+		local pending = 0
+		for player in sessions do
+			pending += 1
+			task.spawn(function()
+				self:Save(player, true)
+				pending -= 1
+			end)
+		end
+		local started = os.clock()
+		while pending > 0 and os.clock() - started < 25 do
+			task.wait(0.2)
+		end
+	end)
+end
+
+return DataManager

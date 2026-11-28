@@ -1,0 +1,307 @@
+--!strict
+-- UIController: builds every ScreenGui and decides what is visible.
+--
+-- ScreenGuis (PlayerGui):  MainMenu · LobbyUI · GameHUD · PauseMenu ·
+--                          SettingsUI · ResultsUI · Transition
+-- Flow:
+--   join -> MainMenu (cinematic camera) -> PLAY -> LobbyUI (rooms)
+--   close LobbyUI -> walk around the parking lot (SHIFT TERMINAL reopens it)
+--   match -> GameHUD (+ spectator bar when dead) -> ResultsUI between days
+--   -> victory / defeat -> back to the lobby
+
+local Players = game:GetService("Players")
+local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local UIConfig = require(Shared.Config.UIConfig)
+local Net = require(Shared.Util.Net)
+local ClientState = require(script.Parent.Parent.ClientState)
+local UI = script.Parent.Parent.UI
+local Components = require(UI.Components)
+local MainMenu = require(UI.Screens.MainMenu)
+local LobbyUI = require(UI.Screens.LobbyUI)
+local GameHUD = require(UI.Screens.GameHUD)
+local PauseMenu = require(UI.Screens.PauseMenu)
+local SettingsUI = require(UI.Screens.SettingsUI)
+local ResultsUI = require(UI.Screens.ResultsUI)
+local Transition = require(UI.Screens.Transition)
+
+local C = UIConfig.Colors
+local F = UIConfig.Fonts
+local player = Players.LocalPlayer
+
+local UIController = {}
+UIController.HUD = GameHUD
+UIController.Transition = Transition
+
+local S: any
+local lobbyHint: Frame
+local roots: { [string]: Frame } = {}
+
+local function uiScale(): number
+	local settings = ClientState.get("settings")
+	return if settings then settings.uiScale else 1
+end
+
+local function makeScreen(name: string, order: number, playerGui: PlayerGui): Frame
+	local gui = Components.screen(name, order, playerGui)
+	local root = Components.responsiveRoot(gui, uiScale)
+	roots[name] = root
+	return root
+end
+
+-- A Modal button frees the mouse while first-person is locked.
+local function addModal(frame: GuiObject)
+	Components.create("TextButton", { Name = "ModalUnlock", Modal = true, BackgroundTransparency = 1, Text = "", Size = UDim2.fromOffset(1, 1), Parent = frame })
+end
+
+local function disableCoreGui()
+	for _ = 1, 20 do
+		local ok = pcall(function()
+			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Health, false)
+			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+			StarterGui:SetCore("ResetButtonCallback", false)
+		end)
+		if ok then
+			return
+		end
+		task.wait(0.5)
+	end
+end
+
+----------------------------------------------------------------------
+-- navigation
+----------------------------------------------------------------------
+function UIController:OpenMenu()
+	LobbyUI.hide()
+	lobbyHint.Visible = false
+	MainMenu.show()
+	MainMenu.setProfile(ClientState.get("profile"))
+	ClientState.set("screen", "Menu")
+end
+
+function UIController:OpenLobby()
+	if ClientState.inMatch() then
+		return
+	end
+	MainMenu.hide()
+	lobbyHint.Visible = false
+	LobbyUI.show()
+	ClientState.set("screen", "Lobby")
+end
+
+function UIController:CloseLobby()
+	LobbyUI.hide()
+	lobbyHint.Visible = not ClientState.inMatch()
+	ClientState.set("screen", "Roam")
+end
+
+function UIController:TogglePause()
+	if not ClientState.inMatch() or ResultsUI.isVisible() then
+		return
+	end
+	if SettingsUI.isVisible() then
+		SettingsUI.hide()
+		return
+	end
+	if PauseMenu.isVisible() then
+		PauseMenu.hide()
+		ClientState.set("paused", false)
+	else
+		PauseMenu.show()
+		ClientState.set("paused", true)
+	end
+end
+
+function UIController:OpenSettings(returnTo: (() -> ())?)
+	SettingsUI.show(returnTo)
+end
+
+local function refreshForMatchState()
+	local inMatch = ClientState.inMatch()
+	if inMatch then
+		MainMenu.hide()
+		LobbyUI.hide()
+		lobbyHint.Visible = false
+		local alive = ClientState.isAlive()
+		GameHUD.setVisible(alive)
+		ClientState.set("screen", if alive then "Game" else "Spectate")
+	else
+		GameHUD.setVisible(false)
+		GameHUD.setSpectating(nil)
+		PauseMenu.hide()
+		ClientState.set("paused", false)
+		if not MainMenu.isVisible() and not LobbyUI.isVisible() then
+			lobbyHint.Visible = true
+			ClientState.set("screen", "Roam")
+		end
+	end
+end
+
+----------------------------------------------------------------------
+-- events from the server
+----------------------------------------------------------------------
+local EVENT_BANNERS = {
+	PowerOutage = { "POWER FAILURE", "Find the main breaker in the ELECTRICAL room", C.RedBright },
+	PowerRestored = { "POWER RESTORED", nil, C.Green },
+	Alarm = { "ALARM", "The noise covers your steps... and draws it in", C.Amber },
+	StorageNoise = { "", nil, nil },
+	Frenzy = { "IT IS ENRAGED", "Time is up. Finish the list. Get out.", C.RedBright },
+	QuotaComplete = { "LIST COMPLETE", "Clock out at the TIME CLOCK by the entrance", C.Green },
+	HideCheck = { "DON'T. MOVE.", nil, C.RedBright },
+}
+
+local function onMatchEvent(name: string, data: any)
+	if name == "OpenLobby" then
+		UIController:OpenLobby()
+		return
+	end
+	if name == "Intercom" and type(data) == "table" then
+		GameHUD.toast("INTERCOM: " .. tostring(data.text), "info", 6)
+		return
+	end
+	if name == "PowerRestored" and type(data) == "table" and data.by then
+		GameHUD.banner("POWER RESTORED", "by " .. tostring(data.by), C.Green)
+		return
+	end
+	local entry = EVENT_BANNERS[name]
+	if entry and entry[1] ~= "" then
+		GameHUD.banner(entry[1], entry[2], entry[3])
+	end
+end
+
+function UIController:Init(services)
+	S = services
+end
+
+function UIController:Start()
+	local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
+	task.spawn(disableCoreGui)
+
+	local hudRoot = makeScreen("GameHUD", 5, playerGui)
+	local menuRoot = makeScreen("MainMenu", 10, playerGui)
+	local lobbyRoot = makeScreen("LobbyUI", 20, playerGui)
+	local pauseRoot = makeScreen("PauseMenu", 40, playerGui)
+	local resultsRoot = makeScreen("ResultsUI", 45, playerGui)
+	local settingsRoot = makeScreen("SettingsUI", 50, playerGui)
+	Transition.build(playerGui)
+
+	GameHUD.build(hudRoot)
+	GameHUD.connect()
+	MainMenu.build(menuRoot, {
+		onPlay = function()
+			self:OpenLobby()
+		end,
+		onSettings = function()
+			self:OpenSettings()
+		end,
+	})
+	LobbyUI.build(lobbyRoot, function()
+		self:CloseLobby()
+	end)
+	PauseMenu.build(pauseRoot, {
+		onResume = function()
+			self:TogglePause()
+		end,
+		onSettings = function()
+			self:OpenSettings()
+		end,
+		onLeave = function()
+			PauseMenu.hide()
+			ClientState.set("paused", false)
+			Net.fire("LeaveMatch")
+		end,
+	})
+	SettingsUI.build(settingsRoot, S.SettingsController)
+	ResultsUI.build(resultsRoot)
+	for _, root in { menuRoot, lobbyRoot, pauseRoot, resultsRoot, settingsRoot } do
+		addModal(root:FindFirstChildWhichIsA("Frame") :: Frame)
+	end
+
+	-- small persistent hint while roaming the parking lot
+	lobbyHint = Components.panel({ Size = UDim2.fromOffset(330, 64), Position = UDim2.new(0, 24, 1, -24), AnchorPoint = Vector2.new(0, 1), Visible = false, Parent = hudRoot })
+	Components.label({ Text = "Walk to the <b>SHIFT TERMINAL</b> to find a shift", Font = F.Body, TextSize = 14, Size = UDim2.new(1, -110, 1, 0), Position = UDim2.fromOffset(14, 0), Parent = lobbyHint })
+	Components.button({ text = "MENU", size = UDim2.fromOffset(80, 40), position = UDim2.new(1, -12, 0.5, 0), anchor = Vector2.new(1, 0.5), style = "ghost", parent = lobbyHint, onClick = function()
+		self:OpenMenu()
+	end })
+
+	-- pause / spectate buttons on touch devices
+	if GameHUD.PauseButton then
+		GameHUD.PauseButton.Activated:Connect(function()
+			self:TogglePause()
+		end)
+	end
+
+	-- remotes
+	Net.listen("Notify", function(text, kind, duration)
+		if type(text) == "string" then
+			GameHUD.toast(text, kind, duration)
+		end
+	end)
+	Net.listen("LobbyUpdate", function(snapshot)
+		if type(snapshot) == "table" then
+			ClientState.set("lobby", snapshot)
+			LobbyUI.update(snapshot)
+		end
+	end)
+	Net.listen("Countdown", function(seconds)
+		if type(seconds) == "number" then
+			LobbyUI.countdown(seconds)
+		end
+	end)
+	Net.listen("Transition", function(title, subtitle, duration)
+		Transition.play(title or "", subtitle, duration)
+	end)
+	Net.listen("Results", function(payload)
+		if type(payload) == "table" then
+			PauseMenu.hide()
+			SettingsUI.hide()
+			ResultsUI.show(payload)
+		end
+	end)
+	Net.listen("MatchEvent", onMatchEvent)
+	Net.listen("Died", function()
+		GameHUD.banner("YOU DIED", "Your crew is still out there. Watch over them.", C.RedBright)
+	end)
+	ClientState.Changed:Connect(function(key, value)
+		if key == "profile" then
+			MainMenu.setProfile(value)
+		end
+	end)
+	for _, attribute in { "InMatch", "Alive" } do
+		player:GetAttributeChangedSignal(attribute):Connect(refreshForMatchState)
+	end
+	ClientState.MatchChanged:Connect(function(attribute, value)
+		if attribute == "Phase" and value == "Day" then
+			ResultsUI.hide()
+		end
+	end)
+
+	-- keyboard shortcut to reopen the main menu while roaming
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.M and not ClientState.inMatch() then
+			if MainMenu.isVisible() then
+				MainMenu.hide()
+				refreshForMatchState()
+			else
+				self:OpenMenu()
+			end
+		end
+	end)
+
+	if ClientState.inMatch() then
+		refreshForMatchState()
+	elseif game:GetService("ReplicatedStorage"):GetAttribute("ServerMode") == "GamePlace" then
+		ClientState.set("screen", "Roam") -- no lobby in the game place
+		Transition.play("NIGHT SHIFT", "Waiting for your crew...", 6)
+	else
+		self:OpenMenu()
+	end
+	Net.fire("ClientReady")
+end
+
+return UIController
