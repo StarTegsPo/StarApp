@@ -336,6 +336,10 @@ local function updateFlashlight()
 	if flashPart and flashLight and camera then
 		flashLight.Enabled = on
 		if on then
+			local beam = player:GetAttribute("BeamColor")
+			if typeof(beam) == "Color3" then
+				flashLight.Color = beam
+			end
 			flashPart.CFrame = camera.CFrame * CFrame.new(0.6, -0.5, 0)
 			local battery = player:GetAttribute("Battery") or 100
 			-- weak battery: dim + flicker

@@ -14,7 +14,7 @@ local create = Components.create
 
 local MainMenu = {}
 
-export type Callbacks = { onPlay: () -> (), onSettings: () -> (), onArchive: (() -> ())? }
+export type Callbacks = { onPlay: () -> (), onSettings: () -> (), onArchive: (() -> ())?, onShop: (() -> ())?, onCodes: (() -> ())? }
 
 local root: Frame
 local menu: Frame
@@ -73,11 +73,11 @@ function MainMenu.build(parent: Frame, callbacks: Callbacks)
 	local bottom = create("Frame", { Size = UDim2.fromScale(1, 0.3), Position = UDim2.fromScale(0, 0.7), BackgroundColor3 = C.Black, BorderSizePixel = 0, Parent = root })
 	create("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.2) }), Parent = bottom })
 
-	menu = create("Frame", { Name = "Menu", Size = UDim2.fromOffset(420, 580), Position = UDim2.new(0, 90, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), BackgroundTransparency = 1, Parent = root })
+	menu = create("Frame", { Name = "Menu", Size = UDim2.fromOffset(420, 630), Position = UDim2.new(0, 90, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), BackgroundTransparency = 1, Parent = root })
 	titleLabel = Components.label({ Text = GameConfig.GameName, Font = F.Title, TextSize = 82, Size = UDim2.new(1, 200, 0, 90), TextColor3 = C.White, TextWrapped = false, Parent = menu })
 	create("UIStroke", { Color = C.RedDark, Thickness = 2, Transparency = 0.3, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual, Parent = titleLabel })
 	Components.label({ Text = "A CO-OP HORROR SHIFT  ·  1-4 PLAYERS", Font = F.Bold, TextSize = 15, TextColor3 = C.RedBright, Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(4, 92), Parent = menu })
-	local buttons = create("Frame", { Size = UDim2.new(1, 0, 0, 316), Position = UDim2.fromOffset(0, 150), BackgroundTransparency = 1, Parent = menu })
+	local buttons = create("Frame", { Size = UDim2.new(1, 0, 0, 372), Position = UDim2.fromOffset(0, 150), BackgroundTransparency = 1, Parent = menu })
 	Components.list(12).Parent = buttons
 	Components.button({ text = "PLAY", style = "primary", size = UDim2.fromOffset(300, 54), textSize = 20, layoutOrder = 1, parent = buttons, onClick = callbacks.onPlay })
 	Components.button({ text = "HOW TO PLAY", size = UDim2.fromOffset(300, 46), layoutOrder = 2, parent = buttons, onClick = function()
@@ -85,18 +85,34 @@ function MainMenu.build(parent: Frame, callbacks: Callbacks)
 		Components.show(howTo)
 	end })
 	Components.button({ text = "SETTINGS", size = UDim2.fromOffset(300, 46), layoutOrder = 3, parent = buttons, onClick = callbacks.onSettings })
-	Components.button({ text = "ARCHIVE", size = UDim2.fromOffset(300, 46), layoutOrder = 4, parent = buttons, onClick = function()
+	-- shop + codes share one row to keep the menu compact
+	local row = create("Frame", { Size = UDim2.fromOffset(300, 46), BackgroundTransparency = 1, LayoutOrder = 4, Parent = buttons })
+	Components.button({ text = "SHOP", size = UDim2.new(0.5, -5, 1, 0), parent = row, onClick = function()
+		Components.hide(howTo, true)
+		Components.hide(credits, true)
+		if callbacks.onShop then
+			callbacks.onShop()
+		end
+	end })
+	Components.button({ text = "CODES", size = UDim2.new(0.5, -5, 1, 0), position = UDim2.new(0.5, 5, 0, 0), parent = row, onClick = function()
+		Components.hide(howTo, true)
+		Components.hide(credits, true)
+		if callbacks.onCodes then
+			callbacks.onCodes()
+		end
+	end })
+	Components.button({ text = "ARCHIVE", size = UDim2.fromOffset(300, 46), layoutOrder = 5, parent = buttons, onClick = function()
 		Components.hide(howTo, true)
 		Components.hide(credits, true)
 		if callbacks.onArchive then
 			callbacks.onArchive()
 		end
 	end })
-	Components.button({ text = "CREDITS", size = UDim2.fromOffset(300, 46), layoutOrder = 5, parent = buttons, onClick = function()
+	Components.button({ text = "CREDITS", size = UDim2.fromOffset(300, 46), layoutOrder = 6, parent = buttons, onClick = function()
 		Components.hide(howTo, true)
 		Components.show(credits)
 	end })
-	profileLabel = Components.label({ Text = "Loading profile...", Font = F.Body, TextSize = 14, TextColor3 = C.TextDim, Size = UDim2.new(1, 0, 0, 80), Position = UDim2.fromOffset(4, 480), Parent = menu })
+	profileLabel = Components.label({ Text = "Loading profile...", Font = F.Body, TextSize = 14, TextColor3 = C.TextDim, Size = UDim2.new(1, 0, 0, 80), Position = UDim2.fromOffset(4, 530), Parent = menu })
 	Components.label({ Text = "v" .. GameConfig.Version, Font = F.Mono, TextSize = 12, TextColor3 = C.TextFaint, Size = UDim2.fromOffset(200, 16), Position = UDim2.new(1, -20, 1, -16), AnchorPoint = Vector2.new(1, 1), TextXAlignment = Enum.TextXAlignment.Right, Parent = root })
 
 	local _howToPanel, howToScroll = modal("HowToPlay", "HOW TO PLAY")
@@ -148,8 +164,9 @@ function MainMenu.setProfile(profile: any)
 	end
 	fastest ..= string.format("\n%d / 12 notes found", notes)
 	profileLabel.Text = string.format(
-		'<font color="#CD2D30">%s</font>  ·  %d tokens\n%s  ·  %d wins  ·  %d products%s%s',
+		'<font color="#CD2D30">%s</font>  ·  LVL %d  ·  %d tokens\n%s  ·  %d wins  ·  %d products%s%s',
 		string.upper(profile.title or "Trainee"),
+		profile.level or 1,
 		profile.tokens or 0,
 		best,
 		stats.wins or 0,

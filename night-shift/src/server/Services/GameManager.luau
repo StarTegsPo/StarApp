@@ -171,6 +171,7 @@ local function awardDay(player: Player, dayResult: any, difficulty: DifficultyCo
 	tokens = math.floor(tokens * difficulty.tokenMultiplier)
 	S.DataManager:AddTokens(player, tokens)
 	S.DataManager:AddStat(player, "daysSurvived", 1)
+	S.DataManager:AddXP(player, GameConfig.XP.PerDay + (if stats then stats.products * GameConfig.XP.PerProduct else 0))
 	S.DataManager:RecordFastestDay(player, dayResult.elapsed)
 	return tokens
 end
@@ -259,6 +260,7 @@ local function runMatch(current: Match)
 			reward = math.floor(GameConfig.Rewards.Victory * difficulty.tokenMultiplier)
 			S.DataManager:AddTokens(player, reward)
 			S.DataManager:AddStat(player, "wins", 1)
+			S.DataManager:AddXP(player, GameConfig.XP.Victory)
 		end
 		tokens[tostring(player.UserId)] = reward
 		if finalResult ~= "Abandoned" then

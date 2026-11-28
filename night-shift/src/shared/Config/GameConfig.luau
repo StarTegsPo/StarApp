@@ -133,6 +133,12 @@ GameConfig.Titles = {
 }
 
 GameConfig.DataStoreName = "NightShift_PlayerData_v1"
+GameConfig.PromoStoreName = "NightShift_Promo_v1"
+-- !! set to false before publishing: enables the TEST_* promo codes !!
+GameConfig.EnableTestPromoCodes = true
+-- UserIds allowed to use /promo admin commands (the place creator always is)
+GameConfig.Admins = {} :: { number }
+GameConfig.XP = { PerDay = 100, PerProduct = 5, Victory = 300 }
 GameConfig.LeaderboardStoreName = "NightShift_BestDay_v1"
 GameConfig.AutosaveInterval = 60 -- also refreshes the session lease (must be < 150 s)
 
@@ -144,6 +150,9 @@ GameConfig.RateLimits = {
 	Lobby = { rate = 4, burst = 8 },
 	SetMovement = { rate = 20, burst = 30 },
 	HoldBreath = { rate = 10, burst = 20 },
+	RedeemCode = { rate = 0.4, burst = 3 },
+	ShopAction = { rate = 2, burst = 5 },
+	SelectClass = { rate = 1, burst = 4 },
 	SaveSettings = { rate = 0.5, burst = 3 },
 }
 

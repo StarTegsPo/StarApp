@@ -43,6 +43,8 @@ Net.Events = {
 Net.Functions = {
 	"GetProfile",
 	"GetLeaderboard",
+	"RedeemCode", -- (code) -> { ok, message }
+	"ShopAction", -- ("Buy" | "Equip", itemId) -> { ok, message }
 }
 
 local limiters: { [string]: any } = {}

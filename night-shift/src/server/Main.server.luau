@@ -76,6 +76,8 @@ local registry: { [string]: any } = {
 local ORDER = {
 	"CharacterService",
 	"DataManager",
+	"PromoService",
+	"ShopService",
 	"NoiseManager",
 	"HealthManager",
 	"MovementManager",

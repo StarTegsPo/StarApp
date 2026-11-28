@@ -27,6 +27,8 @@ local SettingsUI = require(UI.Screens.SettingsUI)
 local ResultsUI = require(UI.Screens.ResultsUI)
 local Transition = require(UI.Screens.Transition)
 local NoteUI = require(UI.Screens.NoteUI)
+local ShopUI = require(UI.Screens.ShopUI)
+local PromoUI = require(UI.Screens.PromoUI)
 
 local C = UIConfig.Colors
 local F = UIConfig.Fonts
@@ -88,6 +90,8 @@ function UIController:OpenLobby()
 	end
 	MainMenu.hide()
 	NoteUI.hideArchive()
+	ShopUI.hide()
+	PromoUI.hide()
 	lobbyHint.Visible = false
 	LobbyUI.show()
 	ClientState.set("screen", "Lobby")
@@ -194,6 +198,8 @@ function UIController:Start()
 	local settingsRoot = makeScreen("SettingsUI", 50, playerGui)
 	local noteRoot = makeScreen("NoteUI", 47, playerGui)
 	NoteUI.build(noteRoot)
+	ShopUI.build(menuRoot)
+	PromoUI.build(menuRoot)
 	Transition.build(playerGui)
 
 	GameHUD.build(hudRoot)
@@ -206,8 +212,20 @@ function UIController:Start()
 			self:OpenSettings()
 		end,
 		onArchive = function()
+			ShopUI.hide()
+			PromoUI.hide()
 			local profile = ClientState.get("profile")
 			NoteUI.showArchive(profile and profile.notes)
+		end,
+		onShop = function()
+			PromoUI.hide()
+			NoteUI.hideArchive()
+			ShopUI.show(ClientState.get("profile"))
+		end,
+		onCodes = function()
+			ShopUI.hide()
+			NoteUI.hideArchive()
+			PromoUI.show()
 		end,
 	})
 	LobbyUI.build(lobbyRoot, function()
@@ -288,6 +306,7 @@ function UIController:Start()
 	ClientState.Changed:Connect(function(key, value)
 		if key == "profile" then
 			MainMenu.setProfile(value)
+			ShopUI.setProfile(value)
 		end
 	end)
 	for _, attribute in { "InMatch", "Alive" } do

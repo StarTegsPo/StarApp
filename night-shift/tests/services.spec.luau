@@ -14,7 +14,7 @@ local Services = Server:FindFirstChild("Services")
 local layout = requireModule(World:FindFirstChild("SupermarketBuilder")).build()
 local lobbyLayout = requireModule(World:FindFirstChild("LobbyBuilder")).build()
 
-local ORDER = { "CharacterService", "DataManager", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "RoundManager", "GameManager", "LobbyManager" }
+local ORDER = { "CharacterService", "DataManager", "PromoService", "ShopService", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "RoundManager", "GameManager", "LobbyManager" }
 local S = { Layout = layout, LobbyLayout = lobbyLayout, Mode = "Single" }
 T.test("world validator accepts the generated store", function()
 	local ok, problems = requireModule(World:FindFirstChild("WorldValidator")).validate(layout)
@@ -121,6 +121,36 @@ T.test("event director: budgets, cooldowns and one major event at a time", funct
 	end
 	S.EventManager.RunEvent = original
 	S.MatchState.set("Phase", "Lobby")
+end)
+
+T.test("promo codes: reward once, never twice; shop buy + equip", function()
+	S.PromoService:UseBuiltInOnly()
+	local Players = R.game:GetService("Players")
+	local p = R.Instance.new("Player")
+	p.Name = "PromoTester"
+	p.UserId = -7
+	p.Parent = Players
+	S.DataManager:Load(p)
+	local before = S.DataManager:Get(p).tokens
+	local r1 = S.PromoService:Redeem(p, "test_tokens")
+	T.ok(r1.ok, r1.message)
+	T.eq(S.DataManager:Get(p).tokens, before + 250)
+	local r2 = S.PromoService:Redeem(p, "TEST_TOKENS")
+	T.eq(r2.ok, false, "second use rejected")
+	T.eq(S.DataManager:Get(p).tokens, before + 250, "no double reward")
+	T.eq(S.PromoService:Redeem(p, "TEST_EXPIRED").ok, false, "expired")
+	T.eq(S.PromoService:Redeem(p, "DOES_NOT_EXIST").ok, false)
+	T.eq(S.PromoService:Redeem(p, { "table" }).ok, false, "garbage input")
+	local r3 = S.PromoService:Redeem(p, "TEST_BADGE")
+	T.ok(r3.ok and S.DataManager:Owns(p, "badge_tester"), "cosmetic granted")
+	-- shop
+	T.eq(S.ShopService:Action(p, "Buy", "badge_tester").ok, false, "promo item not buyable twice")
+	T.eq(S.ShopService:Action(p, "Equip", "beam_uv").ok, false, "cannot equip unowned")
+	local buy = S.ShopService:Action(p, "Buy", "beam_cold")
+	T.ok(buy.ok, buy.message)
+	T.eq(S.DataManager:Equipped(p, "Flashlight"), "beam_cold")
+	T.eq(S.ShopService:Action(p, "Buy", "beam_uv").ok, false, "not enough tokens")
+	T.eq(S.ShopService:Action(p, "Hack", "beam_uv").ok, false)
 end)
 
 -- monster hearing behaviour --------------------------------------------

@@ -53,6 +53,10 @@ local function apply(player: Player)
 	local light = lightFor(player)
 	if light then
 		light.Enabled = on
+		local beam = player:GetAttribute("BeamColor")
+		if typeof(beam) == "Color3" then
+			light.Color = beam
+		end
 	end
 end
 

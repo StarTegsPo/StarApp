@@ -116,5 +116,15 @@ T.test("notes, archive, objective, breath and captions", function()
 	T.ok(C.LightingController:GetStateName() == "Outside")
 end)
 
+T.test("shop and promo screens", function()
+	local ShopUI = requireModule(UI.Screens.ShopUI)
+	local PromoUI = requireModule(UI.Screens.PromoUI)
+	ShopUI.show({ tokens = 300, xp = 450, inventory = { beam_warm = true, badge_none = true }, equipped = { Flashlight = "beam_warm" } })
+	ShopUI.setProfile({ tokens = 10, xp = 0, inventory = {}, equipped = {} })
+	ShopUI.hide()
+	PromoUI.show()
+	PromoUI.hide()
+end)
+
 local failures = T.summary()
 if failures > 0 then error("client tests failed") end

@@ -16,6 +16,7 @@ local GameConfig = require(Shared.Config.GameConfig)
 local DifficultyConfig = require(Shared.Config.DifficultyConfig)
 local Net = require(Shared.Util.Net)
 local SessionLock = require(Shared.Util.SessionLock)
+local ShopConfig = require(Shared.Config.ShopConfig)
 
 local DataManager = {}
 local S: any
@@ -68,6 +69,11 @@ local function defaultProfile()
 		},
 		settings = table.clone(DEFAULT_SETTINGS),
 		notes = {}, -- [noteId] = true
+		xp = 0,
+		inventory = { beam_warm = true, badge_none = true }, -- [itemId] = true
+		equipped = { Flashlight = "beam_warm", Badge = "badge_none" },
+		redeemed = {}, -- [CODE] = os.time() when redeemed
+		class = "Universal",
 	}
 end
 
@@ -235,6 +241,9 @@ function DataManager:Save(player: Player, force: boolean?, release: boolean?)
 	snapshot.stats = table.clone(session.profile.stats)
 	snapshot.settings = table.clone(session.profile.settings)
 	snapshot.notes = table.clone(session.profile.notes or {})
+	snapshot.inventory = table.clone(session.profile.inventory or {})
+	snapshot.equipped = table.clone(session.profile.equipped or {})
+	snapshot.redeemed = table.clone(session.profile.redeemed or {})
 	local status = "error"
 	local ok = retry("save " .. player.Name, function()
 		(store :: DataStore):UpdateAsync(key(player), function(old)
@@ -421,6 +430,89 @@ function DataManager:AddNote(player: Player, noteId: string): boolean
 	return true
 end
 
+function DataManager:AddXP(player: Player, amount: number)
+	local profile = self:Get(player)
+	if profile and amount > 0 then
+		profile.xp = (profile.xp or 0) + math.floor(amount)
+		markDirty(player)
+		Net.fireClient("ProfileUpdate", player, self:PublicProfile(player))
+	end
+end
+
+function DataManager:SpendTokens(player: Player, amount: number): boolean
+	local profile = self:Get(player)
+	if not profile or amount < 0 or (profile.tokens or 0) < amount then
+		return false
+	end
+	profile.tokens -= amount
+	markDirty(player)
+	return true
+end
+
+function DataManager:GrantItem(player: Player, itemId: string): boolean
+	local profile = self:Get(player)
+	if not profile or not ShopConfig.ById[itemId] then
+		return false
+	end
+	profile.inventory = profile.inventory or {}
+	if profile.inventory[itemId] then
+		return false
+	end
+	profile.inventory[itemId] = true
+	markDirty(player)
+	return true
+end
+
+function DataManager:Owns(player: Player, itemId: string): boolean
+	local profile = self:Get(player)
+	return profile ~= nil and profile.inventory ~= nil and profile.inventory[itemId] == true
+end
+
+function DataManager:Equip(player: Player, itemId: string): boolean
+	local item = ShopConfig.ById[itemId]
+	local profile = self:Get(player)
+	if not item or not profile or not self:Owns(player, itemId) then
+		return false
+	end
+	profile.equipped = profile.equipped or {}
+	profile.equipped[item.kind] = itemId
+	markDirty(player)
+	return true
+end
+
+function DataManager:Equipped(player: Player, kind: string): string
+	local profile = self:Get(player)
+	local id = profile and profile.equipped and profile.equipped[kind]
+	return if id and ShopConfig.ById[id] then id else ShopConfig.Defaults[kind]
+end
+
+function DataManager:HasRedeemed(player: Player, code: string): boolean
+	local profile = self:Get(player)
+	return profile ~= nil and profile.redeemed ~= nil and profile.redeemed[code] ~= nil
+end
+
+function DataManager:MarkRedeemed(player: Player, code: string)
+	local profile = self:Get(player)
+	if profile then
+		profile.redeemed = profile.redeemed or {}
+		profile.redeemed[code] = os.time()
+		markDirty(player)
+	end
+end
+
+function DataManager:IsSaving(player: Player): boolean
+	local session = sessions[player]
+	return session ~= nil and session.loaded
+end
+
+function DataManager:SetClass(player: Player, classId: string)
+	local profile = self:Get(player)
+	if profile then
+		profile.class = classId
+		markDirty(player)
+	end
+end
+
 function DataManager:HasNote(player: Player, noteId: string): boolean
 	local profile = self:Get(player)
 	return profile ~= nil and profile.notes ~= nil and profile.notes[noteId] == true
@@ -434,10 +526,18 @@ function DataManager:PublicProfile(player: Player): any
 	return {
 		tokens = profile.tokens,
 		totalTokens = profile.totalTokens,
-		title = self:TitleFor(profile.totalTokens),
+		title = (function()
+			local badge = ShopConfig.ById[self:Equipped(player, "Badge")]
+			return if badge and badge.id ~= "badge_none" then badge.name else self:TitleFor(profile.totalTokens)
+		end)(),
 		stats = table.clone(profile.stats),
 		settings = table.clone(profile.settings),
 		notes = table.clone(profile.notes or {}),
+		xp = profile.xp or 0,
+		level = ShopConfig.levelFor(profile.xp or 0),
+		inventory = table.clone(profile.inventory or {}),
+		equipped = table.clone(profile.equipped or {}),
+		class = profile.class or "Universal",
 		saving = sessions[player] ~= nil and sessions[player].loaded,
 	}
 end
