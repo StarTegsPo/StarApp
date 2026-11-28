@@ -34,6 +34,7 @@ export type Settings = {
 	ambientVolume: number,
 	monsterVolume: number,
 	captions: boolean,
+	productHighlights: boolean,
 }
 
 local DEFAULT_SETTINGS: Settings = {
@@ -49,6 +50,7 @@ local DEFAULT_SETTINGS: Settings = {
 	ambientVolume = 0.8,
 	monsterVolume = 1,
 	captions = false,
+	productHighlights = true,
 }
 
 local function defaultProfile()
@@ -409,6 +411,7 @@ function DataManager:SetSettings(player: Player, incoming: any)
 		ambientVolume = clamp(incoming.ambientVolume, 0, 1, current.ambientVolume or 0.8),
 		monsterVolume = clamp(incoming.monsterVolume, 0.3, 1, current.monsterVolume or 1),
 		captions = if type(incoming.captions) == "boolean" then incoming.captions else (current.captions == true),
+		productHighlights = if type(incoming.productHighlights) == "boolean" then incoming.productHighlights else (current.productHighlights ~= false),
 	}
 	profile.settings = nextSettings
 	markDirty(player)

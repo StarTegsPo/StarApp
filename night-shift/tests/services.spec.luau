@@ -48,8 +48,13 @@ T.test("ProductManager spawns needed + extra + decoys for every day", function()
 		T.eq(Quota.total(required), cfg.quota, "quota day " .. day)
 		local folder = R.workspace:FindFirstChild("ActiveProducts")
 		local needed, decoys = 0, 0
-		for _, model in folder:GetChildren() do
-			if model:GetAttribute("Needed") then needed += 1 else decoys += 1 end
+		for _, model in folder:FindFirstChild("Needed"):GetChildren() do
+			T.ok(model:GetAttribute("Needed"), "only needed products in the highlight model")
+			needed += 1
+		end
+		for _, model in folder:FindFirstChild("Other"):GetChildren() do
+			T.ok(not model:GetAttribute("Needed"), "no needed products outside it")
+			decoys += 1
 		end
 		T.ok(needed >= cfg.quota, string.format("day %d: %d needed products for quota %d", day, needed, cfg.quota))
 		local problems = S.ProductManager:VerifySpawned()
@@ -59,7 +64,7 @@ T.test("ProductManager spawns needed + extra + decoys for every day", function()
 		T.eq(S.ProductManager:IsQuotaComplete(), false)
 	end
 	S.ProductManager:EndDay()
-	T.eq(#R.workspace:FindFirstChild("ActiveProducts"):GetChildren(), 0, "cleared")
+	T.eq(#R.workspace:FindFirstChild("ActiveProducts"):FindFirstChild("Needed"):GetChildren(), 0, "cleared")
 end)
 
 T.test("products only count after being scanned at a checkout", function()

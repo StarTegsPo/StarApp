@@ -31,6 +31,7 @@ local store: { [string]: any } = {
 		ambientVolume = 0.8,
 		monsterVolume = 1,
 		captions = false,
+		productHighlights = true,
 	},
 	lobby = nil,
 	screen = "Menu", -- Menu | Lobby | Game | Spectate

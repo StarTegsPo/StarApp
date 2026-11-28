@@ -1,8 +1,8 @@
 --!strict
 -- ProductMarkers: visual markers above products that are still needed.
 --   * BillboardGui with a red diamond, the product name and distance
---   * Highlight (outline glow) on the closest needed products
---     (Roblox renders a limited number of Highlights, so only HIGHLIGHT_BUDGET)
+--   * ONE Highlight outlines ALL needed products at once (server keeps them in
+--     ActiveProducts.Needed); carts get a blue outline for loaded, unscanned goods
 -- Products that are not on the list (decoys) get no marker.
 
 local CollectionService = game:GetService("CollectionService")
@@ -23,13 +23,59 @@ local create = Components.create
 local ProductMarkers = {}
 local S: any
 
-local HIGHLIGHT_BUDGET = 6
 local HIGHLIGHT_RANGE = 45
 local MARKER_RANGE = 75
 
 type Marker = { model: Model, gui: BillboardGui, distance: TextLabel, diamond: Frame, phase: number }
 local markers: { [Model]: Marker } = {}
-local highlights: { Highlight } = {}
+local neededHighlight: Highlight? = nil
+local cartHighlights: { [Model]: Highlight } = {}
+local pulseUntil = 0
+local fade = 0 -- 0..1 animated visibility of the outlines
+
+local function addCartHighlight(cart: Instance)
+	if not cart:IsA("Model") or cartHighlights[cart] then
+		return
+	end
+	task.spawn(function()
+		local contents = cart:WaitForChild("Contents", 10)
+		if not contents or not cart.Parent then
+			return
+		end
+		local h = Instance.new("Highlight")
+		h.Name = "CartContents"
+		h.Adornee = contents
+		h.FillTransparency = 1
+		h.OutlineColor = Color3.fromRGB(140, 190, 255) -- "in a cart - scan it at a checkout"
+		h.OutlineTransparency = 1
+		h.DepthMode = Enum.HighlightDepthMode.Occluded
+		h.Parent = workspace.CurrentCamera
+		cartHighlights[cart :: Model] = h
+		cart.Destroying:Connect(function()
+			h:Destroy()
+			cartHighlights[cart :: Model] = nil
+		end)
+	end)
+end
+
+-- called every frame: smooth fade in/out, pulse on task changes
+local function animateHighlights(dt: number)
+	local settings = ClientState.get("settings")
+	local wanted = ClientState.inMatch() and ClientState.isAlive() and ClientState.match("Phase") == "Day" and (settings == nil or settings.productHighlights ~= false)
+	fade += ((if wanted then 1 else 0) - fade) * math.clamp(dt * 4, 0, 1)
+	local pulse = if os.clock() < pulseUntil then 0.5 else 0
+	if neededHighlight then
+		neededHighlight.Enabled = fade > 0.02
+		neededHighlight.OutlineTransparency = 1 - fade * (0.85 + pulse * 0.15)
+		neededHighlight.FillTransparency = 1 - fade * (0.12 + pulse * 0.3)
+		-- the Scout class sees the outlines through shelves
+		neededHighlight.DepthMode = if Players.LocalPlayer:GetAttribute("Class") == "Scout" then Enum.HighlightDepthMode.AlwaysOnTop else Enum.HighlightDepthMode.Occluded
+	end
+	for _, h in cartHighlights do
+		h.Enabled = fade > 0.02
+		h.OutlineTransparency = 1 - fade * 0.7
+	end
+end
 
 local function makeMarker(model: Model)
 	if markers[model] then
@@ -98,14 +144,7 @@ local function update()
 			end
 		end
 	end
-	table.sort(candidates, function(a, b)
-		return a.d < b.d
-	end)
-	for i, highlight in highlights do
-		local entry = candidates[i]
-		highlight.Adornee = if entry then entry.model else nil
-		highlight.Enabled = entry ~= nil
-	end
+	local _ = candidates
 end
 
 function ProductMarkers:Init(services)
@@ -113,17 +152,31 @@ function ProductMarkers:Init(services)
 end
 
 function ProductMarkers:Start()
-	for i = 1, HIGHLIGHT_BUDGET do
-		local highlight = Instance.new("Highlight")
-		highlight.Name = "ProductHighlight" .. i
-		highlight.FillColor = C.RedBright
-		highlight.FillTransparency = 0.75
-		highlight.OutlineColor = Color3.fromRGB(255, 220, 210)
-		highlight.OutlineTransparency = 0.1
-		highlight.DepthMode = Enum.HighlightDepthMode.Occluded
-		highlight.Enabled = false
-		highlight.Parent = workspace.CurrentCamera
-		highlights[i] = highlight
+	-- ONE highlight outlines every needed product at once (they all live in
+	-- ActiveProducts.Needed on the server); a second colour per cart shows
+	-- products already loaded but not scanned yet.
+	neededHighlight = Instance.new("Highlight")
+	neededHighlight.Name = "NeededProducts"
+	neededHighlight.FillColor = C.RedBright
+	neededHighlight.FillTransparency = 1
+	neededHighlight.OutlineColor = Color3.fromRGB(255, 225, 215)
+	neededHighlight.OutlineTransparency = 1
+	neededHighlight.DepthMode = Enum.HighlightDepthMode.Occluded
+	neededHighlight.Parent = workspace.CurrentCamera
+	task.spawn(function()
+		local folder = workspace:WaitForChild("ActiveProducts", 60)
+		local needed = folder and folder:WaitForChild("Needed", 30)
+		if needed and neededHighlight then
+			neededHighlight.Adornee = needed
+			-- pulse when the set of needed products changes (task updated)
+			needed.ChildRemoved:Connect(function()
+				pulseUntil = os.clock() + 0.6
+			end)
+		end
+	end)
+	CollectionService:GetInstanceAddedSignal("Cart"):Connect(addCartHighlight)
+	for _, cart in CollectionService:GetTagged("Cart") do
+		addCartHighlight(cart)
 	end
 	CollectionService:GetInstanceAddedSignal("Product"):Connect(function(model)
 		if model:IsA("Model") then
@@ -143,6 +196,7 @@ function ProductMarkers:Start()
 			accumulator = 0
 			update()
 		end
+		animateHighlights(dt)
 		-- one loop animates every visible marker (no per-marker threads)
 		local t = os.clock()
 		for _, marker in markers do

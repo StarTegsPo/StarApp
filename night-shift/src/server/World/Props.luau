@@ -661,7 +661,7 @@ function Props.cart(parent: Instance, cf: CFrame, index: number): Model
 		end
 	end
 	-- item container (visual items are welded here)
-	local contents = Instance.new("Folder")
+	local contents = Instance.new("Model") -- a Model so the client can outline it with one Highlight
 	contents.Name = "Contents"
 	contents.Parent = model
 	-- number plate

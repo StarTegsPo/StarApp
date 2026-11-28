@@ -29,6 +29,10 @@ type ProductRecord = { uid: string, id: string, model: Model, state: string, nee
 
 local rng = Random.new()
 local folder: Folder? = nil
+-- Needed products live in ONE model so a single client Highlight can outline
+-- all of them at once (Roblox renders max ~31 Highlight instances).
+local neededModel: Model? = nil
+local otherModel: Model? = nil
 local records: { [string]: ProductRecord } = {}
 local required: { Quota.Entry } = {}
 local requiredById: { [string]: number } = {}
@@ -131,6 +135,10 @@ local function updatePrompts()
 		if record.state == "Available" then
 			local stillNeeded = record.needed and ProductManager:RemainingNeed(record.id) > 0
 			record.model:SetAttribute("Needed", stillNeeded)
+			local container = if stillNeeded then neededModel else otherModel
+			if container and record.model.Parent ~= container then
+				record.model.Parent = container
+			end
 			local handle = record.model.PrimaryPart
 			local prompt = handle and handle:FindFirstChildOfClass("ProximityPrompt")
 			if prompt then
@@ -236,7 +244,7 @@ local function takeSpawn(department: string, allowWarehouse: boolean): Attachmen
 end
 
 local function createProduct(product: ProductConfig.Product, cf: CFrame, needed: boolean): ProductRecord
-	local model = ProductModels.build(product, cf, folder)
+	local model = ProductModels.build(product, cf, if needed then neededModel else otherModel)
 	local uid = nextUid()
 	model.Name = product.id .. "_" .. uid
 	model:SetAttribute("UID", uid)
@@ -272,7 +280,10 @@ function ProductManager:Clear()
 	end
 	records = {}
 	usedSpawns = {}
-	if folder then
+	if neededModel and otherModel then
+		neededModel:ClearAllChildren()
+		otherModel:ClearAllChildren()
+	elseif folder then
 		folder:ClearAllChildren()
 	end
 end
@@ -626,6 +637,14 @@ function ProductManager:Start()
 	f.Name = "ActiveProducts"
 	f.Parent = workspace
 	folder = f
+	local n = Instance.new("Model")
+	n.Name = "Needed"
+	n.Parent = f
+	neededModel = n
+	local o = Instance.new("Model")
+	o.Name = "Other"
+	o.Parent = f
+	otherModel = o
 	Net.on("DropItem", function(player)
 		self:DropOne(player)
 	end)
