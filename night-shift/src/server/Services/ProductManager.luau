@@ -32,7 +32,8 @@ local folder: Folder? = nil
 local records: { [string]: ProductRecord } = {}
 local required: { Quota.Entry } = {}
 local requiredById: { [string]: number } = {}
-local carted: { [string]: number } = {} -- loaded into carts (counts toward the quota)
+local carted: { [string]: number } = {} -- inside carts (NOT counted until scanned)
+local delivered: { [string]: number } = {} -- scanned at a checkout lane (counts toward the quota)
 local carried: { [Player]: { string } } = {} -- product ids in hands
 local pickedBy: { [Player]: number } = {} -- stats for results
 local pending: { [string]: number } = {} -- flying toward a cart right now
@@ -58,15 +59,59 @@ end
 
 function ProductManager:RemainingNeed(id: string): number
 	local need = requiredById[id] or 0
-	return need - (carted[id] or 0) - carriedCount(id) - (pending[id] or 0)
+	return need - (delivered[id] or 0) - (carted[id] or 0) - carriedCount(id) - (pending[id] or 0)
 end
 
+-- scanned products (what the quota counts)
 function ProductManager:CollectedTotal(): number
 	local total = 0
 	for _, entry in required do
-		total += math.min(carted[entry.id] or 0, entry.need)
+		total += math.min(delivered[entry.id] or 0, entry.need)
 	end
 	return total
+end
+
+-- needed products currently sitting in carts (still have to be scanned)
+function ProductManager:InCartTotal(): number
+	local total = 0
+	for _, entry in required do
+		total += math.min(carted[entry.id] or 0, math.max(0, entry.need - (delivered[entry.id] or 0)))
+	end
+	return total
+end
+
+-- bookkeeping: a needed product was placed inside a cart
+function ProductManager:RegisterCarted(productId: string)
+	carted[productId] = (carted[productId] or 0) + 1
+end
+
+-- A cart reached a checkout lane: one product is scanned. Returns true if it counted.
+function ProductManager:Deliver(productId: string, byPlayer: Player?): boolean
+	if (carted[productId] or 0) <= 0 then
+		return false
+	end
+	carted[productId] -= 1
+	delivered[productId] = (delivered[productId] or 0) + 1
+	if byPlayer then
+		S.GameManager:RecordStat(byPlayer, "scanned", 1)
+	end
+	ProductManager:Publish()
+	return true
+end
+
+-- Scan the items a player is carrying directly at a register
+function ProductManager:DeliverCarried(player: Player): number
+	local hands = carried[player]
+	if not hands or #hands == 0 then
+		return 0
+	end
+	local count = #hands
+	for _, id in hands do
+		delivered[id] = (delivered[id] or 0) + 1
+	end
+	carried[player] = {}
+	ProductManager:Publish()
+	return count
 end
 
 function ProductManager:QuotaTotal(): number
@@ -96,13 +141,41 @@ local function updatePrompts()
 end
 
 local function publish()
+	ProductManager:Publish()
+end
+
+function ProductManager:Publish()
 	local list = {}
 	for _, entry in required do
-		table.insert(list, { id = entry.id, need = entry.need, have = math.min(carted[entry.id] or 0, entry.need), carried = carriedCount(entry.id) })
+		table.insert(list, {
+			id = entry.id,
+			need = entry.need,
+			have = math.min(delivered[entry.id] or 0, entry.need),
+			cart = carted[entry.id] or 0,
+			carried = carriedCount(entry.id),
+		})
 	end
 	MatchState.setRequired(list)
 	MatchState.set("Quota", ProductManager:QuotaTotal())
 	MatchState.set("Collected", ProductManager:CollectedTotal())
+	MatchState.set("InCart", ProductManager:InCartTotal())
+	-- objective tracker: always tell the crew what to do next
+	local quota = ProductManager:QuotaTotal()
+	local collected = ProductManager:CollectedTotal()
+	local inCart = ProductManager:InCartTotal()
+	local objective
+	if #required == 0 then
+		objective = ""
+	elseif collected >= quota then
+		objective = "CLOCK OUT at the time clock by the entrance"
+	elseif collected + inCart >= quota then
+		objective = "Push the cart into a CHECKOUT LANE to scan the products"
+	elseif collected + inCart > 0 then
+		objective = string.format("Find %d more product%s · scan them at a checkout", quota - collected - inCart, if quota - collected - inCart == 1 then "" else "s")
+	else
+		objective = "Find the products on your list and load them into a cart"
+	end
+	MatchState.set("Objective", objective)
 	for _, player in Players:GetPlayers() do
 		local hands = carried[player]
 		player:SetAttribute("CarryCount", if hands then #hands else 0)
@@ -207,6 +280,7 @@ end
 function ProductManager:StartDay(totalQuota: number)
 	self:Clear()
 	carted = {}
+	delivered = {}
 	carried = {}
 	pickedBy = {}
 	pending = {}
@@ -323,7 +397,7 @@ function ProductManager:TryPickup(player: Player, uid: string)
 			pending[record.id] = math.max(0, (pending[record.id] or 0) - 1)
 			record.model:Destroy()
 			if S.CartManager:AddItem(cart, record.id) then
-				carted[record.id] = (carted[record.id] or 0) + 1
+				ProductManager:RegisterCarted(record.id)
 				S.NoiseManager:Emit(S.CartManager:BasketPosition(cart) or root.Position, NoiseConfig.Impulses.CartLoad, player, "Cart")
 			else
 				table.insert(hands, record.id)
@@ -357,7 +431,7 @@ function ProductManager:LoadIntoCart(player: Player, cart: Model): number
 			break
 		end
 		table.remove(hands)
-		carted[id] = (carted[id] or 0) + 1
+		ProductManager:RegisterCarted(id)
 		loaded += 1
 	end
 	if loaded > 0 then
@@ -461,6 +535,43 @@ function ProductManager:Init(services)
 end
 
 function ProductManager:Start()
+	-- every register can scan what a player carries in their hands
+	for _, register in S.Layout.registers or {} do
+		local counter = register:FindFirstChild("Counter") :: BasePart?
+		if counter then
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.Name = "ScanPrompt"
+			prompt.ActionText = "Scan items"
+			prompt.ObjectText = "Checkout"
+			prompt.KeyboardKeyCode = Enum.KeyCode.R
+			prompt.HoldDuration = 0.5
+			prompt.MaxActivationDistance = 9
+			prompt.RequiresLineOfSight = false
+			prompt.Style = Enum.ProximityPromptStyle.Custom
+			prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
+			prompt.Parent = counter
+			prompt.Triggered:Connect(function(player)
+				if not S.GameManager:IsPlayerActive(player) then
+					return
+				end
+				local root = S.CharacterService:GetRoot(player)
+				if not root or (root.Position - counter.Position).Magnitude > 14 then
+					return
+				end
+				local count = self:DeliverCarried(player)
+				if count == 0 then
+					Net.fireClient("Notify", player, "Nothing to scan. Bring products (or push a cart into the lane).", "info", 2.5)
+					return
+				end
+				for i = 1, count do
+					task.delay((i - 1) * 0.35, function()
+						AudioPlayer.play("Scan", counter)
+						S.NoiseManager:Emit(counter.Position, 0.17, player, "Interact")
+					end)
+				end
+			end)
+		end
+	end
 	local existing = workspace:FindFirstChild("ActiveProducts")
 	if existing then
 		existing:Destroy()

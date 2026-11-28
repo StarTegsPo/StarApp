@@ -42,6 +42,8 @@ export type Layout = {
 	storagePositions: { Vector3 },
 	canStacks: { Model },
 	glassPatches: { BasePart },
+	registers: { Model },
+	noteSpawns: { CFrame },
 	puddles: { BasePart },
 	lightFixtures: { BasePart },
 	spawnCount: number,
@@ -119,6 +121,8 @@ function SupermarketBuilder.build(): Layout
 		storagePositions = {},
 		canStacks = {},
 		glassPatches = {},
+		registers = {},
+		noteSpawns = {},
 		puddles = {},
 		lightFixtures = {},
 		spawnCount = 0,
@@ -461,7 +465,7 @@ function SupermarketBuilder.build(): Layout
 	----------------------------------------------------------------------
 	for k = 1, 13 do
 		local x = -380 + (k - 1) * 50
-		Props.register(fixtures, CFrame.lookAt(Vector3.new(x, 0, 372), Vector3.new(x, 0, 0)), k)
+		table.insert(layout.registers, Props.register(fixtures, CFrame.lookAt(Vector3.new(x, 0, 372), Vector3.new(x, 0, 0)), k))
 	end
 	for x = -410, 240, 55 do
 		waypoint(x, 345, "FrontEnd")
@@ -850,6 +854,9 @@ function SupermarketBuilder.build(): Layout
 	table.insert(layout.alarmPositions, Vector3.new(-100, 18, -190))
 	table.insert(layout.alarmPositions, Vector3.new(-200, 18, -350))
 
+	for _, pos in { Vector3.new(-385, 0, -250), Vector3.new(55, 0, -262), Vector3.new(-480, 0, -120), Vector3.new(-481, 0, 60), Vector3.new(-465, 0, 450), Vector3.new(-300, 0, 444), Vector3.new(20, 0, 100) } do
+		table.insert(layout.noteSpawns, CFrame.new(pos))
+	end
 	layout.spawnCount = spawnCount
 	-- CartSpawns folder (markers, as described in the project architecture)
 	local cartFolder = workspace:FindFirstChild("CartSpawns") or Builder.folder("CartSpawns", workspace)

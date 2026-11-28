@@ -52,7 +52,7 @@ local thinkConnection: RBXScriptConnection? = nil
 local state = ST.Patrol
 local day = 1
 local difficulty: any = nil
-local modifiers = { frenzy = false, powerOut = false }
+local modifiers = { frenzy = false, powerOut = false, restless = false }
 local graceUntil = 0
 
 local memory: { Memory } = {}
@@ -118,6 +118,9 @@ local function speedMultiplier(): number
 	local m = (difficulty and difficulty.monsterSpeedMultiplier or 1)
 	if modifiers.frenzy then
 		m *= GameConfig.FrenzySpeedMultiplier
+	end
+	if modifiers.restless and (state == ST.Patrol or state == ST.Return) then
+		m *= 1.25
 	end
 	return m
 end
@@ -354,7 +357,7 @@ end
 local function pickPatrolGoal(): Vector3
 	local position = if root then root.Position else Vector3.zero
 	-- zone heat: drift toward the area that was noisiest recently
-	if rng:NextNumber() < MonsterConfig.Heat.PatrolBias then
+	if rng:NextNumber() < (if modifiers.restless then 0.85 else MonsterConfig.Heat.PatrolBias) then
 		local hottest, hottestValue = nil, MonsterConfig.Heat.MinHeat
 		for zoneId, entry in heat do
 			local value = heatOf(zoneId)
@@ -930,6 +933,7 @@ function MonsterAI:Spawn(dayNumber: number, difficultyPreset: any, avoidPosition
 	difficulty = difficultyPreset
 	modifiers.frenzy = false
 	modifiers.powerOut = false
+	modifiers.restless = false
 	-- choose the spawn farthest from the players
 	local spawns = S.Layout.monsterSpawns
 	local best, bestScore = spawns[1], -math.huge

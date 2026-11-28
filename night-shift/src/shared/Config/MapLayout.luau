@@ -33,6 +33,14 @@ MapLayout.Zones = {
 	{ id = "BackRooms", displayName = "BACK ROOMS", min = Vector2.new(200, -500), max = Vector2.new(500, -200), fog = 0.3, ambience = "Corridor", reverb = Enum.ReverbType.StoneRoom },
 } :: { Zone }
 
+-- Checkout lanes: a cart standing here gets its products scanned (beep beep...)
+MapLayout.CheckoutZone = { min = Vector2.new(-410, 350), max = Vector2.new(245, 396) }
+
+function MapLayout.inCheckout(position: Vector3): boolean
+	local z = MapLayout.CheckoutZone
+	return position.X >= z.min.X and position.X <= z.max.X and position.Z >= z.min.Y and position.Z <= z.max.Y and position.Y < 20
+end
+
 function MapLayout.zoneAt(position: Vector3): Zone?
 	if math.abs(position.X) > 520 or math.abs(position.Z) > 520 or position.Y > 60 then
 		return nil

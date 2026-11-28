@@ -203,6 +203,8 @@ local function step(dt: number)
 			movementLoudness = math.max(movementLoudness, entry.extra)
 			if alarm then
 				movementLoudness *= NoiseConfig.AlarmMasking
+			elseif MatchState.get("PAMusic") == true then
+				movementLoudness *= 0.8 -- the warped PA jingle covers some footsteps
 			end
 			target = movementLoudness * 100
 			-- broadcast continuous movement noise to the monster

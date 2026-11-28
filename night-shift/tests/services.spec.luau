@@ -14,7 +14,7 @@ local Services = Server:FindFirstChild("Services")
 local layout = requireModule(World:FindFirstChild("SupermarketBuilder")).build()
 local lobbyLayout = requireModule(World:FindFirstChild("LobbyBuilder")).build()
 
-local ORDER = { "CharacterService", "DataManager", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "RoundManager", "GameManager", "LobbyManager" }
+local ORDER = { "CharacterService", "DataManager", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "RoundManager", "GameManager", "LobbyManager" }
 local S = { Layout = layout, LobbyLayout = lobbyLayout, Mode = "Single" }
 T.test("services load", function()
 	S.MatchState = requireModule(Services:FindFirstChild("MatchState"))
@@ -54,6 +54,67 @@ T.test("ProductManager spawns needed + extra + decoys for every day", function()
 	end
 	S.ProductManager:EndDay()
 	T.eq(#R.workspace:FindFirstChild("ActiveProducts"):GetChildren(), 0, "cleared")
+end)
+
+T.test("products only count after being scanned at a checkout", function()
+	local required = S.ProductManager:StartDay(5)
+	local MS = S.MatchState
+	local id = required[1].id
+	T.eq(S.ProductManager:Deliver(id, nil), false, "cannot scan what is not in a cart")
+	S.ProductManager:RegisterCarted(id)
+	T.eq(S.ProductManager:CollectedTotal(), 0, "in cart is not collected yet")
+	T.eq(S.ProductManager:InCartTotal(), 1)
+	T.ok(string.find(MS.get("Objective"), "Find") ~= nil, "objective: " .. tostring(MS.get("Objective")))
+	T.eq(S.ProductManager:Deliver(id, nil), true)
+	T.eq(S.ProductManager:CollectedTotal(), 1)
+	T.eq(S.ProductManager:InCartTotal(), 0)
+	-- load everything that is still needed -> objective tells you to scan
+	for _, entry in required do
+		local remaining = entry.need - (if entry.id == id then 1 else 0)
+		for _ = 1, remaining do S.ProductManager:RegisterCarted(entry.id) end
+	end
+	S.ProductManager:Publish()
+	T.ok(string.find(MS.get("Objective"), "CHECKOUT") ~= nil, "objective: " .. tostring(MS.get("Objective")))
+	T.eq(S.ProductManager:RemainingNeed(id), 0, "no more of that product needed")
+	S.ProductManager:EndDay()
+end)
+
+T.test("event director: budgets, cooldowns and one major event at a time", function()
+	local GameConfig = requireModule(Shared.Config.GameConfig)
+	local log = {}
+	local original = S.EventManager.RunEvent
+	S.EventManager.RunEvent = function(self, name, elapsed)
+		table.insert(log, { name = name, t = elapsed })
+		return original(self, name, elapsed)
+	end
+	for day = 1, 5 do
+		table.clear(log)
+		S.MatchState.set("Phase", "Day")
+		S.EventManager:StartDay(day, GameConfig.Days[day], GameConfig.Days[day].time)
+		for t = 0, GameConfig.Days[day].time do
+			S.EventManager:Tick(t)
+		end
+		local majors, lastMajor = 0, -math.huge
+		local last = {}
+		for _, e in log do
+			local def = S.EventManager.Catalogue[e.name]
+			T.ok(day >= def.minDay, e.name .. " before its first day")
+			if last[e.name] then
+				T.ok(e.t - last[e.name] >= def.cooldown, e.name .. " cooldown")
+			end
+			last[e.name] = e.t
+			if def.major then
+				majors += 1
+				T.ok(e.t - lastMajor >= def.duration[1], "majors overlap on day " .. day)
+				lastMajor = e.t
+			end
+		end
+		T.ok(majors <= GameConfig.Days[day].events, "day " .. day .. " majors " .. majors)
+		T.ok(#log >= 2, "day " .. day .. " had events: " .. #log)
+		S.EventManager:StopDay()
+	end
+	S.EventManager.RunEvent = original
+	S.MatchState.set("Phase", "Lobby")
 end)
 
 -- monster hearing behaviour --------------------------------------------

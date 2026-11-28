@@ -15,6 +15,13 @@ local AudioPlayer = require(Shared.Util.AudioPlayer)
 local HidingManager = {}
 local S: any
 
+local GameConfig = require(Shared.Config.GameConfig)
+local H = GameConfig.Hiding
+
+type HideState = { since: number, breath: number, holding: boolean, lastBreathNoise: number, gasped: boolean }
+local hideStates: { [Player]: HideState } = {}
+local lastExit: { [Player]: { spot: Model, time: number } } = {}
+
 local occupants: { [Model]: Player } = {}
 local hiddenIn: { [Player]: Model } = {}
 local prompts: { [Model]: ProximityPrompt } = {}
@@ -43,6 +50,11 @@ function HidingManager:Hide(player: Player, spot: Model)
 	if occupants[spot] or hiddenIn[player] then
 		return
 	end
+	local previous = lastExit[player]
+	if previous and previous.spot == spot and os.clock() - previous.time < H.ReuseCooldown then
+		Net.fireClient("Notify", player, "Not yet - the door is still swinging.", "info", 1.5)
+		return
+	end
 	if not S.GameManager:IsPlayerActive(player) then
 		return
 	end
@@ -57,6 +69,10 @@ function HidingManager:Hide(player: Player, spot: Model)
 	spot:SetAttribute("Occupied", true)
 	player:SetAttribute("Hidden", true)
 	player:SetAttribute("HideKind", spot:GetAttribute("HideKind"))
+	hideStates[player] = { since = os.clock(), breath = H.BreathMax, holding = false, lastBreathNoise = 0, gasped = false }
+	player:SetAttribute("Breath", H.BreathMax)
+	player:SetAttribute("HoldingBreath", false)
+	player:SetAttribute("MonsterNear", false)
 	setPrompt(spot)
 	S.NoiseManager:Emit(inside.Position, NoiseConfig.Impulses.HideEnter, player, "Hide")
 	AudioPlayer.play("HideEnter", inside)
@@ -77,6 +93,11 @@ function HidingManager:ForceExit(player: Player, reason: string?)
 	end
 	hiddenIn[player] = nil
 	occupants[spot] = nil
+	hideStates[player] = nil
+	lastExit[player] = { spot = spot, time = os.clock() }
+	player:SetAttribute("Breath", nil)
+	player:SetAttribute("HoldingBreath", nil)
+	player:SetAttribute("MonsterNear", nil)
 	spot:SetAttribute("Occupied", false)
 	player:SetAttribute("Hidden", false)
 	player:SetAttribute("HideKind", nil)
@@ -158,6 +179,53 @@ function HidingManager:Start()
 	end
 	Net.on("ExitHide", function(player)
 		self:ForceExit(player, "player")
+	end)
+	Net.on("HoldBreath", function(player, holding)
+		local st = hideStates[player]
+		if st and type(holding) == "boolean" then
+			st.holding = holding and st.breath > 0
+		end
+	end)
+	-- breath simulation: hidden players are only silent if they manage their breath
+	task.spawn(function()
+		while true do
+			local dt = task.wait(0.25)
+			local monsterPos = S.MonsterAI:GetPosition()
+			for player, st in hideStates do
+				local spot = hiddenIn[player]
+				local inside = spot and spot:FindFirstChild("Inside") :: BasePart?
+				if not inside then
+					continue
+				end
+				local now = os.clock()
+				local near = monsterPos ~= nil and (monsterPos - inside.Position).Magnitude < H.MonsterNearRadius
+				if st.holding then
+					st.breath = math.max(0, st.breath - H.HoldDrain * dt)
+					if st.breath <= 0 then
+						-- out of air: a loud gasp gives the spot away
+						st.holding = false
+						if not st.gasped then
+							st.gasped = true
+							S.NoiseManager:Emit(inside.Position, H.GaspNoise, player, "Hide")
+							Net.fireClient("Notify", player, "You gasp for air!", "danger", 2)
+						end
+					end
+				else
+					st.breath = math.min(H.BreathMax, st.breath + H.Regen * dt)
+					if st.breath > 40 then
+						st.gasped = false
+					end
+					local stale = now - st.since > H.StaleAfter
+					if (near or stale) and now - st.lastBreathNoise > 1 then
+						st.lastBreathNoise = now
+						S.NoiseManager:Emit(inside.Position, if near then H.BreathNoise else H.StaleNoise, player, "Hide")
+					end
+				end
+				player:SetAttribute("Breath", math.floor(st.breath))
+				player:SetAttribute("HoldingBreath", st.holding)
+				player:SetAttribute("MonsterNear", near)
+			end
+		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		self:ForceExit(player, "reset")

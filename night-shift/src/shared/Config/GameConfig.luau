@@ -86,6 +86,21 @@ GameConfig.Movement = {
 }
 
 ----------------------------------------------------------------------
+-- Hiding (lockers / stalls / box forts)
+----------------------------------------------------------------------
+GameConfig.Hiding = {
+	MonsterNearRadius = 20, -- breathing matters when it is this close
+	BreathMax = 100,
+	HoldDrain = 17, -- % per second while holding your breath (~6 s)
+	Regen = 14, -- % per second while breathing normally
+	BreathNoise = 0.1, -- loudness of normal breathing when it is close
+	GaspNoise = 0.38, -- running out of breath: a loud gasp
+	StaleAfter = 55, -- after this long the air is stale: breathing gets audible anyway
+	StaleNoise = 0.07,
+	ReuseCooldown = 8, -- seconds before the same player can re-enter the same spot
+}
+
+----------------------------------------------------------------------
 -- Flashlight
 ----------------------------------------------------------------------
 GameConfig.Flashlight = {
@@ -128,6 +143,7 @@ GameConfig.RateLimits = {
 	Default = { rate = 8, burst = 12 },
 	Lobby = { rate = 4, burst = 8 },
 	SetMovement = { rate = 20, burst = 30 },
+	HoldBreath = { rate = 10, burst = 20 },
 	SaveSettings = { rate = 0.5, burst = 3 },
 }
 

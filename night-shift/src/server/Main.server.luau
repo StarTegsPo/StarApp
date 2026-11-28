@@ -86,6 +86,7 @@ local ORDER = {
 	"HazardManager",
 	"MonsterAI",
 	"EventManager",
+	"NoteManager",
 	"RoundManager",
 	"GameManager",
 	"LobbyManager",

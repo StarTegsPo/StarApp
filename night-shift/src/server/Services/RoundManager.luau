@@ -100,6 +100,7 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any): DayResult
 	S.CartManager:SpawnForDay(#players)
 	S.ProductManager:StartDay(quota)
 	S.FlashlightManager:SpawnBatteries(GameConfig.BatteriesPerDay)
+	S.NoteManager:SpawnForDay(players)
 	S.EventManager:StartDay(dayIndex, dayConfig, dayLength)
 
 	local subtitle = string.format("Collect %d products · %s", quota, difficulty.displayName)
@@ -185,6 +186,7 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any): DayResult
 	S.ProductManager:EndDay()
 	S.CartManager:Clear()
 	S.FlashlightManager:ClearBatteries()
+	S.NoteManager:Clear()
 	return {
 		result = result,
 		day = dayIndex,

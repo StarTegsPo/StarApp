@@ -61,6 +61,7 @@ local function defaultProfile()
 			fastestDay = 0, -- seconds, 0 = none
 		},
 		settings = table.clone(DEFAULT_SETTINGS),
+		notes = {}, -- [noteId] = true
 	}
 end
 
@@ -191,6 +192,7 @@ function DataManager:Save(player: Player, force: boolean?, release: boolean?)
 	local snapshot = table.clone(session.profile)
 	snapshot.stats = table.clone(session.profile.stats)
 	snapshot.settings = table.clone(session.profile.settings)
+	snapshot.notes = table.clone(session.profile.notes or {})
 	local status = "error"
 	local ok = retry("save " .. player.Name, function()
 		(store :: DataStore):UpdateAsync(key(player), function(old)
@@ -349,6 +351,27 @@ function DataManager:SetSettings(player: Player, incoming: any)
 	markDirty(player)
 end
 
+-- returns true when the note is new for this player
+function DataManager:AddNote(player: Player, noteId: string): boolean
+	local profile = self:Get(player)
+	if not profile or type(noteId) ~= "string" then
+		return false
+	end
+	profile.notes = profile.notes or {}
+	if profile.notes[noteId] then
+		return false
+	end
+	profile.notes[noteId] = true
+	markDirty(player)
+	Net.fireClient("ProfileUpdate", player, self:PublicProfile(player))
+	return true
+end
+
+function DataManager:HasNote(player: Player, noteId: string): boolean
+	local profile = self:Get(player)
+	return profile ~= nil and profile.notes ~= nil and profile.notes[noteId] == true
+end
+
 function DataManager:PublicProfile(player: Player): any
 	local profile = self:Get(player)
 	if not profile then
@@ -360,6 +383,7 @@ function DataManager:PublicProfile(player: Player): any
 		title = self:TitleFor(profile.totalTokens),
 		stats = table.clone(profile.stats),
 		settings = table.clone(profile.settings),
+		notes = table.clone(profile.notes or {}),
 		saving = sessions[player] ~= nil and sessions[player].loaded,
 	}
 end

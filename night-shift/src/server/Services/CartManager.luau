@@ -20,6 +20,10 @@ local Net = require(Shared.Util.Net)
 local AudioPlayer = require(Shared.Util.AudioPlayer)
 local Props = require(script.Parent.Parent.World.Props)
 local Builder = require(script.Parent.Parent.World.Builder)
+local MapLayout = require(Shared.Config.MapLayout)
+
+local SCAN_INTERVAL = 0.55 -- seconds per scanned product
+local SCAN_NOISE = 0.17 -- each beep is a small sound event at the register
 
 local CartManager = {}
 local S: any
@@ -34,6 +38,7 @@ type CartState = {
 	contents: { string },
 	prevSpeed: number,
 	lastBump: number,
+	lastScan: number,
 	tippedSince: number?,
 	alignPosition: AlignPosition,
 	alignOrientation: AlignOrientation,
@@ -89,6 +94,7 @@ function CartManager:Release(cart: CartState)
 	if pusher then
 		pushing[pusher] = nil
 		pusher:SetAttribute("Pushing", false)
+		pusher:SetAttribute("CartLoad", 0)
 		cart.lastPusher = pusher
 		cart.lastPushTime = os.clock()
 	end
@@ -141,6 +147,7 @@ function CartManager:Push(player: Player, cart: CartState)
 	cart.pusher = player
 	pushing[player] = cart
 	player:SetAttribute("Pushing", true)
+	player:SetAttribute("CartLoad", self:LoadFactor(cart))
 	cart.alignPosition.Attachment1 = grip
 	cart.alignOrientation.Attachment1 = grip
 	cart.upright.Enabled = false
@@ -235,6 +242,7 @@ local function createCart(index: number, cf: CFrame): CartState
 		contents = {},
 		prevSpeed = 0,
 		lastBump = 0,
+		lastScan = 0,
 		tippedSince = nil,
 		alignPosition = alignPosition,
 		alignOrientation = alignOrientation,
@@ -275,6 +283,7 @@ function CartManager:AddItem(model: Model, productId: string): boolean
 	end
 	table.insert(cart.contents, productId)
 	model:SetAttribute("Items", #cart.contents)
+	CartManager:UpdateWeight(cart)
 	-- small visual stand-in welded into the basket
 	local product = ProductConfig.get(productId)
 	local contentsFolder = model:FindFirstChild("Contents")
@@ -306,6 +315,40 @@ function CartManager:AddItem(model: Model, productId: string): boolean
 	end
 	updatePrompts(cart)
 	return true
+end
+
+-- A loaded cart is heavier: slower to push, sluggish to steer, louder to roll.
+function CartManager:LoadFactor(cart: CartState): number
+	return math.clamp(#cart.contents / 12, 0, 1)
+end
+
+function CartManager:UpdateWeight(cart: CartState)
+	local load = self:LoadFactor(cart)
+	cart.alignPosition.Responsiveness = 35 - 14 * load
+	cart.alignOrientation.Responsiveness = 30 - 12 * load
+	if cart.pusher then
+		cart.pusher:SetAttribute("CartLoad", load)
+	end
+end
+
+-- Removes the most recently loaded product (for scanning). Returns its id.
+function CartManager:RemoveItem(cart: CartState): string?
+	local id = table.remove(cart.contents)
+	if not id then
+		return nil
+	end
+	cart.model:SetAttribute("Items", #cart.contents)
+	local contentsFolder = cart.model:FindFirstChild("Contents")
+	if contentsFolder then
+		local children = contentsFolder:GetChildren()
+		local last = children[#children]
+		if last then
+			last:Destroy()
+		end
+	end
+	self:UpdateWeight(cart)
+	updatePrompts(cart)
+	return id
 end
 
 function CartManager:BasketPosition(model: Model): Vector3?
@@ -431,8 +474,21 @@ local function step(dt: number)
 			end
 		end
 		-- rolling squeak counts toward the owner's noise meter
+		local load = CartManager:LoadFactor(cart)
+		-- checkout lane: scan one product at a time while the cart stands in the lane
+		if #cart.contents > 0 and speed < 7 and MapLayout.inCheckout(base.Position) and os.clock() - cart.lastScan >= SCAN_INTERVAL then
+			cart.lastScan = os.clock()
+			local id = CartManager:RemoveItem(cart)
+			if id then
+				local scanner = noiseOwner or cart.lastPusher
+				if S.ProductManager:Deliver(id, scanner) then
+					AudioPlayer.play("Scan", base)
+					S.NoiseManager:Emit(base.Position, SCAN_NOISE, scanner, "Interact")
+				end
+			end
+		end
 		if speed > 3 and noiseOwner then
-			S.NoiseManager:AddContinuous(noiseOwner, NoiseConfig.Impulses.CartRolling * math.clamp(speed / 18, 0, 1.4))
+			S.NoiseManager:AddContinuous(noiseOwner, NoiseConfig.Impulses.CartRolling * (1 + load * 0.6) * math.clamp(speed / 18, 0, 1.4))
 		elseif speed > 6 then
 			-- an unattended rolling cart is noise without an owner
 			if rng:NextNumber() < dt * 2 then

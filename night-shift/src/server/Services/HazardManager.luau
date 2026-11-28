@@ -248,6 +248,30 @@ end
 ----------------------------------------------------------------------
 -- reset per day
 ----------------------------------------------------------------------
+-- Event: doors far from every player slam on their own. The slam is a real
+-- sound in the world, so it can lure the creature away (or toward you).
+function HazardManager:SlamRandomDoors(count: number, minDistance: number)
+	local candidates = {}
+	for _, door in doors do
+		local far = true
+		for _, player in S.GameManager:GetAlivePlayers() do
+			local root = S.CharacterService:GetRoot(player)
+			if root and (root.Position - door.panel.Position).Magnitude < minDistance then
+				far = false
+			end
+		end
+		if far and not door.moving then
+			table.insert(candidates, door)
+		end
+	end
+	for _ = 1, math.min(count, #candidates) do
+		local door = table.remove(candidates, rng:NextInteger(1, #candidates)) :: DoorState
+		setDoor(door, not door.open, door.panel.Position + door.hinge.LookVector * 3, false, nil)
+		AudioPlayer.play("DoorClose", door.panel, 1.8)
+		S.NoiseManager:Emit(door.panel.Position, NoiseConfig.Impulses.DoorSlam, nil, "Event")
+	end
+end
+
 function HazardManager:ResetForDay()
 	for can, home in canHomes do
 		can.Anchored = true

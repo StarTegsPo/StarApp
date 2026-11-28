@@ -35,7 +35,9 @@ function ProductModels.build(product: ProductConfig.Product, cf: CFrame, parent:
 	local handleCF = cf * CFrame.new(0, size.Y / 2, 0)
 	if shape == "sphere" then
 		handleShape = Enum.PartType.Ball
-	elseif shape == "can" or shape == "bottle" or shape == "jar" then
+	elseif shape == "baguette" then
+		handleShape = Enum.PartType.Cylinder -- lies flat: cylinder axis = X
+	elseif shape == "can" or shape == "bottle" or shape == "jar" or shape == "flatcan" then
 		handleShape = Enum.PartType.Cylinder
 		handleSize = Vector3.new(size.Y, size.X, size.Z)
 		handleCF = handleCF * CFrame.Angles(0, 0, math.pi / 2)
@@ -55,7 +57,27 @@ function ProductModels.build(product: ProductConfig.Product, cf: CFrame, parent:
 	})
 	handle.CollisionGroup = "Product"
 	local top = cf * CFrame.new(0, size.Y, 0)
-	if shape == "carton" then
+	if shape == "jug" then
+		-- gallon jug: body + neck + cap + handle loop
+		detail(model, handle, { Name = "Neck", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.35, size.X * 0.4, size.X * 0.4), CFrame = top * CFrame.new(size.X * 0.2, 0.12, 0) * CFrame.Angles(0, 0, math.pi / 2), Color = product.color })
+		detail(model, handle, { Name = "Cap", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.15, size.X * 0.45, size.X * 0.45), CFrame = top * CFrame.new(size.X * 0.2, 0.33, 0) * CFrame.Angles(0, 0, math.pi / 2), Color = product.accent })
+		detail(model, handle, { Name = "Handle", Size = Vector3.new(0.12, size.Y * 0.45, 0.35), CFrame = cf * CFrame.new(-size.X * 0.48, size.Y * 0.7, 0), Color = product.color })
+		detail(model, handle, { Name = "Label", Size = Vector3.new(size.X + 0.02, size.Y * 0.3, size.Z * 0.7), CFrame = cf * CFrame.new(0, size.Y * 0.4, 0), Color = product.accent })
+	elseif shape == "eggbox" then
+		for row = 0, 1 do
+			for col = 0, 5 do
+				detail(model, handle, { Name = "EggCup", Shape = Enum.PartType.Ball, Size = Vector3.one * 0.3, CFrame = top * CFrame.new(-size.X / 2 + 0.15 + col * (size.X - 0.3) / 5, 0.02, (row - 0.5) * 0.38), Color = product.accent })
+			end
+		end
+		detail(model, handle, { Name = "Lid", Size = Vector3.new(size.X * 0.98, 0.06, size.Z * 0.96), CFrame = top * CFrame.new(0, 0.16, 0), Color = product.color, Transparency = 0.5 })
+	elseif shape == "flatcan" then
+		detail(model, handle, { Name = "Ring", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.04, size.X * 0.6, size.X * 0.6), CFrame = top * CFrame.new(0, 0.02, 0) * CFrame.Angles(0, 0, math.pi / 2), Color = product.accent })
+	elseif shape == "baguette" then
+		detail(model, handle, { Name = "Bag", Size = Vector3.new(size.X * 0.6, size.Y + 0.05, size.Z + 0.05), CFrame = cf * CFrame.new(size.X * 0.15, size.Y / 2, 0), Color = product.accent, Transparency = 0.2 })
+		for i = -1, 1 do
+			detail(model, handle, { Name = "Score", Size = Vector3.new(0.35, 0.04, 0.1), CFrame = top * CFrame.new(i * 0.6 - 0.3, -0.01, 0) * CFrame.Angles(0, 0.6, 0), Color = Color3.fromRGB(240, 210, 150) })
+		end
+	elseif shape == "carton" then
 		detail(model, handle, { Name = "Roof", Size = Vector3.new(size.X, size.X * 0.45, size.Z * 0.98), CFrame = top * CFrame.new(0, size.X * 0.22, 0), Color = product.color })
 		detail(model, handle, { Name = "Label", Size = Vector3.new(size.X + 0.02, size.Y * 0.4, size.Z + 0.02), CFrame = cf * CFrame.new(0, size.Y * 0.45, 0), Color = product.accent })
 	elseif shape == "bottle" then

@@ -20,6 +20,7 @@ Net.Events = {
 	"ToggleFlashlight",
 	"DropItem",
 	"ExitHide",
+	"HoldBreath", -- (holding: boolean) while hidden
 	"CartAction", -- ("Release")
 	"SaveSettings", -- (settings table)
 	"LeaveMatch",
@@ -27,6 +28,8 @@ Net.Events = {
 	-- server -> client
 	"LobbyUpdate", -- (snapshot)
 	"Notify", -- (text, kind, duration)
+	"ShowNote", -- (noteId, isNew)
+	"Caption", -- (text, kind, worldPosition?) accessibility captions
 	"Damage", -- (livesLeft, maxLives)
 	"Died",
 	"Results", -- (payload)

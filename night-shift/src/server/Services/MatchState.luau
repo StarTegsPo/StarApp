@@ -42,6 +42,10 @@ local DEFAULTS = {
 	PlayersAlive = 0,
 	PlayersTotal = 0,
 	MatchActive = false,
+	PAMusic = false,
+	InCart = 0,
+	Objective = "",
+	LightingState = "Normal",
 }
 
 function MatchState.folder(): Folder

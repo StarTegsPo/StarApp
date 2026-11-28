@@ -21,7 +21,7 @@ local EventManager = {}
 local S: any
 
 local rng = Random.new()
-local scheduled: { { time: number, kind: string } } = {}
+local director: any = nil
 local running = false
 local outageToken = 0
 local alarmToken = 0
@@ -91,13 +91,13 @@ function EventManager:RestorePower(byPlayer: Player?)
 	end
 end
 
-function EventManager:Flicker()
+function EventManager:Flicker(duration: number?)
 	local fixtures = S.Layout.lightFixtures
 	if #fixtures == 0 then
 		return
 	end
 	local center = fixtures[rng:NextInteger(1, #fixtures)].Position
-	self:Broadcast("Flicker", { center = center, radius = 130, duration = rng:NextNumber(6, 12) })
+	self:Broadcast("Flicker", { center = center, radius = 130, duration = duration or rng:NextNumber(6, 12) })
 end
 
 function EventManager:StorageNoise()
@@ -173,57 +173,161 @@ function EventManager:StartDay(dayIndex: number, dayConfig: any, dayLength: numb
 			Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), closed .. " passage(s) have been sealed tonight. Find another way.", "info", 4)
 		end)
 	end
-	-- pool of possible events grows with the day
-	local pool = { "Flicker", "StorageNoise", "Intercom" }
-	if dayIndex >= 2 then
-		table.insert(pool, "PowerOutage")
-		table.insert(pool, "Alarm")
-	end
-	if dayIndex >= 4 then
-		table.insert(pool, "PowerOutage")
-		table.insert(pool, "StorageNoise")
-	end
-	scheduled = {}
-	local count = dayConfig.events + 1 -- +1 flavor intercom
-	local window = math.max(60, dayLength - 90)
-	for i = 1, count do
-		local kind = if i == count then "Intercom" else pool[rng:NextInteger(1, #pool)]
-		table.insert(scheduled, { time = 45 + rng:NextNumber(0, window), kind = kind })
-	end
-	table.sort(scheduled, function(a, b)
-		return a.time < b.time
+	-- the event director picks events while the day runs (see Tick)
+	director = {
+		day = dayIndex,
+		majorsLeft = dayConfig.events,
+		minorsLeft = 2 + dayIndex,
+		nextAt = 40 + rng:NextNumber(0, 20),
+		gap = math.max(35, 75 - dayIndex * 8),
+		intercomDone = false,
+		lastRun = {},
+		majorUntil = 0,
+	}
+end
+
+----------------------------------------------------------------------
+-- event catalogue: weight, first day, duration, cooldown, major (only one
+-- major event at a time), optional condition
+----------------------------------------------------------------------
+type EventDef = { weight: number, minDay: number, major: boolean, cooldown: number, duration: { number }, condition: (() -> boolean)?, run: (number) -> () }
+
+local EVENTS: { [string]: EventDef } = {}
+
+EVENTS.PowerOutage = { weight = 3, minDay = 2, major = true, cooldown = 150, duration = { 35, 55 }, condition = function()
+	return MatchState.get("PowerOn") ~= false
+end, run = function(d)
+	EventManager:PowerOutage(d)
+end }
+EVENTS.Alarm = { weight = 2, minDay = 2, major = true, cooldown = 120, duration = { 12, 18 }, run = function(d)
+	EventManager:Alarm(d)
+end }
+EVENTS.Restless = { weight = 2, minDay = 3, major = true, cooldown = 160, duration = { 30, 45 }, run = function(d)
+	-- the creature gets restless: patrols faster and is drawn harder to noisy zones
+	S.MonsterAI:SetModifier("restless", true)
+	EventManager:Broadcast("Restless", { duration = d })
+	task.delay(d, function()
+		S.MonsterAI:SetModifier("restless", false)
 	end)
+end }
+EVENTS.Flicker = { weight = 3, minDay = 1, major = false, cooldown = 40, duration = { 6, 12 }, run = function(d)
+	EventManager:Flicker(d)
+end }
+EVENTS.LightsSweep = { weight = 2, minDay = 1, major = false, cooldown = 90, duration = { 8, 12 }, run = function(d)
+	-- lights die row by row across the shop floor, then come back
+	EventManager:Broadcast("LightsSweep", { duration = d, fromZ = if rng:NextNumber() < 0.5 then -180 else 330 })
+end }
+EVENTS.StorageNoise = { weight = 2, minDay = 1, major = false, cooldown = 60, duration = { 0, 0 }, run = function()
+	EventManager:StorageNoise()
+end }
+EVENTS.PhantomSounds = { weight = 2, minDay = 1, major = false, cooldown = 50, duration = { 0, 0 }, run = function()
+	-- footsteps / knocks in the next room. Pure atmosphere: the monster does NOT hear them.
+	local players = S.GameManager:GetAlivePlayers()
+	if #players == 0 then
+		return
+	end
+	local target = players[rng:NextInteger(1, #players)]
+	local root = S.CharacterService:GetRoot(target)
+	if root then
+		local angle = rng:NextNumber(0, math.pi * 2)
+		local position = root.Position + Vector3.new(math.cos(angle) * 28, 0, math.sin(angle) * 28)
+		EventManager:Broadcast("Phantom", { position = position, kind = if rng:NextNumber() < 0.5 then "steps" else "knock" })
+	end
+end }
+EVENTS.DoorsShift = { weight = 2, minDay = 2, major = false, cooldown = 90, duration = { 0, 0 }, run = function()
+	-- doors far away from everyone slam on their own (and the creature hears it)
+	S.HazardManager:SlamRandomDoors(3, 60)
+end }
+EVENTS.PAMusic = { weight = 1, minDay = 1, major = false, cooldown = 180, duration = { 18, 26 }, condition = function()
+	return MatchState.get("PowerOn") ~= false and MatchState.get("PAMusic") ~= true
+end, run = function(d)
+	-- the PA starts playing a warped jingle: masks a little of your noise
+	MatchState.set("PAMusic", true)
+	EventManager:Broadcast("PAMusic", { duration = d })
+	task.delay(d, function()
+		MatchState.set("PAMusic", false)
+	end)
+end }
+EVENTS.Anomaly = { weight = 1, minDay = 2, major = false, cooldown = 120, duration = { 0, 0 }, run = function()
+	-- a tall silhouette at the end of an aisle (client-side visual only)
+	EventManager:Broadcast("Anomaly", {})
+end }
+EventManager.Catalogue = EVENTS
+
+local function pickEvent(elapsed: number): string?
+	local d = director
+	if not d then
+		return nil
+	end
+	local total = 0
+	local candidates = {}
+	for name, def in EVENTS do
+		local fresh = d.lastRun[name] == nil or elapsed - d.lastRun[name] >= def.cooldown
+		local budget = if def.major then d.majorsLeft > 0 and elapsed >= d.majorUntil else d.minorsLeft > 0
+		if d.day >= def.minDay and fresh and budget and (def.condition == nil or def.condition()) then
+			total += def.weight
+			table.insert(candidates, { name = name, weight = def.weight })
+		end
+	end
+	if total <= 0 then
+		return nil
+	end
+	local roll = rng:NextNumber(0, total)
+	for _, c in candidates do
+		roll -= c.weight
+		if roll <= 0 then
+			return c.name
+		end
+	end
+	return candidates[#candidates].name
+end
+
+function EventManager:RunEvent(name: string, elapsed: number?)
+	local def = EVENTS[name]
+	if not def then
+		return
+	end
+	local duration = if def.duration[2] > 0 then rng:NextNumber(def.duration[1], def.duration[2]) else 0
+	local d = director
+	if d then
+		d.lastRun[name] = elapsed or 0
+		if def.major then
+			d.majorsLeft -= 1
+			d.majorUntil = (elapsed or 0) + duration + 20 -- breathing room after a major event
+		else
+			d.minorsLeft -= 1
+		end
+	end
+	local ok, err = pcall(def.run, duration)
+	if not ok then
+		warn("[EventManager] " .. name .. " failed: " .. tostring(err))
+	end
 end
 
 -- called every second by RoundManager with the elapsed day time
 function EventManager:Tick(elapsed: number)
-	if not running then
+	local d = director
+	if not running or not d then
 		return
 	end
-	while scheduled[1] and scheduled[1].time <= elapsed do
-		local event = table.remove(scheduled, 1) :: { time: number, kind: string }
-		local ok, err = pcall(function()
-			if event.kind == "PowerOutage" then
-				self:PowerOutage(rng:NextNumber(35, 55))
-			elseif event.kind == "Flicker" then
-				self:Flicker()
-			elseif event.kind == "StorageNoise" then
-				self:StorageNoise()
-			elseif event.kind == "Alarm" then
-				self:Alarm(rng:NextNumber(12, 18))
-			elseif event.kind == "Intercom" then
-				self:Intercom()
-			end
-		end)
-		if not ok then
-			warn("[EventManager] event failed: " .. tostring(err))
-		end
+	if not d.intercomDone and elapsed > 25 then
+		d.intercomDone = true
+		self:Intercom()
+	end
+	if elapsed < d.nextAt then
+		return
+	end
+	local name = pickEvent(elapsed)
+	d.nextAt = elapsed + d.gap + rng:NextNumber(0, d.gap * 0.6)
+	if name then
+		self:RunEvent(name, elapsed)
 	end
 end
 
 function EventManager:StopDay()
 	running = false
-	scheduled = {}
+	director = nil
+	MatchState.set("PAMusic", false)
 	outageToken += 1
 	alarmToken += 1
 	setPower(true)

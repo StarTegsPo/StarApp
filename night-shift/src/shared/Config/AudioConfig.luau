@@ -87,6 +87,7 @@ AudioConfig.Sounds = {
 	Heartbeat = { id = BUILTIN.Land, volume = 0.8, speed = 0.35, effects = { "Muffle" } },
 	Breath = { id = BUILTIN.Swoosh, volume = 0.18, speed = 0.3, effects = { "Muffle" } },
 	BatteryPickup = { id = BUILTIN.Ping, volume = 0.35, speed = 1.5, rollOff = 40 },
+	Scan = { id = BUILTIN.Ping, volume = 0.55, speed = 1.9, speedVariance = 0.03, rollOff = 90, effects = { "Tinny" } },
 	ClockOut = { id = BUILTIN.Ping, volume = 0.7, speed = 0.9, rollOff = 80, effects = { "BigRoom" } },
 	Glass = { id = BUILTIN.Glass, volume = 0.9, speed = 1.2, speedVariance = 0.1, rollOff = 120 },
 	CanCrash = { id = BUILTIN.Explosion, volume = 0.6, speed = 2.2, rollOff = 200, effects = { "BigRoom", "Tinny" } },
