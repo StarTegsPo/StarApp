@@ -45,6 +45,8 @@ local TARGETS: { [string]: Pose } = {
 	ATTACK = { lean = 0.7, reach = 0, jaw = 1, ears = 0, crane = 0.3, breath = 0 },
 	RECOVER = { lean = 0.55, reach = 0, jaw = 0.4, ears = 0.4, crane = -0.2, breath = 1 },
 	RETURN = { lean = 0.1, reach = 0, jaw = 0.05, ears = 0.15, crane = 0, breath = 0.5 },
+	LOSING_TARGET = { lean = 0.3, reach = 0.4, jaw = 0.3, ears = 1, crane = 0.7, breath = 0.6 },
+	GRAB = { lean = 0.8, reach = 1.2, jaw = 1, ears = 0, crane = 0.9, breath = 0 },
 }
 
 local function register(model: Model)

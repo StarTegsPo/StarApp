@@ -120,6 +120,7 @@ function DataManager:Init(services)
 	local ok, err = pcall(function()
 		store = DataStoreService:GetDataStore(GameConfig.DataStoreName)
 		leaderboardStore = DataStoreService:GetOrderedDataStore(GameConfig.LeaderboardStoreName)
+		backupStore = DataStoreService:GetDataStore(GameConfig.DataStoreName .. "_Backup")
 	end)
 	if not ok then
 		storesAvailable = false
@@ -127,11 +128,30 @@ function DataManager:Init(services)
 	end
 end
 
-local LOCK_TIMEOUT = 300 -- seconds a lock stays valid without refresh (crashed server)
-local LOCK_WAIT = 30 -- how long a joining server waits for the previous one to save
+-- Session locking is a LEASE: the owning server refreshes it on every autosave
+-- (GameConfig.AutosaveInterval < LOCK_LEASE). A lock is only ever taken over
+-- once it is stale (its owner stopped refreshing = crashed). An active session
+-- is NEVER force-stolen: the joining server waits, and if the previous server
+-- is still holding the lease the player is asked to rejoin.
+local LOCK_LEASE = 150 -- seconds a lock stays valid without refresh
+local LOCK_WAIT = 45 -- how long a joining server waits for the previous one to release
+local BACKUP_INTERVAL = 300 -- seconds between backup copies
 
 local function jobId(): string
 	return if game.JobId ~= "" then game.JobId else "studio"
+end
+
+local backupStore: DataStore? = nil
+local lastBackup: { [Player]: number } = {}
+
+local function loadBackup(player: Player): any
+	if not backupStore then
+		return nil
+	end
+	local ok, data = retry("backup load " .. player.Name, function()
+		return (backupStore :: DataStore):GetAsync(key(player))
+	end)
+	return if ok and type(data) == "table" then data else nil
 end
 
 function DataManager:Load(player: Player)
@@ -141,17 +161,18 @@ function DataManager:Load(player: Player)
 		session.loaded = false -- session only
 		return session.profile
 	end
-	-- acquire the session lock; wait while another server (e.g. the lobby we
-	-- just teleported from) still holds it and is saving
 	local started = os.clock()
 	local loadedData: any = nil
-	local ok = false
-	while player.Parent do
-		local status = "error"
+	local corrupted = false
+	local status = "error"
+	while player.Parent and os.clock() - started < LOCK_WAIT do
 		local success = retry("load " .. player.Name, function()
 			(store :: DataStore):UpdateAsync(key(player), function(old)
-				local force = os.clock() - started > LOCK_WAIT -- assume the other server crashed
-				local value, result = SessionLock.acquire(old, jobId(), os.time(), if force then 0 else LOCK_TIMEOUT)
+				if old ~= nil and type(old) ~= "table" then
+					corrupted = true
+					old = nil -- rebuilt below from the backup
+				end
+				local value, result = SessionLock.acquire(old, jobId(), os.time(), LOCK_LEASE)
 				status = result
 				if value then
 					loadedData = value
@@ -161,24 +182,39 @@ function DataManager:Load(player: Player)
 			return true
 		end)
 		if not success then
+			status = "error"
 			break
 		end
 		if status == "acquired" then
-			ok = true
 			break
 		end
-		task.wait(3)
+		task.wait(3) -- another server still holds a fresh lease (it is saving)
 	end
 	if not player.Parent then
 		sessions[player] = nil
 		return nil
 	end
-	if ok then
+	if status == "acquired" then
+		if corrupted then
+			warn("[DataManager] profile of " .. player.Name .. " was corrupted; restoring from backup")
+			local backup = loadBackup(player)
+			if backup then
+				loadedData = backup
+				session.dirty = true
+			end
+		end
 		if type(loadedData) == "table" then
 			session.profile = deepMerge(loadedData, defaultProfile())
 		end
 		session.profile._lock = nil
 		session.loaded = true
+		lastBackup[player] = os.clock()
+	elseif status == "locked" then
+		-- never steal an active session: ask the player to come back in a moment
+		warn("[DataManager] " .. player.Name .. "'s data is still in use by another server")
+		player:Kick("Your save is still being written by another server. Please rejoin in a minute.")
+		sessions[player] = nil
+		return nil
 	else
 		warn("[DataManager] could not load data for " .. player.Name .. "; progress will NOT be saved this session")
 		Net.fireClient("Notify", player, "Your progress could not be loaded. It won't be saved this session.", "warning", 8)
@@ -202,7 +238,7 @@ function DataManager:Save(player: Player, force: boolean?, release: boolean?)
 	local status = "error"
 	local ok = retry("save " .. player.Name, function()
 		(store :: DataStore):UpdateAsync(key(player), function(old)
-			local value, result = SessionLock.commit(old, snapshot, jobId(), os.time(), LOCK_TIMEOUT, release == true)
+			local value, result = SessionLock.commit(old, snapshot, jobId(), os.time(), LOCK_LEASE, release == true)
 			status = result
 			return value
 		end)
@@ -212,6 +248,15 @@ function DataManager:Save(player: Player, force: boolean?, release: boolean?)
 		session.dirty = false
 		session.lastSave = os.clock()
 		session.profile._version = (tonumber(session.profile._version) or 0) + 1
+		-- periodic backup copy used to recover from corrupted data
+		if backupStore and (release or os.clock() - (lastBackup[player] or 0) > BACKUP_INTERVAL) then
+			lastBackup[player] = os.clock()
+			local backup = table.clone(snapshot)
+			backup._lock = nil
+			pcall(function()
+				(backupStore :: DataStore):SetAsync(key(player), backup)
+			end)
+		end
 	elseif status == "stolen" then
 		-- another server owns this profile now: never overwrite its newer data
 		warn("[DataManager] session for " .. player.Name .. " was taken by another server; not saving")

@@ -134,7 +134,7 @@ GameConfig.Titles = {
 
 GameConfig.DataStoreName = "NightShift_PlayerData_v1"
 GameConfig.LeaderboardStoreName = "NightShift_BestDay_v1"
-GameConfig.AutosaveInterval = 120
+GameConfig.AutosaveInterval = 60 -- also refreshes the session lease (must be < 150 s)
 
 ----------------------------------------------------------------------
 -- Remote rate limits (calls per second, burst)

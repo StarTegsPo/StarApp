@@ -292,6 +292,10 @@ function GameManager:StartMatch(players: { Player }, difficultyId: string): bool
 	if match then
 		return false -- one match per server: prevents duplicated matches
 	end
+	if S.Healthy == false then
+		warn("[GameManager] refusing to start a match: server is not healthy")
+		return false
+	end
 	local valid = {}
 	for _, player in players do
 		if player.Parent and not table.find(valid, player) then

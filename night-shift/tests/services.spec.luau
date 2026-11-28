@@ -16,6 +16,10 @@ local lobbyLayout = requireModule(World:FindFirstChild("LobbyBuilder")).build()
 
 local ORDER = { "CharacterService", "DataManager", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "RoundManager", "GameManager", "LobbyManager" }
 local S = { Layout = layout, LobbyLayout = lobbyLayout, Mode = "Single" }
+T.test("world validator accepts the generated store", function()
+	local ok, problems = requireModule(World:FindFirstChild("WorldValidator")).validate(layout)
+	T.ok(ok, table.concat(problems, "; "))
+end)
 T.test("services load", function()
 	S.MatchState = requireModule(Services:FindFirstChild("MatchState"))
 	requireModule(Shared.Util.Net).init()
@@ -48,6 +52,8 @@ T.test("ProductManager spawns needed + extra + decoys for every day", function()
 			if model:GetAttribute("Needed") then needed += 1 else decoys += 1 end
 		end
 		T.ok(needed >= cfg.quota, string.format("day %d: %d needed products for quota %d", day, needed, cfg.quota))
+		local problems = S.ProductManager:VerifySpawned()
+		T.eq(#problems, 0, "every required product was placed: " .. table.concat(problems, ", "))
 		T.ok(decoys > 0, "decoys spawned")
 		T.eq(S.ProductManager:CollectedTotal(), 0)
 		T.eq(S.ProductManager:IsQuotaComplete(), false)
@@ -217,13 +223,15 @@ T.test("hearing someone get into a nearby hiding spot marks it suspicious (only 
 	hear(inside, R.Vector3.new(0, 0, 0), 0.22, "Hide", fakePlayer)
 	T.ok(S.MonsterAI:Debug().suspicious >= 1, "spot marked")
 end)
-T.test("losing the chased player leads to a search or an ambush, never back to patrol", function()
+T.test("losing the chased player: LOSING_TARGET, then it keeps listening", function()
 	local p = spawnMonster()
 	for _ = 1, 3 do hear(p, R.Vector3.new(20 + _ * 4, 0, 0), 0.68, "Movement", fakePlayer) end
 	T.eq(S.MonsterAI:GetState(), "CHASE")
 	S.MonsterAI:Step() -- the fake player is not an active match player -> target lost
-	local st = S.MonsterAI:GetState()
-	T.ok(st == "SEARCHING" or st == "LISTENING", "state after losing target: " .. st)
+	T.eq(S.MonsterAI:GetState(), "LOSING_TARGET", "first it slows down and walks to its guess")
+	-- while losing the target it still reacts to new sounds
+	hear(p, R.Vector3.new(30, 0, 0), 0.6, "Event", nil)
+	T.eq(S.MonsterAI:GetState(), "INVESTIGATE")
 end)
 S.MonsterAI:Despawn()
 

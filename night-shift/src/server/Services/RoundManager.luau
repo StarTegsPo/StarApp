@@ -99,6 +99,10 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any): DayResult
 	S.HazardManager:ResetForDay()
 	S.CartManager:SpawnForDay(#players)
 	S.ProductManager:StartDay(quota)
+	local spawnProblems = S.ProductManager:VerifySpawned()
+	if #spawnProblems > 0 then
+		warn("[RoundManager] product placement problems: " .. table.concat(spawnProblems, "; "))
+	end
 	S.FlashlightManager:SpawnBatteries(GameConfig.BatteriesPerDay)
 	S.NoteManager:SpawnForDay(players)
 	S.EventManager:StartDay(dayIndex, dayConfig, dayLength)

@@ -455,6 +455,19 @@ local function step(dt: number)
 		end
 		local v = base.AssemblyLinearVelocity
 		local speed = Vector3.new(v.X, 0, v.Z).Magnitude
+		-- the pusher owns the cart's physics: never accept impossible speeds
+		-- (flinging exploit / physics glitch) - stop it and take ownership back
+		if speed > 34 then
+			if cart.pusher then
+				CartManager:Release(cart)
+			end
+			base.AssemblyLinearVelocity = Vector3.zero
+			base.AssemblyAngularVelocity = Vector3.zero
+			pcall(function()
+				base:SetNetworkOwner(nil)
+			end)
+			speed = 0
+		end
 		local decel = (cart.prevSpeed - speed)
 		local noiseOwner = pusher or (if os.clock() - cart.lastPushTime < 4 then cart.lastPusher else nil)
 		-- crash detection: a fast cart that suddenly stops hit something

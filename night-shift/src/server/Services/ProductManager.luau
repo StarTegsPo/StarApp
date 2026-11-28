@@ -286,9 +286,14 @@ function ProductManager:StartDay(totalQuota: number)
 	pending = {}
 	quotaComplete = false
 	MatchState.set("QuotaComplete", false)
+	-- only products whose department actually has spawn points may be on the list
 	local ids = {}
 	for _, product in ProductConfig.List do
-		table.insert(ids, product.id)
+		if #spawnPoints(product.department) >= 4 then
+			table.insert(ids, product.id)
+		else
+			warn("[ProductManager] skipping " .. product.id .. ": department " .. product.department .. " has no spawn points")
+		end
 	end
 	required = Quota.generate(totalQuota, ids, rng, nil)
 	requiredById = {}
@@ -299,11 +304,34 @@ function ProductManager:StartDay(totalQuota: number)
 	for _, entry in required do
 		local product = ProductConfig.get(entry.id) :: ProductConfig.Product
 		local copies = entry.need + math.max(1, math.ceil(entry.need * GameConfig.ExtraProductRatio))
+		local spawned = 0
 		for _ = 1, copies do
 			local attachment = takeSpawn(product.department, true)
 			if attachment then
 				createProduct(product, attachment.WorldCFrame, true)
+				spawned += 1
 			end
+		end
+		-- guarantee: never require more copies than exist in the store
+		while spawned < entry.need do
+			local attachment = takeSpawn("Any", false)
+			if not attachment then
+				break
+			end
+			createProduct(product, attachment.WorldCFrame, true)
+			spawned += 1
+		end
+		if spawned < entry.need then
+			warn(string.format("[ProductManager] only %d/%d %s could be placed - lowering the requirement", spawned, entry.need, entry.id))
+			entry.need = math.max(0, spawned)
+			requiredById[entry.id] = entry.need
+		end
+	end
+	-- drop entries that could not be placed at all
+	for i = #required, 1, -1 do
+		if required[i].need <= 0 then
+			requiredById[required[i].id] = nil
+			table.remove(required, i)
 		end
 	end
 	-- decoys: products that are NOT on the list (no prompt, no marker)
@@ -318,6 +346,24 @@ function ProductManager:StartDay(totalQuota: number)
 	end
 	publish()
 	return required
+end
+
+-- Self-check used before a round and in tests: every required product has at
+-- least `need` collectable copies in the world.
+function ProductManager:VerifySpawned(): { string }
+	local problems = {}
+	local available: { [string]: number } = {}
+	for _, record in records do
+		if record.needed and record.state == "Available" then
+			available[record.id] = (available[record.id] or 0) + 1
+		end
+	end
+	for _, entry in required do
+		if (available[entry.id] or 0) < entry.need then
+			table.insert(problems, string.format("%s: %d placed, %d needed", entry.id, available[entry.id] or 0, entry.need))
+		end
+	end
+	return problems
 end
 
 function ProductManager:EndDay()

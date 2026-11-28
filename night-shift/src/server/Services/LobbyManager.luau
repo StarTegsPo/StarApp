@@ -303,6 +303,10 @@ handlers.Difficulty = function(player, payload)
 end
 
 handlers.Start = function(player, _payload)
+	if S.Healthy == false then
+		notify(player, "This server failed to set up the store. Please join another server.", "danger")
+		return
+	end
 	local ok, err = registry:canStart(player, GameConfig.MinPlayersToStart)
 	if not ok then
 		notify(player, err or "Cannot start", "danger")

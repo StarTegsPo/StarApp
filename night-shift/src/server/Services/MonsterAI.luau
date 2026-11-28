@@ -70,6 +70,8 @@ local heat: { [string]: { value: number, time: number, position: Vector3 } } = {
 local suspicious: { [Model]: number } = {} -- hiding spots it heard someone use
 local trail: { Vector3 } = {} -- last positions heard from the chased player
 local idleUntil = 0
+local stateSince = 0
+local losing: { guess: Vector3, untilTime: number }? = nil
 local recoverUntil = 0
 local fallbackUsed = false
 local lastAttackPosition: Vector3? = nil
@@ -203,6 +205,7 @@ local function setState(newState: string)
 		return
 	end
 	state = newState
+	stateSince = now()
 	if monster then
 		monster:SetAttribute("State", newState)
 	end
@@ -211,6 +214,9 @@ local function setState(newState: string)
 		humanoid.WalkSpeed = MonsterConfig.speedFor(newState, day, speedMultiplier())
 		-- the AI turns the body itself while standing still (listening / attacking)
 		humanoid.AutoRotate = not (newState == ST.Listening or newState == ST.Attack or newState == ST.Idle or newState == ST.Recover)
+		if newState ~= ST.LosingTarget then
+			losing = nil
+		end
 	end
 	if newState == ST.Chase then
 		playSound("MonsterScreech")
@@ -575,7 +581,7 @@ local function onNoise(event: any)
 			if not target or strength >= target.strength * 0.7 or t - target.time > 3 then
 				target = candidate
 			end
-		elseif state == ST.Searching then
+		elseif state == ST.Searching or state == ST.LosingTarget then
 			startInvestigate(candidate)
 		end
 	end
@@ -629,6 +635,17 @@ local function updatePatrol()
 		setState(ST.Idle)
 	elseif status ~= "moving" then
 		patrolGoal = pickPatrolGoal()
+	end
+end
+
+local function updateLosingTarget()
+	if not losing then
+		startReturn(nil)
+		return
+	end
+	local status = moveTo(losing.guess, T.PathRecomputeDefault, 5)
+	if now() >= losing.untilTime or status ~= "moving" then
+		finishLosingTarget()
 	end
 end
 
@@ -756,6 +773,15 @@ local function loseTarget(last: Vector3)
 		end
 	end
 	trail = {}
+	-- LOSING_TARGET: a short beat where it slows down and walks to its guess
+	losing = { guess = guess, untilTime = now() + rng:NextNumber(B.LosingDuration[1], B.LosingDuration[2]) }
+	setFocus(guess)
+	setState(ST.LosingTarget)
+end
+
+local function finishLosingTarget()
+	local guess = if losing then losing.guess else (if root then root.Position else Vector3.zero)
+	losing = nil
 	if rng:NextNumber() < B.AmbushChance then
 		-- ambush: stand still near the last sound with heightened hearing
 		pendingInvestigate = { position = guess, strength = 0.05, time = now(), source = nil }
@@ -875,7 +901,20 @@ local function think()
 			return
 		end
 	end
-	if state == ST.Idle then
+	-- watchdog: no state may last forever (dead ends, unreachable goals)
+	local limit = B.MaxStateTime[state]
+	if limit and now() - stateSince > limit and state ~= ST.Patrol then
+		warn("[MonsterAI] watchdog: " .. state .. " lasted too long, returning to patrol")
+		search, target, pendingInvestigate, listen, losing = nil, nil, nil, nil, nil
+		if chase then
+			chase = nil
+		end
+		startReturn(nil)
+		return
+	end
+	if state == ST.LosingTarget then
+		updateLosingTarget()
+	elseif state == ST.Idle then
 		updateIdle()
 	elseif state == ST.Recover then
 		updateRecover()

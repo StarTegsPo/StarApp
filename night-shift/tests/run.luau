@@ -189,6 +189,21 @@ T.test("a server whose lock was stolen never overwrites", function()
 	local v, st = SessionLock.commit(stored, { tokens = 1 }, "OLD", 60, 300, false)
 	T.eq(v, nil); T.eq(st, "stolen")
 end)
+T.test("an active lease is never taken over, however long we wait", function()
+	local data = { _lock = { job = "LOBBY", time = 1000 } }
+	for t = 1001, 1149, 7 do
+		local v, st = SessionLock.acquire(data, "GAME", t, 150)
+		T.eq(st, "locked")
+	end
+	local _, st = SessionLock.acquire(data, "GAME", 1151, 150)
+	T.eq(st, "acquired", "only a stale lease can be taken")
+end)
+T.test("the owner refreshing its lease keeps it", function()
+	local stored = SessionLock.acquire(nil, "A", 0, 150)
+	stored = SessionLock.commit(stored, { tokens = 1 }, "A", 140, 150, false)
+	local _, st = SessionLock.acquire(stored, "B", 200, 150)
+	T.eq(st, "locked", "lease refreshed at t=140 is still valid at t=200")
+end)
 T.test("versions increase on every save", function()
 	local stored = { _version = 3 }
 	local v = SessionLock.commit(stored, { _version = 3 }, "A", 1, 300, false)

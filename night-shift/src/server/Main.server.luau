@@ -97,6 +97,27 @@ end
 for _, name in ORDER do
 	registry[name]:Init(registry)
 end
+-- Critical services: without them no round can be played. If one fails, the
+-- server stays up (lobby, saving) but refuses to start matches and says why.
+-- Optional services may fail without blocking the game (logged loudly).
+local CRITICAL = {
+	CharacterService = true,
+	DataManager = true,
+	NoiseManager = true,
+	HealthManager = true,
+	ProductManager = true,
+	CartManager = true,
+	MonsterAI = true,
+	RoundManager = true,
+	GameManager = true,
+}
+local failures: { string } = {}
+local worldOk, worldProblems = require(World.WorldValidator).validate(layout)
+if not worldOk then
+	for _, problem in worldProblems do
+		table.insert(failures, "world: " .. problem)
+	end
+end
 for _, name in ORDER do
 	if name == "LobbyManager" and mode == "GamePlace" then
 		continue
@@ -105,8 +126,21 @@ for _, name in ORDER do
 		registry[name]:Start()
 	end)
 	if not ok then
-		warn("[NightShift] failed to start " .. name .. ": " .. tostring(err))
+		local message = string.format("%s failed to start: %s", name, tostring(err))
+		if CRITICAL[name] then
+			table.insert(failures, message)
+			warn("[NightShift] CRITICAL " .. message)
+		else
+			warn("[NightShift] optional service " .. message .. " (game continues without it)")
+		end
 	end
+end
+local healthy = #failures == 0
+ReplicatedStorage:SetAttribute("ServerHealthy", healthy)
+ReplicatedStorage:SetAttribute("ServerProblems", table.concat(failures, "\n"))
+registry.Healthy = healthy
+if not healthy then
+	warn("[NightShift] server is NOT healthy - matches are disabled:\n  " .. table.concat(failures, "\n  "))
 end
 
 ----------------------------------------------------------------------

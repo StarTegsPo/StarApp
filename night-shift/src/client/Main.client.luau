@@ -18,6 +18,13 @@ local ORDER = {
 	"EffectsController",
 }
 
+-- re-initialisation guard (e.g. the script being cloned twice by a plugin)
+if script:GetAttribute("Started") then
+	warn("[NightShift] client already started - ignoring duplicate bootstrap")
+	return
+end
+script:SetAttribute("Started", true)
+
 local registry: { [string]: any } = {}
 for _, name in ORDER do
 	registry[name] = require(Controllers:WaitForChild(name) :: ModuleScript)

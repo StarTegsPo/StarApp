@@ -15,12 +15,14 @@ MonsterConfig.States = {
 	Attack = "ATTACK",
 	Return = "RETURN",
 	Recover = "RECOVER",
+	LosingTarget = "LOSING_TARGET",
 }
 
 -- WalkSpeed per state on day 1. perDay is added for every day after the first.
 MonsterConfig.Speed = {
 	IDLE = { base = 0, perDay = 0 },
 	RECOVER = { base = 0, perDay = 0 },
+	LOSING_TARGET = { base = 9, perDay = 0.6 },
 	PATROL = { base = 8, perDay = 0.6 },
 	LISTENING = { base = 0, perDay = 0 },
 	INVESTIGATE = { base = 13, perDay = 0.9 },
@@ -40,7 +42,7 @@ MonsterConfig.Hearing = {
 	ChaseFocusBonus = 1.45, -- while chasing, target's sounds are heard better
 	PowerOutageBonus = 1.2,
 	-- its own movement masks what it hears: move while it moves, freeze while it is still
-	SelfNoise = { IDLE = 1.3, LISTENING = 1.0, PATROL = 1.0, SEARCHING = 1.0, INVESTIGATE = 0.92, RETURN = 0.95, CHASE = 0.85, ATTACK = 0.6, RECOVER = 1.1 },
+	SelfNoise = { LOSING_TARGET = 1.2, IDLE = 1.3, LISTENING = 1.0, PATROL = 1.0, SEARCHING = 1.0, INVESTIGATE = 0.92, RETURN = 0.95, CHASE = 0.85, ATTACK = 0.6, RECOVER = 1.1 },
 	SuspiciousHideStrength = 0.04, -- hearing someone enter a hiding spot this loud marks it
 	SuspicionMemory = 75, -- seconds a hiding spot stays suspicious
 }
@@ -59,6 +61,9 @@ MonsterConfig.Behaviour = {
 	AmbushChance = 0.35, -- after losing a chase: stay still and listen instead of wandering
 	AmbushDuration = { 6, 9 },
 	TrailLead = 22, -- how far it guesses ahead along the last heard direction
+	LosingDuration = { 1.6, 2.6 }, -- slows down, sweeps the head, walks to its guess
+	-- watchdog: a state lasting longer than this is a bug / dead end -> RETURN
+	MaxStateTime = { LISTENING = 16, INVESTIGATE = 30, SEARCHING = 32, CHASE = 45, ATTACK = 4, RECOVER = 4, RETURN = 40, LOSING_TARGET = 6, IDLE = 12 },
 }
 
 MonsterConfig.Awareness = {
