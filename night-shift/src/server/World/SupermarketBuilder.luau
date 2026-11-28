@@ -290,6 +290,12 @@ function SupermarketBuilder.build(): Layout
 		end
 	end
 	Props.hangingSign(decor, Vector3.new(-272, 16, 245), "FRESH PRODUCE", 0, Color3.fromRGB(80, 170, 70))
+	-- produce gets a dark wooden "market" floor (slightly noisier!) and striped awnings
+	Builder.floor(-330, 186, -206, 318, 0.09, Color3.fromRGB(78, 56, 38), Enum.Material.WoodPlanks, structure, "ProduceFloor")
+	Props.awning(decor, CFrame.new(-268, 10.5, 186) * CFrame.Angles(0, math.pi, 0), 120, Color3.fromRGB(60, 130, 60))
+	Props.awning(decor, CFrame.new(-268, 10.5, 318), 120, Color3.fromRGB(60, 130, 60))
+	local chalk = Builder.decor({ Name = "Chalkboard", Size = Vector3.new(5, 3.5, 0.3), CFrame = CFrame.new(-215, 4, 300) * CFrame.Angles(0, -math.pi / 2, math.rad(-8)), Color = Color3.fromRGB(30, 38, 32), Parent = decor })
+	Builder.surfaceText(chalk, Enum.NormalId.Front, "FRESH TODAY\napples · bananas\n(please don't\nleave at night)", { color = Color3.fromRGB(230, 230, 220), font = Enum.Font.SpecialElite, light = 1 })
 	for _, x in { -322, -297, -272, -247, -222 } do
 		waypoint(x, 215, "SalesFloor")
 		waypoint(x, 275, "SalesFloor")
@@ -307,6 +313,27 @@ function SupermarketBuilder.build(): Layout
 		local hasSpawns = ProductConfig.ByDepartment[dept] ~= nil
 		for _, z in rows do
 			Props.shelf(fixtures, CFrame.new(x, 0, z), 80, dept, if hasSpawns then spawnSink else nil)
+		end
+	end
+	-- end caps on the aisle ends (skip the ends that hold can-stack hazards)
+	local hazardEnds = { { 2, -77 }, { 6, -77 }, { 11, -77 }, { 4, 42 }, { 9, 42 }, { 14, 42 }, { 3, 233 }, { 8, 233 }, { 13, 233 } }
+	local promoLabels = { "2 FOR 1", "SALE", "NEW!", "-30%", "STOCK UP", "BEST PRICE" }
+	for i, x in shelfX do
+		if i % 2 == 1 then
+			for _, z in rows do
+				for _, sideZ in { -1, 1 } do
+					local endZ = z + sideZ * 41.3
+					local blocked = false
+					for _, h in hazardEnds do
+						if h[1] == i and math.abs(h[2] - endZ) < 4 then
+							blocked = true
+						end
+					end
+					if not blocked then
+						Props.endcap(fixtures, CFrame.lookAt(Vector3.new(x, 0, endZ), Vector3.new(x, 0, endZ + sideZ)), shelfDepartments[i], promoLabels[rng:NextInteger(1, #promoLabels)])
+					end
+				end
+			end
 		end
 	end
 	-- aisle signs (above the aisles, between shelves)
@@ -378,6 +405,43 @@ function SupermarketBuilder.build(): Layout
 		local puddle = Builder.part({ Name = "Puddle", Size = Vector3.new(6, 0.08, 5), Position = pos + Vector3.new(0, 0.12, 0), Color = Color3.fromRGB(60, 80, 90), Material = Enum.Material.Glass, Transparency = 0.45, Reflectance = 0.5, CanCollide = false, CanQuery = false, CanTouch = true, Parent = hazardFolder })
 		Builder.tag(puddle, "Puddle")
 		table.insert(layout.puddles, puddle)
+		Props.wetFloorSign(decor, CFrame.new(pos + Vector3.new(3.4, 0.05, 0)) * CFrame.Angles(0, rng:NextNumber(0, 3), 0))
+	end
+
+	-- department identity: coloured tile backsplashes above the counters / coolers
+	Builder.decor({ Name = "ButcherTiles", Size = Vector3.new(410, 3.2, 0.15), Position = Vector3.new(-225, 11.8, -198.9), Color = Color3.fromRGB(140, 35, 35), Material = Enum.Material.CeramicTiles, Parent = decor })
+	Builder.decor({ Name = "BakeryTiles", Size = Vector3.new(240, 3.2, 0.15), Position = Vector3.new(135, 11.8, -198.9), Color = Color3.fromRGB(150, 105, 60), Material = Enum.Material.CeramicTiles, Parent = decor })
+	Builder.decor({ Name = "DairyTiles", Size = Vector3.new(0.15, 3.2, 510), Position = Vector3.new(-438.9, 11.8, 65), Color = Color3.fromRGB(60, 95, 150), Material = Enum.Material.CeramicTiles, Parent = decor })
+	-- frost creeping out of the freezer islands
+	for _, pos in { Vector3.new(-380, 0.11, -100), Vector3.new(-380, 0.11, 0), Vector3.new(-380, 0.11, 90) } do
+		Builder.decor({ Name = "Frost", Size = Vector3.new(14, 0.04, 9), CFrame = CFrame.new(pos) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), Color = Color3.fromRGB(210, 230, 245), Material = Enum.Material.Ice, Transparency = 0.4, Parent = decor })
+	end
+	-- exposed ventilation ducts under the ceiling
+	for _, x in { -330, -130, 70, 210 } do
+		Builder.decor({ Name = "Duct", Shape = Enum.PartType.Cylinder, Size = Vector3.new(520, 3, 3), CFrame = CFrame.new(x, 23.6, 65) * CFrame.Angles(0, math.pi / 2, 0), Color = Color3.fromRGB(120, 122, 125), Material = Enum.Material.Metal, Parent = decor })
+	end
+
+	-- environmental story: an abandoned stocking run in aisle 8 and what happened next
+	Props.stockingCart(decor, CFrame.new(25, 0, 110), true)
+	for i = 0, 46 do
+		local z = 106 - i * 6
+		local x = 20 + math.sin(i * 0.7) * 1.5
+		if z < -172 then
+			x = 20 - (-172 - z) * 0.9 -- turns toward the stockroom doors
+		end
+		Builder.decor({ Name = "DragMark", Size = Vector3.new(rng:NextNumber(0.4, 1.1), 0.03, rng:NextNumber(1.5, 3)), CFrame = CFrame.new(x, 0.1, z) * CFrame.Angles(0, rng:NextNumber(-0.3, 0.3), 0), Color = Color3.fromRGB(70, 8, 10), Material = Enum.Material.SmoothPlastic, Transparency = rng:NextNumber(0.1, 0.5), Parent = decor })
+	end
+	Props.noticeBoard(decor, CFrame.new(60, 7, 498.8) * CFrame.Angles(0, math.pi, 0), {
+		"MISSING\nDale R.\nnight stocker\nlast seen: aisle 8",
+		"NIGHT CREW:\nkeep it QUIET\nafter 1 AM",
+		"EMPLOYEE OF\nTHE MONTH:\n(photo removed)",
+		"LOST & FOUND\n1 name tag:\n\"HERE TO HELP\"",
+		"Stockroom:\nNEVER alone.\n- mgmt",
+		"Meat locker\ndoor sticks.\ndo not slam",
+	})
+	-- claw marks next to the staff door
+	for i = 0, 3 do
+		Builder.decor({ Name = "Scratch", Size = Vector3.new(0.05, 3.2, 0.12), CFrame = CFrame.new(258.9, 7 + i * 0.2, -127.5 + i * 0.5) * CFrame.Angles(math.rad(18), 0, 0), Color = Color3.fromRGB(40, 30, 28), Parent = decor })
 	end
 
 	-- Promo area
@@ -676,7 +740,7 @@ function SupermarketBuilder.build(): Layout
 	end
 	for x = -460, 180, 64 do
 		for z = -470, -230, 60 do
-			local lit = rng:NextNumber() < 0.55
+			local lit = rng:NextNumber() < 0.4
 			local lamp = fixture(x, z, lit, COLORS.Sodium, 55, 0.9, H - 4)
 			lamp.Size = Vector3.new(2.4, 0.6, 2.4)
 		end
@@ -737,17 +801,42 @@ function SupermarketBuilder.build(): Layout
 	table.insert(layout.batterySpawns, CFrame.new(470, 3.4, -230))
 
 	----------------------------------------------------------------------
-	-- Sales floor + front end lighting grid
+	-- Sales floor lighting: continuous strips that follow the aisles
+	-- (fixtures are cheap neon parts; only some carry a real light)
 	----------------------------------------------------------------------
-	local ix = 0
-	for x = -420, 240, 30 do
-		ix += 1
+	local aisleXs = {}
+	for i = 0, 16 do
+		aisleXs[#aisleXs + 1] = if i == 0 then shelfX[1] - 13 elseif i == 16 then shelfX[16] + 13 else (shelfX[i] + shelfX[i + 1]) / 2
+	end
+	for ai, x in aisleXs do
 		local iz = 0
-		for z = -180, 480, 36 do
+		for z = -172, 236, 24 do
 			iz += 1
-			local withLight = (ix % 2 == 0) and (iz % 2 == 0)
-			fixture(x, z, withLight, COLORS.Store, 44, 1.0)
+			local warm = shelfDepartments[math.clamp(ai, 1, 16)] == "Bakery"
+			local f = fixture(x, z, (ai % 2 == 1) and (iz % 5 == 1), if warm then Color3.fromRGB(255, 225, 180) else COLORS.Store, 42, 1.0)
+			f.Size = Vector3.new(1.4, 0.3, 18)
 		end
+	end
+	-- west departments (frozen / dairy / produce)
+	for li, x in { -417, -380, -344, -300, -250 } do
+		local iz = 0
+		for z = -175, 320, 28 do
+			iz += 1
+			local produce = x >= -330 and z > 180
+			fixture(x, z, (iz + li) % 4 == 0, if produce then Color3.fromRGB(255, 240, 210) else COLORS.Store, 40, 0.95)
+		end
+	end
+	-- front end: rows over the checkouts and the entrance hall
+	for zi, z in { 342, 392, 452 } do
+		local ix = 0
+		for x = -420, 240, 30 do
+			ix += 1
+			fixture(x, z, (ix + zi) % 3 == 0, COLORS.Store, 44, 1.0)
+		end
+	end
+	-- promo racetrack
+	for x = -200, 240, 40 do
+		fixture(x, 285, false, COLORS.Store)
 	end
 	-- emergency lights spread over the shop floor
 	for x = -400, 240, 160 do

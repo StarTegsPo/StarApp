@@ -89,6 +89,7 @@ local function makeEnv(scriptInstance)
 		NumberSequence = R.NumberSequence,
 		NumberSequenceKeypoint = R.NumberSequenceKeypoint,
 		TweenInfo = R.TweenInfo,
+		NumberRange = R.NumberRange,
 		RaycastParams = R.RaycastParams,
 		Random = T.Random,
 		task = R.task,

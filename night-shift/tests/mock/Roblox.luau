@@ -148,6 +148,7 @@ M.PhysicalProperties = { new = function(...) return { ... } end }
 M.NumberSequence = { new = function(...) return { ... } end }
 M.NumberSequenceKeypoint = { new = function(...) return { ... } end }
 M.TweenInfo = { new = function(...) return { ... } end }
+M.NumberRange = { new = function(a, b) return { Min = a, Max = b or a } end }
 M.RaycastParams = { new = function() return {} end }
 
 -- Enum proxy: Enum.Material.Neon -> { Name = "Neon", EnumType = "Material" }

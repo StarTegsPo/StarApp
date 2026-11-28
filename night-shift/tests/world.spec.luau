@@ -87,8 +87,19 @@ end
 local partCount = #R.allParts
 print(string.format("\n  world: %d parts total, %d solid obstacles, %d waypoints, %d product spawns, %d hide spots, %d doors", partCount, #solids, #layout.waypoints, layout.spawnCount, #layout.hideSpots, #layout.doors))
 
-T.test("part budget is reasonable (< 12000)", function()
-	T.ok(partCount < 12000, "parts: " .. partCount)
+T.test("part budget is reasonable (< 13000)", function()
+	T.ok(partCount < 13000, "parts: " .. partCount)
+end)
+
+T.test("dynamic light budget (store < 150 lights)", function()
+	local lights = 0
+	for _, d in storeRoot:GetDescendants() do
+		if (d.ClassName == "PointLight" or d.ClassName == "SpotLight" or d.ClassName == "SurfaceLight") and d.Enabled ~= false then
+			lights += 1
+		end
+	end
+	print("    store dynamic lights: " .. lights)
+	T.ok(lights < 150, "lights: " .. lights)
 end)
 
 T.test("monster waypoints are not inside geometry", function()

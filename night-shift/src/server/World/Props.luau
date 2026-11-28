@@ -57,49 +57,157 @@ end
 ----------------------------------------------------------------------
 -- Double-sided gondola shelf. Length runs along local Z.
 ----------------------------------------------------------------------
+-- Per-department shelf styles: every aisle type has its own silhouette,
+-- materials and kind of stock so departments read differently at a glance.
+export type ShelfStyle = {
+	height: number,
+	levels: { number },
+	frame: Color3,
+	back: Color3,
+	backMaterial: Enum.Material,
+	levelMaterial: Enum.Material,
+	stockMaterial: Enum.Material,
+	facingHeight: NumberRange,
+	facings: number, -- product groups per level and side
+	emptyChance: number, -- partially stocked shelves look lived-in
+	topper: Color3?, -- coloured header strip on top of the shelf
+}
+
+local SHELF_STYLES: { [string]: ShelfStyle } = {
+	Grains = { height = 8.5, levels = { 0.8, 2.9, 5.0, 7.1 }, frame = Color3.fromRGB(45, 47, 52), back = Color3.fromRGB(210, 210, 205), backMaterial = Enum.Material.SmoothPlastic, levelMaterial = Enum.Material.Metal, stockMaterial = Enum.Material.SmoothPlastic, facingHeight = NumberRange.new(1.3, 1.9), facings = 4, emptyChance = 0.12, topper = Color3.fromRGB(230, 160, 40) },
+	Canned = { height = 7.4, levels = { 0.8, 2.5, 4.2, 5.9 }, frame = Color3.fromRGB(70, 40, 38), back = Color3.fromRGB(200, 196, 188), backMaterial = Enum.Material.SmoothPlastic, levelMaterial = Enum.Material.Metal, stockMaterial = Enum.Material.Foil, facingHeight = NumberRange.new(0.8, 1.0), facings = 5, emptyChance = 0.18, topper = Color3.fromRGB(180, 40, 40) },
+	Snacks = { height = 8.5, levels = { 0.8, 2.9, 5.0, 7.1 }, frame = Color3.fromRGB(40, 45, 70), back = Color3.fromRGB(215, 215, 220), backMaterial = Enum.Material.SmoothPlastic, levelMaterial = Enum.Material.Metal, stockMaterial = Enum.Material.Plastic, facingHeight = NumberRange.new(1.0, 1.5), facings = 5, emptyChance = 0.1, topper = Color3.fromRGB(240, 200, 50) },
+	Drinks = { height = 10, levels = { 0.8, 3.2, 5.6, 8.0 }, frame = Color3.fromRGB(30, 50, 80), back = Color3.fromRGB(190, 200, 210), backMaterial = Enum.Material.SmoothPlastic, levelMaterial = Enum.Material.Metal, stockMaterial = Enum.Material.Glass, facingHeight = NumberRange.new(1.5, 2.0), facings = 4, emptyChance = 0.15, topper = Color3.fromRGB(40, 110, 200) },
+	Bakery = { height = 6.5, levels = { 0.8, 2.7, 4.6 }, frame = Color3.fromRGB(110, 75, 45), back = Color3.fromRGB(150, 105, 65), backMaterial = Enum.Material.WoodPlanks, levelMaterial = Enum.Material.Wood, stockMaterial = Enum.Material.Fabric, facingHeight = NumberRange.new(0.8, 1.2), facings = 3, emptyChance = 0.25, topper = Color3.fromRGB(230, 190, 110) },
+	Household = { height = 11, levels = { 0.8, 3.4, 6.0, 8.6 }, frame = Color3.fromRGB(55, 60, 62), back = Color3.fromRGB(180, 185, 185), backMaterial = Enum.Material.DiamondPlate, levelMaterial = Enum.Material.Metal, stockMaterial = Enum.Material.Plastic, facingHeight = NumberRange.new(1.4, 2.2), facings = 4, emptyChance = 0.2, topper = Color3.fromRGB(60, 160, 200) },
+}
+Props.ShelfStyles = SHELF_STYLES
+
+-- Double-sided gondola shelf. Length runs along local Z.
 function Props.shelf(parent: Instance, cf: CFrame, length: number, dept: string, spawn: SpawnSink?): Model
 	local model = Builder.model("Shelf_" .. dept, parent)
 	local rng = Builder.random()
-	local depth, height = 5, 8.5
-	Builder.part({ Name = "Kick", Size = Vector3.new(depth, 0.8, length), CFrame = local_(cf, 0, 0.4, 0), Color = C.ShelfDark, Parent = model })
-	Builder.part({ Name = "Back", Size = Vector3.new(0.3, height, length), CFrame = local_(cf, 0, height / 2, 0), Color = C.Pegboard, Material = Enum.Material.SmoothPlastic, Parent = model })
+	local style = SHELF_STYLES[dept] or SHELF_STYLES.Grains
+	local depth, height = 5, style.height
+	Builder.part({ Name = "Kick", Size = Vector3.new(depth, 0.8, length), CFrame = local_(cf, 0, 0.4, 0), Color = style.frame, Parent = model })
+	Builder.part({ Name = "Back", Size = Vector3.new(0.3, height, length), CFrame = local_(cf, 0, height / 2, 0), Color = style.back, Material = style.backMaterial, Parent = model })
 	for _, side in { -1, 1 } do
-		Builder.decor({ Name = "Post", Size = Vector3.new(depth, height + 0.2, 0.35), CFrame = local_(cf, 0, (height + 0.2) / 2, side * length / 2), Color = C.ShelfDark, Parent = model })
+		Builder.decor({ Name = "Post", Size = Vector3.new(depth, height + 0.2, 0.35), CFrame = local_(cf, 0, (height + 0.2) / 2, side * length / 2), Color = style.frame, Parent = model })
 	end
-	local levels = { 0.8, 2.9, 5.0, 7.1 }
-	for li, y in levels do
+	if style.topper then
+		Builder.decor({ Name = "Topper", Size = Vector3.new(0.6, 0.7, length), CFrame = local_(cf, 0, height + 0.35, 0), Color = style.topper, Material = Enum.Material.SmoothPlastic, Parent = model })
+	end
+	for li, y in style.levels do
 		if li > 1 then
-			Builder.part({ Name = "Level", Size = Vector3.new(depth, 0.2, length - 0.4), CFrame = local_(cf, 0, y - 0.1, 0), Color = C.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
+			Builder.part({ Name = "Level", Size = Vector3.new(depth, 0.2, length - 0.4), CFrame = local_(cf, 0, y - 0.1, 0), Color = C.ShelfMetal, Material = style.levelMaterial, Parent = model })
 		end
 		for _, side in { -1, 1 } do
-			-- price strip
 			Builder.decor({ Name = "PriceStrip", Size = Vector3.new(0.08, 0.3, length - 0.4), CFrame = local_(cf, side * (depth / 2 + 0.04), y - 0.15, 0), Color = Color3.fromRGB(235, 235, 225), Parent = model })
-			-- decorative stock (2 blocks per level and side, set back to leave room for collectables)
+			-- product "facings": groups of one product type with varied widths,
+			-- heights and gaps (some sold out) -> a shelf that looks stocked by people
+			local usable = length - 0.8
 			local cursor = -length / 2 + 0.4
-			for block = 1, 2 do
-				local segLength = (length - 0.8) / 2 - rng:NextNumber(0, 2.2)
-				local h = rng:NextNumber(0.9, 1.7)
-				Builder.decor({
-					Name = "Stock",
-					Size = Vector3.new(1.5, h, segLength),
-					CFrame = local_(cf, side * 1.0, y + h / 2, cursor + segLength / 2),
-					Color = goodsColor(dept),
-					Material = Enum.Material.SmoothPlastic,
-					Parent = model,
-				})
-				cursor += (length - 0.8) / 2
+			local weights = {}
+			local total = 0
+			for g = 1, style.facings do
+				weights[g] = rng:NextNumber(0.6, 1.4)
+				total += weights[g]
+			end
+			local levelGap = if style.levels[li + 1] then style.levels[li + 1] - y - 0.35 else height - y - 0.3
+			for g = 1, style.facings do
+				local span = usable * weights[g] / total
+				if rng:NextNumber() > style.emptyChance then
+					local h = math.min(rng:NextNumber(style.facingHeight.Min, style.facingHeight.Max), levelGap)
+					local depthUsed = rng:NextNumber(1.1, 1.6)
+					local fill = span - rng:NextNumber(0.15, 0.6)
+					Builder.decor({
+						Name = "Stock",
+						Size = Vector3.new(depthUsed, h, math.max(0.5, fill)),
+						CFrame = local_(cf, side * (0.25 + depthUsed / 2), y + h / 2, cursor + span / 2),
+						Color = goodsColor(if dept == "Household" then "Household" else dept),
+						Material = style.stockMaterial,
+						Transparency = if style.stockMaterial == Enum.Material.Glass then 0.35 else 0,
+						Parent = model,
+					})
+				end
+				cursor += span
 			end
 			-- spawn points on the front lip of the three lower levels
 			if spawn and li <= 3 then
 				local slots = math.max(2, math.floor(length / 9))
-				for s = 1, slots do
-					local z = -length / 2 + (s - 0.5) * (length / slots) + rng:NextNumber(-1.2, 1.2)
+				for sIndex = 1, slots do
+					local z = -length / 2 + (sIndex - 0.5) * (length / slots) + rng:NextNumber(-1.2, 1.2)
 					spawn(dept, local_(cf, side * 2.05, y, z) * CFrame.Angles(0, if side > 0 then math.pi / 2 else -math.pi / 2, 0))
 				end
 			end
 		end
 	end
 	return model
+end
+
+-- Promotional end cap at the end of an aisle (faces cf.LookVector)
+function Props.endcap(parent: Instance, cf: CFrame, dept: string, label: string?): Model
+	local model = Builder.model("Endcap", parent)
+	local rng = Builder.random()
+	Builder.part({ Name = "Base", Size = Vector3.new(4.6, 2.2, 2.4), CFrame = local_(cf, 0, 1.1, 0), Color = Color3.fromRGB(150, 30, 34), Parent = model })
+	for row = 0, 1 do
+		Builder.decor({ Name = "Stack", Size = Vector3.new(4.0, 1.2, 1.9), CFrame = local_(cf, 0, 2.8 + row * 1.25, 0) * CFrame.Angles(0, rng:NextNumber(-0.05, 0.05), 0), Color = goodsColor(dept), Material = Enum.Material.Cardboard, Parent = model })
+	end
+	local sign = Builder.decor({ Name = "SaleSign", Size = Vector3.new(3.4, 1.4, 0.12), CFrame = local_(cf, 0, 6.4, 0), Color = Color3.fromRGB(245, 215, 50), Parent = model })
+	Builder.surfaceText(sign, Enum.NormalId.Front, label or "SALE", { color = Color3.fromRGB(150, 20, 20), font = Enum.Font.GothamBlack })
+	Builder.decor({ Name = "Pole", Size = Vector3.new(0.12, 1.4, 0.12), CFrame = local_(cf, 0, 5.4, 0), Color = Color3.fromRGB(40, 40, 40), Parent = model })
+	return model
+end
+
+-- Yellow A-frame "wet floor" sign
+function Props.wetFloorSign(parent: Instance, cf: CFrame): Model
+	local model = Builder.model("WetFloorSign", parent)
+	for _, side in { -1, 1 } do
+		local panel = Builder.decor({ Name = "Panel", Size = Vector3.new(1.4, 2.4, 0.1), CFrame = local_(cf, 0, 1.15, side * 0.3) * CFrame.Angles(side * math.rad(14), 0, 0), Color = Color3.fromRGB(240, 200, 30), Parent = model })
+		Builder.surfaceText(panel, if side < 0 then Enum.NormalId.Front else Enum.NormalId.Back, "CAUTION\nWET FLOOR", { color = Color3.fromRGB(20, 20, 20), font = Enum.Font.GothamBlack })
+	end
+	return model
+end
+
+-- Abandoned stocking cart ("U-boat") with boxes: someone stopped mid-shift
+function Props.stockingCart(parent: Instance, cf: CFrame, spilled: boolean?): Model
+	local model = Builder.model("StockingCart", parent)
+	local rng = Builder.random()
+	Builder.part({ Name = "Deck", Size = Vector3.new(2.6, 0.3, 6), CFrame = local_(cf, 0, 0.9, 0), Color = Color3.fromRGB(70, 70, 75), Material = Enum.Material.Metal, Parent = model })
+	for _, z in { -3, 3 } do
+		Builder.part({ Name = "UFrame", Size = Vector3.new(2.6, 4.2, 0.2), CFrame = local_(cf, 0, 3, z), Color = Color3.fromRGB(70, 70, 75), Material = Enum.Material.Metal, Parent = model })
+	end
+	for i = 1, 3 do
+		Builder.decor({ Name = "Box", Size = Vector3.new(2.2, 1.4, 1.6), CFrame = local_(cf, 0, 1.75 + (i - 1) * 1.42, rng:NextNumber(-1.8, 1.8)) * CFrame.Angles(0, rng:NextNumber(-0.2, 0.2), 0), Color = C.Cardboard, Material = Enum.Material.Cardboard, Parent = model })
+	end
+	if spilled then
+		for _ = 1, 5 do
+			Builder.decor({ Name = "Spilled", Size = Vector3.new(rng:NextNumber(0.5, 1), rng:NextNumber(0.3, 0.9), rng:NextNumber(0.5, 1)), CFrame = local_(cf, rng:NextNumber(-4, 4), 0.35, rng:NextNumber(-5, 5)) * CFrame.Angles(rng:NextNumber(0, 1.5), rng:NextNumber(0, 6), 0), Color = goodsColor("Snacks"), Parent = model })
+		end
+		Builder.decor({ Name = "FallenBox", Size = Vector3.new(2.2, 1.4, 1.6), CFrame = local_(cf, 2.2, 0.7, 1) * CFrame.Angles(0, 0.6, math.rad(90)), Color = C.Cardboard, Material = Enum.Material.Cardboard, Parent = model })
+	end
+	return model
+end
+
+-- Bulletin board with paper notices (SurfaceGui text, no image assets)
+function Props.noticeBoard(parent: Instance, cf: CFrame, notices: { string }): Model
+	local model = Builder.model("NoticeBoard", parent)
+	Builder.decor({ Name = "Cork", Size = Vector3.new(8, 4.6, 0.2), CFrame = cf, Color = Color3.fromRGB(150, 110, 70), Material = Enum.Material.Fabric, Parent = model })
+	for i, text in notices do
+		local col = (i - 1) % 3
+		local row = (i - 1) // 3
+		local paper = Builder.decor({ Name = "Notice", Size = Vector3.new(2.2, 1.9, 0.05), CFrame = cf * CFrame.new(-2.6 + col * 2.6, 1.05 - row * 2.1, -0.13) * CFrame.Angles(0, 0, math.rad((i * 37) % 9 - 4)), Color = Color3.fromRGB(235, 232, 220), Parent = model })
+		Builder.surfaceText(paper, Enum.NormalId.Front, text, { color = Color3.fromRGB(30, 30, 30), font = Enum.Font.SpecialElite, light = 1, pixelsPerStud = 40 })
+	end
+	return model
+end
+
+-- Long fabric awning (produce section)
+function Props.awning(parent: Instance, cf: CFrame, length: number, color: Color3)
+	local stripes = math.floor(length / 4)
+	for i = 0, stripes - 1 do
+		Builder.wedge({ Name = "Awning", Size = Vector3.new(4, 1.6, 4), CFrame = cf * CFrame.new(-length / 2 + 2 + i * 4, 0, 0), Color = if i % 2 == 0 then color else Color3.fromRGB(235, 235, 225), Material = Enum.Material.Fabric, Parent = parent })
+	end
 end
 
 ----------------------------------------------------------------------
@@ -406,6 +514,7 @@ function Props.emergencyLight(parent: Instance, position: Vector3): Part
 	local lamp = Builder.decor({ Name = "EmergencyLight", Size = Vector3.new(1.2, 0.6, 0.6), CFrame = CFrame.new(position), Color = Color3.fromRGB(90, 20, 20), Material = Enum.Material.SmoothPlastic, Parent = parent })
 	local light = Builder.pointLight(lamp, 34, 0, Color3.fromRGB(255, 40, 30), false)
 	light.Name = "Light"
+	light.Enabled = false -- the client switches emergency lights on during outages
 	Builder.tag(lamp, "EmergencyLight")
 	return lamp
 end

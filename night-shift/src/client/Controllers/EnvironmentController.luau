@@ -124,7 +124,12 @@ local function updateEmergency(now: number)
 			lamp.Material = if outage then Enum.Material.Neon else Enum.Material.SmoothPlastic
 			lamp.Color = if outage then Color3.fromRGB(255, 40, 30):Lerp(Color3.fromRGB(90, 10, 10), 1 - pulse) else Color3.fromRGB(90, 20, 20)
 			if light then
-				light.Brightness = if outage then 1.4 * pulse else 0
+				if light.Enabled ~= outage then
+					light.Enabled = outage
+				end
+				if outage then
+					light.Brightness = 1.4 * pulse
+				end
 			end
 		end
 	end
