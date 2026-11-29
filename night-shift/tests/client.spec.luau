@@ -26,7 +26,7 @@ camera.ViewportSize = R.Vector2.new(1366, 768)
 camera.CFrame = R.CFrame.new(0, 10, 0)
 rawset(R.workspace, "CurrentCamera", camera)
 
-local ORDER = { "SettingsController", "UIController", "NoiseController", "InteractionController", "CameraController", "PlayerAnimator", "AudioController", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController", "DeathController" }
+local ORDER = { "SettingsController", "LocaleController", "UIController", "NoiseController", "InteractionController", "CameraController", "PlayerAnimator", "AudioController", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController", "DeathController" }
 local C = {}
 T.test("client controllers load", function()
 	for _, name in ORDER do
@@ -145,6 +145,33 @@ T.test("UI scale: the largest window fits on every common screen", function()
 		end
 	end
 	T.ok(Components.scaleFor(844, 390, 1) > 0.45, "phone UI is not microscopic")
+end)
+
+T.test("language switch: Russian everywhere in the UI, English restored", function()
+	local function findText(root, text)
+		for _, d in root:GetDescendants() do
+			if (d.ClassName == "TextLabel" or d.ClassName == "TextButton") and d.Text == text then
+				return d
+			end
+		end
+		return nil
+	end
+	T.ok(findText(playerGui, "PLAY") ~= nil, "English by default")
+	C.SettingsController:Set("language", "ru")
+	T.eq(C.LocaleController:GetLanguage(), "ru")
+	T.ok(findText(playerGui, "ИГРАТЬ") ~= nil, "main menu button translated")
+	T.ok(findText(playerGui, "PLAY") == nil, "no English left on that button")
+	-- a label that changes its text later is translated too
+	local probe = R.Instance.new("TextLabel")
+	probe.Parent = playerGui:FindFirstChild("MainMenu")
+	probe.Text = "SAFE ZONE"
+	T.eq(probe.Text, "БЕЗОПАСНАЯ ЗОНА")
+	probe.Text = string.format("SHIFT %d / %d", 1, 3)
+	T.eq(probe.Text, "СМЕНА 1 / 3")
+	C.SettingsController:Set("language", "en")
+	T.eq(probe.Text, "SHIFT 1 / 3", "English restored")
+	T.ok(findText(playerGui, "PLAY") ~= nil, "menu back in English")
+	probe:Destroy()
 end)
 
 local failures = T.summary()

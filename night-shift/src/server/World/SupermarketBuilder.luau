@@ -587,7 +587,7 @@ function SupermarketBuilder.build(): Layout
 	door("X", 400, -450, 10, nil, Color3.fromRGB(150, 160, 170))
 	for z = -180, 390, 50 do
 		waypoint(-450, z, "ColdWing")
-		fixture(-450, z, (z // 50) % 2 == 0, COLORS.Cold, 30, 0.8)
+		fixture(-450, z, true, COLORS.Cold, 40, 0.9)
 	end
 	-- freezer A (frozen stock)
 	for z = -190, -45, 18 do
@@ -893,7 +893,8 @@ function SupermarketBuilder.build(): Layout
 
 	----------------------------------------------------------------------
 	-- Sales floor lighting: continuous strips that follow the aisles
-	-- (fixtures are cheap neon parts; only some carry a real light)
+	-- every glowing fixture carries a real light (range 50); the client
+	-- culls lights beyond the quality setting's distance
 	----------------------------------------------------------------------
 	local aisleXs = {}
 	for i = 0, 16 do
@@ -901,33 +902,35 @@ function SupermarketBuilder.build(): Layout
 	end
 	for ai, x in aisleXs do
 		local iz = 0
-		for z = -172, 236, 24 do
+		for z = -160, 236, 48 do
 			iz += 1
 			local warm = shelfDepartments[math.clamp(ai, 1, 16)] == "Bakery"
-			local f = fixture(x, z, (ai % 2 == 1) and (iz % 5 == 1), if warm then Color3.fromRGB(255, 225, 180) else COLORS.Store, 42, 1.0)
-			f.Size = Vector3.new(1.4, 0.3, 18)
+			local f = fixture(x, z, true, if warm then Color3.fromRGB(255, 225, 180) else COLORS.Store, 50, 1.15)
+			f.Size = Vector3.new(1.4, 0.3, 34)
 		end
 	end
 	-- west departments (frozen / dairy / produce)
 	for li, x in { -417, -380, -344, -300, -250 } do
 		local iz = 0
-		for z = -175, 320, 28 do
+		for z = -170, 320, 56 do
 			iz += 1
 			local produce = x >= -330 and z > 180
-			fixture(x, z, (iz + li) % 4 == 0, if produce then Color3.fromRGB(255, 240, 210) else COLORS.Store, 40, 0.95)
+			local f = fixture(x, z, true, if produce then Color3.fromRGB(255, 240, 210) else COLORS.Store, 48, 1.05)
+			f.Size = Vector3.new(3, 0.3, 16)
 		end
 	end
 	-- front end: rows over the checkouts and the entrance hall
 	for zi, z in { 342, 392, 452 } do
 		local ix = 0
-		for x = -420, 240, 30 do
+		for x = -420, 240, 60 do
 			ix += 1
-			fixture(x, z, (ix + zi) % 3 == 0, COLORS.Store, 44, 1.0)
+			local f = fixture(x, z, true, COLORS.Store, 50, 1.1)
+			f.Size = Vector3.new(20, 0.3, 3)
 		end
 	end
 	-- promo racetrack
-	for x = -200, 240, 40 do
-		fixture(x, 285, false, COLORS.Store)
+	for x = -200, 240, 80 do
+		fixture(x, 285, true, COLORS.Store, 46, 1.0)
 	end
 	-- emergency lights spread over the shop floor
 	for x = -400, 240, 160 do

@@ -145,6 +145,9 @@ local function updateFixtures()
 	local inMatch = ClientState.inMatch()
 	for _, f in fixtures do
 		local on, intensity = fixtureShouldBeOn(f, now, inMatch)
+		if not f.light then
+			on = false -- housings without a light never glow
+		end
 		-- quantize so that only real changes cause property writes (perf)
 		local level = if on then math.floor(math.clamp(intensity, 0, 1) * 8 + 0.5) else -1
 		if level ~= f.level then
@@ -220,11 +223,12 @@ local function updateFog(dt: number)
 		return
 	end
 	local zone = ClientState.get("zone")
-	local target = 0.28
+	-- light haze only: the far end of an aisle must stay readable
+	local target = 0.2
 	if ClientState.inMatch() and zone then
-		target = 0.3 + zone.fog * 0.45
+		target = 0.16 + zone.fog * 0.22
 		if ClientState.match("PowerOn") == false then
-			target += 0.08
+			target += 0.06
 		end
 	end
 	atmosphere.Density += (target - atmosphere.Density) * math.clamp(dt * 0.8, 0, 1)

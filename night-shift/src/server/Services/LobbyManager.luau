@@ -438,11 +438,11 @@ local function refreshBoards()
 			"IT IS BLIND. IT HEARS EVERYTHING.",
 			"Hold CTRL/C to sneak. Shift = run (loud!).",
 			"Watch your NOISE meter at all times.",
-			"Load products into a cart (R) or carry 3.",
+			"Your cart holds 5 products. Scan them at the checkout.",
 			"Throw an item (G) to lure it away.",
 			"Hide in lockers - but not when it is close.",
 			"Glass and cans are loud. Carts squeak.",
-			"Quota done? Clock out at the TIME CLOCK.",
+			"List done? Everyone to the SAFE ZONE by the exit.",
 		}
 		for i, line in lines do
 			row(tips, i, line, "")

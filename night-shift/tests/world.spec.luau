@@ -91,7 +91,9 @@ T.test("part budget is reasonable (< 13000)", function()
 	T.ok(partCount < 13000, "parts: " .. partCount)
 end)
 
-T.test("dynamic light budget (store < 150 lights)", function()
+-- every glowing lamp emits light now; the client enables only the lights
+-- within the quality setting's cull distance (110 / 170 / 240 studs)
+T.test("dynamic light budget (store < 340 lights)", function()
 	local lights = 0
 	for _, d in storeRoot:GetDescendants() do
 		if (d.ClassName == "PointLight" or d.ClassName == "SpotLight" or d.ClassName == "SurfaceLight") and d.Enabled ~= false then
@@ -99,7 +101,7 @@ T.test("dynamic light budget (store < 150 lights)", function()
 		end
 	end
 	print("    store dynamic lights: " .. lights)
-	T.ok(lights < 150, "lights: " .. lights)
+	T.ok(lights < 340, "lights: " .. lights)
 end)
 
 T.test("monster waypoints are not inside geometry", function()

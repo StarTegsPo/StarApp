@@ -171,6 +171,26 @@ local function signal()
 	return { Connect = function() return { Disconnect = function() end } end, Once = function() return { Disconnect = function() end } end, Wait = function() end }
 end
 
+-- a working signal (used where tests need real events: DescendantAdded,
+-- GetPropertyChangedSignal); handlers run synchronously
+local function realSignal()
+	local handlers = {}
+	local sig = {}
+	function sig:Connect(fn)
+		table.insert(handlers, fn)
+		return { Disconnect = function()
+			local i = table.find(handlers, fn)
+			if i then table.remove(handlers, i) end
+		end }
+	end
+	sig.Once = sig.Connect
+	function sig:Wait() end
+	function sig:Fire(...)
+		for _, fn in table.clone(handlers) do fn(...) end
+	end
+	return sig
+end
+
 local BASE_PARTS = { Part = true, WedgePart = true, MeshPart = true }
 local LIGHTS = { PointLight = true, SpotLight = true, SurfaceLight = true }
 local Instance = {}
@@ -201,7 +221,15 @@ InstanceMT.__index = function(self, k)
 		if rawget(c, "__props").Name == k then return c end
 	end
 	if string.sub(k, -7) == "Changed" then return signal() end
-	if k == "Triggered" or k == "Touched" or k == "Died" or k == "StateChanged" or k == "DescendantAdded" or k == "Destroying" or k == "AttributeChanged" or k == "Completed" then return signal() end
+	if k == "DescendantAdded" then
+		local sig = rawget(self, "__descAdded")
+		if not sig then
+			sig = realSignal()
+			rawset(self, "__descAdded", sig)
+		end
+		return sig
+	end
+	if k == "Triggered" or k == "Touched" or k == "Died" or k == "StateChanged" or k == "Destroying" or k == "AttributeChanged" or k == "Completed" then return signal() end
 	if string.sub(k, 1, 2) == "On" and string.sub(k, -5) == "Event" then return signal() end
 	if string.sub(k, 1, 12) == "PromptButton" then return signal() end
 	if rawget(self, "__service") then return M.stub end
@@ -218,7 +246,19 @@ InstanceMT.__newindex = function(self, k, v)
 			for i, c in list do if c == self then table.remove(list, i) break end end
 		end
 		props.Parent = v
-		if v then table.insert(rawget(v, "__children"), self) end
+		if v then
+			table.insert(rawget(v, "__children"), self)
+			-- fire DescendantAdded on listening ancestors (only those that listen)
+			local ancestor = v
+			while ancestor do
+				local sig = rawget(ancestor, "__descAdded")
+				if sig then
+					sig:Fire(self)
+					for _, d in self:GetDescendants() do sig:Fire(d) end
+				end
+				ancestor = rawget(ancestor, "__props").Parent
+			end
+		end
 		return
 	end
 	if k == "Position" then
@@ -226,7 +266,12 @@ InstanceMT.__newindex = function(self, k, v)
 		props.CFrame = mk(v, cf.r, cf.u, cf.b)
 		return
 	end
+	local old = props[k]
 	props[k] = v
+	local signals = rawget(self, "__propSignals")
+	if signals and signals[k] and old ~= v then
+		signals[k]:Fire()
+	end
 end
 InstanceMT.__tostring = function(self) return rawget(self, "__props").Name or self.ClassName end
 
@@ -276,11 +321,20 @@ end
 function methods:WaitForChild(name) return self:FindFirstChild(name) end
 function methods:FindFirstChildOfClass(cls) for _, c in rawget(self, "__children") do if c.ClassName == cls then return c end end return nil end
 function methods:FindFirstChildWhichIsA(cls) for _, c in rawget(self, "__children") do if c:IsA(cls) then return c end end return nil end
+function methods:FindFirstAncestorWhichIsA(cls) local p = self.Parent while p do if p:IsA(cls) or p.ClassName == cls then return p end p = p.Parent end return nil end
 function methods:FindFirstAncestorOfClass(cls) local p = self.Parent while p do if p.ClassName == cls then return p end p = p.Parent end return nil end
 function methods:SetAttribute(k, v) rawget(self, "__attrs")[k] = v end
 function methods:GetAttribute(k) return rawget(self, "__attrs")[k] end
 function methods:GetAttributeChangedSignal() return signal() end
-function methods:GetPropertyChangedSignal() return signal() end
+function methods:GetPropertyChangedSignal(prop)
+	local signals = rawget(self, "__propSignals")
+	if not signals then
+		signals = {}
+		rawset(self, "__propSignals", signals)
+	end
+	signals[prop] = signals[prop] or realSignal()
+	return signals[prop]
+end
 function methods:ClearAllChildren() for _, c in self:GetChildren() do c:Destroy() end end
 function methods:Destroy()
 	self.Parent = nil

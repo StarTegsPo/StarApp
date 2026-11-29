@@ -14,7 +14,7 @@ local create = Components.create
 
 local MainMenu = {}
 
-export type Callbacks = { onPlay: () -> (), onSettings: () -> (), onArchive: (() -> ())?, onShop: (() -> ())?, onCodes: (() -> ())? }
+export type Callbacks = { onLanguage: (() -> ())?, onPlay: () -> (), onSettings: () -> (), onArchive: (() -> ())?, onShop: (() -> ())?, onCodes: (() -> ())? }
 
 local root: Frame
 local menu: Frame
@@ -24,12 +24,12 @@ local profileLabel: TextLabel
 local titleLabel: TextLabel
 
 local HOW_TO = {
-	{ "THE JOB", "Every night your crew must collect the products on the list and load them into a cart. When the list is complete, CLOCK OUT at the time clock by the entrance." },
+	{ "THE JOB", "Every shift you start with a cart (it holds 5 products). Find the products on the list - they are outlined and marked - and scan them at the checkout by the exit. When the list is complete, the whole crew gathers in the SAFE ZONE by the exit." },
 	{ "THE STOCKER", "Something lives in the store. It is blind - but it hears EVERYTHING. Footsteps, carts, dropped items, doors. The louder you are, the farther it hears you." },
 	{ "NOISE", "Watch the NOISE meter. Sneak (C / Ctrl) to stay silent, walk normally, run (Shift) only when you must. Sprinting is fast but deafening." },
-	{ "CARTS", "Push a cart (E) and products go straight in. Release it with Q. Carts squeak and crash loudly - you can even shove one away as a distraction." },
-	{ "SURVIVE", "You have 5 lives. Hide in lockers, stalls and box forts. Throw items (G) to lure it away. Flashlight (F) has limited battery." },
-	{ "DAYS", "Each day needs more products, the creature gets faster and its hearing sharper. Power cuts, alarms and sealed passages make things worse. Survive 5 days." },
+	{ "CARTS", "Products you take go straight into your cart. Release it with Q, grab it again with E. A cart that crashes into anything is the LOUDEST sound in the store - it will come running." },
+	{ "SURVIVE", "You have 5 lives: when it catches you, you wake up at the entrance with one life less. The SAFE ZONE by the exit always protects you. Hide in lockers, stalls and box forts, throw items (G) to lure it away. Batteries and spicy chips (faster run) lie on the shelves." },
+	{ "DAYS", "Each shift needs more products, the creature gets faster and its hearing sharper. It is faster than you walking - only running gets you away. When the lights go out, it hunts." },
 }
 
 local function section(parent: Instance, heading: string, body: string, order: number)
@@ -71,6 +71,13 @@ function MainMenu.build(parent: Frame, callbacks: Callbacks)
 		create("Frame", { Size = UDim2.new(1, 0, 0, 1), Position = UDim2.fromScale(0, i / 60), BackgroundColor3 = C.Black, BackgroundTransparency = 0.82, BorderSizePixel = 0, Parent = scan })
 	end
 	local bottom = create("Frame", { Size = UDim2.fromScale(1, 0.3), Position = UDim2.fromScale(0, 0.7), BackgroundColor3 = C.Black, BorderSizePixel = 0, Parent = root })
+	-- language switch (top right): EN <-> RU, same setting as Settings > Language
+	if callbacks.onLanguage then
+		local langButton = Components.button({ text = "EN / RU", size = UDim2.fromOffset(110, 38), position = UDim2.new(1, -130, 0, 20), style = "ghost", textSize = 14, parent = root, onClick = function()
+			callbacks.onLanguage()
+		end })
+		langButton.Name = "LanguageToggle"
+	end
 	create("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.2) }), Parent = bottom })
 
 	menu = create("Frame", { Name = "Menu", Size = UDim2.fromOffset(420, 630), Position = UDim2.new(0, 90, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), BackgroundTransparency = 1, Parent = root })

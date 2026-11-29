@@ -33,19 +33,23 @@ type Profile = {
 }
 
 local PROFILES: { [string]: Profile } = {
-	Outside = { ambient = Color3.fromRGB(10, 10, 14), outdoor = Color3.fromRGB(28, 30, 40), brightness = 0.35, exposure = 0.15, tint = Color3.fromRGB(225, 232, 245), saturation = -0.2, contrast = 0.1, gradeBrightness = -0.02, bloom = 0.6, fixtures = 1 },
-	Normal = { ambient = Color3.fromRGB(14, 15, 19), outdoor = Color3.fromRGB(20, 21, 26), brightness = 0.3, exposure = 0.1, tint = Color3.fromRGB(222, 232, 246), saturation = -0.28, contrast = 0.12, gradeBrightness = -0.02, bloom = 0.55, fixtures = 1 },
-	Partial = { ambient = Color3.fromRGB(9, 10, 13), outdoor = Color3.fromRGB(14, 15, 19), brightness = 0.25, exposure = 0.0, tint = Color3.fromRGB(215, 225, 238), saturation = -0.34, contrast = 0.2, gradeBrightness = -0.05, bloom = 0.6, fixtures = 0.85 },
-	Emergency = { ambient = Color3.fromRGB(26, 6, 6), outdoor = Color3.fromRGB(18, 4, 4), brightness = 0.2, exposure = 0.05, tint = Color3.fromRGB(255, 200, 195), saturation = -0.15, contrast = 0.24, gradeBrightness = -0.06, bloom = 0.8, fixtures = 0 },
+	-- Readability first: a fairly high indoor ambient keeps shelves, products
+	-- and the creature visible everywhere; the mood comes from colour grading,
+	-- contrast and the lamps, and darkness grows phase by phase.
+	Outside = { ambient = Color3.fromRGB(40, 42, 50), outdoor = Color3.fromRGB(46, 50, 62), brightness = 0.6, exposure = 0.25, tint = Color3.fromRGB(225, 232, 245), saturation = -0.15, contrast = 0.08, gradeBrightness = 0.0, bloom = 0.5, fixtures = 1 },
+	Normal = { ambient = Color3.fromRGB(78, 80, 86), outdoor = Color3.fromRGB(54, 56, 62), brightness = 1, exposure = 0.3, tint = Color3.fromRGB(236, 240, 248), saturation = -0.1, contrast = 0.06, gradeBrightness = 0.02, bloom = 0.45, fixtures = 1.1 },
+	Partial = { ambient = Color3.fromRGB(62, 64, 70), outdoor = Color3.fromRGB(44, 46, 52), brightness = 0.85, exposure = 0.22, tint = Color3.fromRGB(228, 234, 244), saturation = -0.16, contrast = 0.1, gradeBrightness = 0.0, bloom = 0.5, fixtures = 1.0 },
+	Emergency = { ambient = Color3.fromRGB(58, 22, 22), outdoor = Color3.fromRGB(34, 12, 12), brightness = 0.5, exposure = 0.18, tint = Color3.fromRGB(255, 205, 200), saturation = -0.1, contrast = 0.16, gradeBrightness = -0.02, bloom = 0.75, fixtures = 0 },
 	-- Chapter 1 build-up before the blackout: slightly dimmer, greener fluorescents
-	Tension = { ambient = Color3.fromRGB(12, 14, 15), outdoor = Color3.fromRGB(16, 18, 20), brightness = 0.27, exposure = 0.04, tint = Color3.fromRGB(215, 232, 222), saturation = -0.36, contrast = 0.17, gradeBrightness = -0.03, bloom = 0.6, fixtures = 0.9 },
+	Tension = { ambient = Color3.fromRGB(62, 68, 66), outdoor = Color3.fromRGB(44, 48, 46), brightness = 0.85, exposure = 0.2, tint = Color3.fromRGB(222, 238, 228), saturation = -0.22, contrast = 0.1, gradeBrightness = 0.0, bloom = 0.5, fixtures = 1.0 },
 	-- the creature is investigating / searching: colder, a touch darker
-	Alert = { ambient = Color3.fromRGB(11, 13, 18), outdoor = Color3.fromRGB(16, 18, 24), brightness = 0.27, exposure = 0.03, tint = Color3.fromRGB(210, 225, 248), saturation = -0.34, contrast = 0.18, gradeBrightness = -0.03, bloom = 0.55, fixtures = 0.92 },
-	-- active hunt: the store's lights sag, contrast bites, colours drain
-	Hunt = { ambient = Color3.fromRGB(8, 9, 14), outdoor = Color3.fromRGB(10, 11, 16), brightness = 0.22, exposure = -0.05, tint = Color3.fromRGB(205, 215, 245), saturation = -0.5, contrast = 0.28, gradeBrightness = -0.06, bloom = 0.7, fixtures = 0.72 },
+	Alert = { ambient = Color3.fromRGB(60, 64, 74), outdoor = Color3.fromRGB(42, 46, 56), brightness = 0.85, exposure = 0.18, tint = Color3.fromRGB(218, 230, 250), saturation = -0.22, contrast = 0.12, gradeBrightness = -0.01, bloom = 0.5, fixtures = 1.0 },
+	-- active hunt: the lamps sag, contrast bites, colours drain - still readable
+	Hunt = { ambient = Color3.fromRGB(44, 46, 56), outdoor = Color3.fromRGB(30, 32, 40), brightness = 0.7, exposure = 0.1, tint = Color3.fromRGB(212, 222, 248), saturation = -0.38, contrast = 0.18, gradeBrightness = -0.03, bloom = 0.6, fixtures = 0.85 },
 	-- escape / final scene: the list is done - warm red alarm glow over a dim store
-	Final = { ambient = Color3.fromRGB(20, 8, 8), outdoor = Color3.fromRGB(16, 6, 6), brightness = 0.24, exposure = 0.0, tint = Color3.fromRGB(255, 210, 200), saturation = -0.2, contrast = 0.24, gradeBrightness = -0.04, bloom = 0.75, fixtures = 0.7 },
-	Blackout = { ambient = Color3.fromRGB(3, 3, 5), outdoor = Color3.fromRGB(4, 4, 6), brightness = 0.1, exposure = -0.2, tint = Color3.fromRGB(200, 205, 220), saturation = -0.5, contrast = 0.1, gradeBrightness = -0.1, bloom = 0.3, fixtures = 0 },
+	Final = { ambient = Color3.fromRGB(62, 34, 32), outdoor = Color3.fromRGB(40, 20, 20), brightness = 0.7, exposure = 0.12, tint = Color3.fromRGB(255, 215, 205), saturation = -0.15, contrast = 0.16, gradeBrightness = -0.02, bloom = 0.7, fixtures = 0.8 },
+	-- power cut: dark, but shapes stay visible (the flashlight does the rest)
+	Blackout = { ambient = Color3.fromRGB(22, 22, 30), outdoor = Color3.fromRGB(16, 16, 22), brightness = 0.3, exposure = -0.05, tint = Color3.fromRGB(205, 210, 228), saturation = -0.45, contrast = 0.08, gradeBrightness = -0.04, bloom = 0.3, fixtures = 0 },
 }
 LightingController.Profiles = PROFILES
 
@@ -84,7 +88,7 @@ function LightingController:Start()
 		lerpProfile(target, math.clamp(dt * speed, 0, 1))
 		-- danger overlay (the creature is near / hunting)
 		local danger = if ClientState.inMatch() then (ClientState.get("danger") or 0) else 0
-		Lighting.Ambient = current.ambient:Lerp(Color3.fromRGB(4, 5, 9), danger * 0.5)
+		Lighting.Ambient = current.ambient:Lerp(Color3.fromRGB(14, 16, 22), danger * 0.3) -- darker when it is close, never pitch black
 		Lighting.OutdoorAmbient = current.outdoor
 		Lighting.Brightness = current.brightness
 		Lighting.ExposureCompensation = current.exposure - danger * 0.15

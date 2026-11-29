@@ -310,7 +310,7 @@ function GameHUD.updateList()
 	listHeader.Text = string.format("SHOPPING LIST   %d / %d SCANNED", collected, total)
 	Components.tween(listBar, UIConfig.Tween.Normal, { Size = UDim2.fromScale(if total > 0 then collected / total else 0, 1) })
 	if ClientState.match("QuotaComplete") then
-		listStatus.Text = "LIST COMPLETE · CLOCK OUT AT THE TIME CLOCK (ENTRANCE)"
+		listStatus.Text = "LIST COMPLETE · EVERYONE TO THE SAFE ZONE BY THE EXIT"
 		listStatus.TextColor3 = C.Green
 	else
 		listStatus.Text = "Products count once scanned in a checkout lane"

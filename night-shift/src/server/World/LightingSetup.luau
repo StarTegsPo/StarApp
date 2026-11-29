@@ -19,10 +19,10 @@ end
 
 function LightingSetup.apply()
 	Lighting.ClockTime = 0.4
-	Lighting.Brightness = 0.35
-	Lighting.Ambient = Color3.fromRGB(10, 10, 14)
-	Lighting.OutdoorAmbient = Color3.fromRGB(28, 30, 40)
-	Lighting.EnvironmentDiffuseScale = 0.25
+	Lighting.Brightness = 0.6
+	Lighting.Ambient = Color3.fromRGB(40, 42, 50) -- the client blends per phase (LightingController)
+	Lighting.OutdoorAmbient = Color3.fromRGB(46, 50, 62)
+	Lighting.EnvironmentDiffuseScale = 0.45
 	Lighting.EnvironmentSpecularScale = 0.35
 	Lighting.GlobalShadows = true
 	Lighting.ShadowSoftness = 0.4
@@ -30,7 +30,7 @@ function LightingSetup.apply()
 	Lighting.FogEnd = 100000
 
 	local atmosphere = ensure("Atmosphere", "NightAtmosphere") :: Atmosphere
-	atmosphere.Density = 0.28
+	atmosphere.Density = 0.22
 	atmosphere.Offset = 0.1
 	atmosphere.Color = Color3.fromRGB(60, 66, 78)
 	atmosphere.Decay = Color3.fromRGB(30, 30, 36)

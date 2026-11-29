@@ -164,7 +164,7 @@ local EVENT_BANNERS = {
 	Alarm = { "ALARM", "The noise covers your steps... and draws it in", C.Amber },
 	StorageNoise = { "", nil, nil },
 	Frenzy = { "IT IS ENRAGED", "Time is up. Finish the list. Get out.", C.RedBright },
-	QuotaComplete = { "LIST COMPLETE", "Clock out at the TIME CLOCK by the entrance", C.Green },
+	QuotaComplete = { "LIST COMPLETE", "Everyone to the SAFE ZONE by the exit", C.Green },
 	HideCheck = { "DON'T. MOVE.", nil, C.RedBright },
 	Restless = { "IT'S RESTLESS", "It roams faster and follows the noise", C.Amber },
 	PAMusic = { "", nil, nil },
@@ -181,10 +181,10 @@ local function onMatchEvent(name: string, data: any)
 	if name == "Stage" and type(data) == "table" then
 		local STAGES = {
 			Preparation = { "PREPARE", "Read your list. Pick roles. Grab a cart.", C.White },
-			Shopping = { "SHOPPING", "The lights are on. Work fast, stay quiet.", C.White },
+			Shopping = { "SHOPPING", "The lights are on - but it is already walking the aisles. Stay quiet.", C.White },
 			Tension = { "SOMETHING IS WRONG", "The lights flicker. Something moves in the back.", C.Amber },
 			Hunt = { "LIGHTS OUT", "It hunts by sound. Move carefully. Hide when it's close.", C.RedBright },
-			Escape = { "GET OUT", "Everyone to the EXIT by the entrance.", C.Green },
+			Escape = { "GET OUT", "Everyone to the SAFE ZONE by the exit.", C.Green },
 		}
 		local entry = STAGES[data.stage]
 		if entry then
@@ -258,6 +258,10 @@ function UIController:Start()
 			ShopUI.hide()
 			NoteUI.hideArchive()
 			PromoUI.show()
+		end,
+		onLanguage = function()
+			local current = if S.LocaleController then S.LocaleController:GetLanguage() else "en"
+			S.SettingsController:Set("language", if current == "ru" then "en" else "ru")
 		end,
 	})
 	LobbyUI.build(lobbyRoot, function()

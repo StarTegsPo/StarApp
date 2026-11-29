@@ -535,6 +535,13 @@ function Props.ceilingLight(parent: Instance, position: Vector3, withLight: bool
 		Parent = parent,
 	})
 	fixture:SetAttribute("BaseColor", fixture.Color)
+	if not withLight then
+		-- a lamp with no light source is a switched-off housing - never a
+		-- glowing white block that lights nothing
+		fixture.Material = Enum.Material.SmoothPlastic
+		fixture.Color = Color3.fromRGB(58, 60, 64)
+		fixture:SetAttribute("NoLight", true)
+	end
 	if withLight then
 		local light = Builder.pointLight(fixture, range or 38, brightness or 1.1, color or Color3.fromRGB(200, 220, 255), false)
 		light.Name = "Light"

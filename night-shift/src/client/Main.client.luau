@@ -5,6 +5,7 @@ local Controllers = script.Parent:WaitForChild("Controllers")
 
 local ORDER = {
 	"SettingsController",
+	"LocaleController", -- before the UI is built: every label gets translated
 	"UIController",
 	"NoiseController",
 	"InteractionController",

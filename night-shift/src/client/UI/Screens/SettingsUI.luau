@@ -47,6 +47,12 @@ local function rebuild()
 	Components.slider(content, "Creature volume", 0.3, 1, s.monsterVolume or 1, 0.05, percent, function(v)
 		controller:Set("monsterVolume", v)
 	end, 5)
+	heading("LANGUAGE", 6)
+	local languageNames = { "Auto", "English", "Русский" }
+	local languageIds = { "auto", "en", "ru" }
+	Components.selector(content, "Language", languageNames, languageNames[table.find(languageIds, s.language or "auto") or 1], function(v)
+		controller:Set("language", languageIds[table.find(languageNames, v) or 1])
+	end, 7)
 	heading("CONTROLS", 10)
 	Components.slider(content, "Mouse sensitivity", 0.2, 2.5, s.sensitivity, 0.05, function(v)
 		return string.format("%.2fx", v)

@@ -176,7 +176,7 @@ function ProductManager:Publish()
 	if #required == 0 then
 		objective = ""
 	elseif collected >= quota then
-		objective = "CLOCK OUT at the time clock by the entrance"
+		objective = "Everyone to the SAFE ZONE by the exit"
 	elseif collected + inCart >= quota then
 		objective = "Push the cart into a CHECKOUT LANE to scan the products"
 	elseif collected + inCart > 0 then
