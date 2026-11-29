@@ -105,6 +105,30 @@ raycastParams.IgnoreWater = true
 ----------------------------------------------------------------------
 -- helpers
 ----------------------------------------------------------------------
+-- waypoints / spawns usable today (the sealed warehouse is excluded)
+local activeWaypointList: { any } = {}
+local function inSealedArea(position: Vector3): boolean
+	if not S.HazardManager:IsWarehouseSealed() then
+		return false
+	end
+	local zone = MapLayout.zoneAt(position)
+	return zone ~= nil and zone.id == "Warehouse"
+end
+local function refreshActiveWaypoints()
+	activeWaypointList = {}
+	for _, wp in S.Layout.waypoints do
+		if not inSealedArea(wp.position) then
+			table.insert(activeWaypointList, wp)
+		end
+	end
+	if #activeWaypointList == 0 then
+		activeWaypointList = S.Layout.waypoints
+	end
+end
+local function activeWaypoints(): { any }
+	return activeWaypointList
+end
+
 local function flat(v: Vector3): Vector3
 	return Vector3.new(v.X, 0, v.Z)
 end
@@ -212,6 +236,11 @@ local function setState(newState: string)
 	state = newState
 	stateSince = now()
 	if monster then
+		-- clients time state-bound animations (attack swing, grab) from the
+		-- SERVER clock, so every client shows the same moment
+		monster:SetAttribute("StateStarted", workspace:GetServerTimeNow())
+	end
+	if monster then
 		monster:SetAttribute("State", newState)
 	end
 	MatchState.set("MonsterState", newState)
@@ -303,7 +332,7 @@ local function moveTo(goal: Vector3, recompute: number, arriveDistance: number?)
 			fallbackUsed = true
 			local alternative = nil
 			local best = math.huge
-			for _, wp in S.Layout.waypoints do
+			for _, wp in activeWaypoints() do
 				local d = (wp.position - goal).Magnitude
 				if d < best and d > 3 then
 					best, alternative = d, wp.position
@@ -356,7 +385,7 @@ end
 ----------------------------------------------------------------------
 local function nearestWaypoint(position: Vector3, avoid: Vector3?, minDistanceFromAvoid: number?): Vector3?
 	local best, bestDistance = nil, math.huge
-	for _, wp in S.Layout.waypoints do
+	for _, wp in activeWaypoints() do
 		local d = (wp.position - position).Magnitude
 		if avoid and (wp.position - avoid).Magnitude < (minDistanceFromAvoid or 0) then
 			continue
@@ -381,7 +410,7 @@ local function pickPatrolGoal(): Vector3
 		end
 		if hottest then
 			local candidates = {}
-			for _, wp in S.Layout.waypoints do
+			for _, wp in activeWaypoints() do
 				if (wp.position - hottest.position).Magnitude < 90 and (wp.position - position).Magnitude > 25 then
 					table.insert(candidates, wp.position)
 				end
@@ -408,7 +437,7 @@ local function pickPatrolGoal(): Vector3
 		end
 	end
 	-- otherwise a random waypoint at a reasonable distance
-	local list = S.Layout.waypoints
+	local list = activeWaypoints()
 	for _ = 1, 25 do
 		local wp = list[rng:NextInteger(1, #list)].position
 		local d = (wp - position).Magnitude
@@ -607,8 +636,8 @@ local function checkContact(): boolean
 	end
 	local range = if state == ST.Patrol or state == ST.Listening or state == ST.Return or state == ST.Idle then MonsterConfig.Attack.PatrolBumpRange else MonsterConfig.Attack.Range
 	for _, player in S.GameManager:GetAlivePlayers() do
-		if player:GetAttribute("Hidden") or S.HealthManager:IsInvulnerable(player) then
-			continue
+		if player:GetAttribute("Hidden") or S.HealthManager:IsInvulnerable(player) or S.RoundManager:IsInSafeZone(player) then
+			continue -- the exit zone during evacuation is safe
 		end
 		local proot = S.CharacterService:GetRoot(player)
 		if proot then
@@ -911,7 +940,8 @@ local function think()
 	end
 	if root.Position.Y < -50 then
 		-- fell out of the world: put it back on a waypoint
-		local wp = S.Layout.waypoints[rng:NextInteger(1, #S.Layout.waypoints)].position
+		local list = activeWaypoints()
+		local wp = list[rng:NextInteger(1, #list)].position
 		local model = monster :: Model
 		model:PivotTo(CFrame.new(wp + Vector3.new(0, 5, 0)))
 	end
@@ -1000,7 +1030,16 @@ function MonsterAI:Spawn(dayNumber: number, difficultyPreset: any, avoidPosition
 	modifiers.powerOut = false
 	modifiers.restless = false
 	-- choose the spawn farthest from the players
-	local spawns = S.Layout.monsterSpawns
+	refreshActiveWaypoints()
+	local spawns = {}
+	for _, cf in S.Layout.monsterSpawns do
+		if not inSealedArea(cf.Position) then
+			table.insert(spawns, cf)
+		end
+	end
+	if #spawns == 0 then
+		spawns = S.Layout.monsterSpawns
+	end
 	local best, bestScore = spawns[1], -math.huge
 	for _, cf in spawns do
 		local score = rng:NextNumber(0, 40)

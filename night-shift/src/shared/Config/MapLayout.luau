@@ -41,6 +41,14 @@ function MapLayout.inCheckout(position: Vector3): boolean
 	return position.X >= z.min.X and position.X <= z.max.X and position.Z >= z.min.Y and position.Z <= z.max.Y and position.Y < 20
 end
 
+-- Exit / evacuation zone by the entrance: the crew gathers here to end the shift
+MapLayout.ExitZone = { min = Vector2.new(-75, 425), max = Vector2.new(75, 498) }
+
+function MapLayout.inExit(position: Vector3): boolean
+	local z = MapLayout.ExitZone
+	return position.X >= z.min.X and position.X <= z.max.X and position.Z >= z.min.Y and position.Z <= z.max.Y and position.Y < 20
+end
+
 function MapLayout.zoneAt(position: Vector3): Zone?
 	if math.abs(position.X) > 520 or math.abs(position.Z) > 520 or position.Y > 60 then
 		return nil

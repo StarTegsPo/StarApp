@@ -566,7 +566,7 @@ local function step(dt: number)
 			end
 		end
 		if speed > 3 and noiseOwner then
-			S.NoiseManager:AddContinuous(noiseOwner, NoiseConfig.Impulses.CartRolling * (1 + load * 0.6) * math.clamp(speed / 18, 0, 1.4) * S.ClassService:Mod(noiseOwner, "cartNoise", 1))
+			S.NoiseManager:AddContinuous(noiseOwner, NoiseConfig.Impulses.CartRolling * (1 + load * 0.6) * math.clamp(speed / 18, 0, 1.4) * S.ClassService:Mod(noiseOwner, "cartNoise", 1) * S.UpgradeService:Mod("cartNoise", 1))
 		elseif speed > 6 then
 			-- an unattended rolling cart is noise without an owner
 			if rng:NextNumber() < dt * 2 then

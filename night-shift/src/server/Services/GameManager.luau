@@ -28,6 +28,7 @@ type Match = {
 	dayResults: { any },
 	ending: boolean,
 	tension: number,
+	mode: string,
 }
 
 local match: Match? = nil
@@ -181,10 +182,13 @@ end
 -- match flow
 ----------------------------------------------------------------------
 local function runMatch(current: Match)
+	local mode = GameConfig.mode(current.mode)
+	local days = mode.days
+	S.UpgradeService:Reset()
 	local difficulty = current.difficulty
 	local finalResult = "Defeat"
 	local reachedDay = 0
-	for dayIndex = 1, #GameConfig.Days do
+	for dayIndex = 1, #days do
 		if match ~= current then
 			return
 		end
@@ -196,7 +200,7 @@ local function runMatch(current: Match)
 			updateCounts()
 		end
 		local ok, dayResult = pcall(function()
-			return S.RoundManager:RunDay(dayIndex, difficulty, current.tension)
+			return S.RoundManager:RunDay(dayIndex, difficulty, current.tension, mode.id)
 		end)
 		if not ok then
 			warn("[GameManager] day crashed: " .. tostring(dayResult))
@@ -215,7 +219,7 @@ local function runMatch(current: Match)
 		-- day complete
 		reachedDay = dayIndex + 1
 		-- dynamic difficulty: fast flawless days raise the tension, rough days ease it a bit
-		local dayLength = GameConfig.Days[dayIndex].time * difficulty.timeMultiplier
+		local dayLength = days[dayIndex].time * difficulty.timeMultiplier
 		if dayResult.elapsed < dayLength * 0.55 and dayResult.livesLost == 0 then
 			current.tension = math.min(0.3, current.tension + 0.1)
 		elseif dayResult.livesLost >= math.max(2, #GameManager:GetMatchPlayers() * 2) then
@@ -225,15 +229,19 @@ local function runMatch(current: Match)
 		for _, player in GameManager:GetMatchPlayers() do
 			tokensByPlayer[tostring(player.UserId)] = awardDay(player, dayResult, difficulty)
 		end
-		if dayIndex == #GameConfig.Days then
+		if dayIndex == #days then
 			finalResult = "Victory"
 			break
 		end
 		MatchState.set("Phase", "Results")
+		local upgradeOffer = S.UpgradeService:Offer(3)
 		Net.fireClients("Results", GameManager:GetMatchPlayers(), {
 			kind = "Day",
 			day = dayIndex,
-			maxDays = #GameConfig.Days,
+			maxDays = #days,
+			survivors = dayResult.survivors,
+			crew = #GameManager:GetMatchPlayers(),
+			upgrades = upgradeOffer,
 			quota = dayResult.quota,
 			collected = dayResult.collected,
 			livesLost = dayResult.livesLost,
@@ -242,10 +250,14 @@ local function runMatch(current: Match)
 			players = dayResult.players,
 			tokens = tokensByPlayer,
 			nextDay = dayIndex + 1,
-			nextQuota = GameConfig.Days[dayIndex + 1].quota,
+			nextQuota = math.max(1, math.floor(days[dayIndex + 1].quota * difficulty.quotaMultiplier + 0.5)),
 			duration = GameConfig.ResultsSeconds,
 		})
 		task.wait(GameConfig.ResultsSeconds)
+		local picked = S.UpgradeService:Resolve()
+		if picked then
+			Net.fireClients("Notify", GameManager:GetMatchPlayers(), "Crew upgrade: " .. picked.name .. " - " .. picked.description, "success", 6)
+		end
 	end
 
 	if match ~= current then
@@ -283,8 +295,8 @@ local function runMatch(current: Match)
 		Net.fireClients("Results", players, {
 			kind = finalResult,
 			day = current.day,
-			maxDays = #GameConfig.Days,
-			daysCleared = if finalResult == "Victory" then #GameConfig.Days else current.day - 1,
+			maxDays = #days,
+			daysCleared = if finalResult == "Victory" then #days else current.day - 1,
 			totalProducts = totalProducts,
 			livesLost = totalLivesLost,
 			time = totalTime,
@@ -298,7 +310,7 @@ local function runMatch(current: Match)
 	GameManager:EndMatch()
 end
 
-function GameManager:StartMatch(players: { Player }, difficultyId: string): boolean
+function GameManager:StartMatch(players: { Player }, difficultyId: string, modeId: string?): boolean
 	if match then
 		return false -- one match per server: prevents duplicated matches
 	end
@@ -330,6 +342,7 @@ function GameManager:StartMatch(players: { Player }, difficultyId: string): bool
 		id = matchCounter,
 		players = valid,
 		difficulty = difficulty,
+		mode = GameConfig.mode(modeId).id,
 		startedAt = os.clock(),
 		day = 0,
 		stats = {},
@@ -404,6 +417,7 @@ end
 local function runGamePlace()
 	local expected: { number } = {}
 	local difficultyId = "Normal"
+	local modeId = GameConfig.DefaultMode
 	local deadline = os.clock() + GameConfig.WaitForTeleportedPlayers
 	local arrived: { Player } = {}
 	local function onJoin(player: Player)
@@ -419,6 +433,9 @@ local function runGamePlace()
 			end
 			if DifficultyConfig.isValid(teleportData.difficulty) then
 				difficultyId = teleportData.difficulty
+			end
+			if type(teleportData.mode) == "string" and GameConfig.Modes[teleportData.mode] then
+				modeId = teleportData.mode
 			end
 		end
 		if match then
@@ -444,7 +461,7 @@ local function runGamePlace()
 	end
 	-- give the last joiner a moment to load
 	task.wait(2)
-	GameManager:StartMatch(arrived, difficultyId)
+	GameManager:StartMatch(arrived, difficultyId, modeId)
 end
 
 function GameManager:Init(services)

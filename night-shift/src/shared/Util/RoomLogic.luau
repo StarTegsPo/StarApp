@@ -15,6 +15,7 @@ export type Room = {
 	ready: { [any]: boolean },
 	isPrivate: boolean,
 	difficulty: string,
+	mode: string,
 	status: string,
 	createdAt: number,
 }
@@ -93,6 +94,7 @@ function RoomLogic:create(host: any, name: string?, isPrivate: boolean?, difficu
 		ready = {},
 		isPrivate = isPrivate == true,
 		difficulty = diff,
+		mode = "Chapter1",
 		status = "Open",
 		createdAt = os.clock(),
 	}
@@ -188,6 +190,30 @@ function RoomLogic:setDifficulty(player: any, difficulty: string): (boolean, str
 	end
 	room.difficulty = difficulty
 	-- changing the rules un-readies everyone except the host
+	for member in room.ready do
+		if member ~= room.host then
+			room.ready[member] = false
+		end
+	end
+	return true, nil
+end
+
+-- host picks the game mode (validated by the caller-supplied predicate)
+function RoomLogic:setMode(player: any, mode: string, isValid: (string) -> boolean): (boolean, string?)
+	local room = self.playerRoom[player]
+	if not room then
+		return false, "Not in a room"
+	end
+	if room.host ~= player then
+		return false, "Only the host can change the mode"
+	end
+	if room.status ~= "Open" then
+		return false, "Cannot change now"
+	end
+	if not isValid(mode) then
+		return false, "Unknown mode"
+	end
+	room.mode = mode
 	for member in room.ready do
 		if member ~= room.host then
 			room.ready[member] = false

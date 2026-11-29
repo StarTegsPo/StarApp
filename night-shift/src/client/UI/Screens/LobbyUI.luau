@@ -32,6 +32,7 @@ local startButton: TextButton
 local cancelButton: TextButton
 local difficultyHolder: Frame
 local difficultyLabel: TextLabel
+local modeHolder: Frame
 local countdownLabel: TextLabel
 local classButtons: { [string]: TextButton } = {}
 local classInfo: TextLabel
@@ -179,7 +180,22 @@ local function buildRoomView()
 		end
 	end)
 	selector.Size = UDim2.fromScale(1, 1)
-	difficultyLabel = Components.label({ Text = "", Font = F.Body, TextSize = 13, TextColor3 = C.White, Size = UDim2.new(1, 0, 0, 120), Position = UDim2.fromOffset(0, 74), Parent = side })
+	-- game mode (host)
+	local GameConfig = require(Shared.Config.GameConfig)
+	local modeNames = {}
+	for _, id in GameConfig.ModeOrder do
+		table.insert(modeNames, GameConfig.Modes[id].displayName)
+	end
+	modeHolder = create("Frame", { Size = UDim2.new(1, 0, 0, 36), Position = UDim2.fromOffset(0, 68), BackgroundTransparency = 1, Parent = side })
+	local modeSelector = Components.selector(modeHolder, "", modeNames, modeNames[1], function(display)
+		for _, id in GameConfig.ModeOrder do
+			if GameConfig.Modes[id].displayName == display then
+				send("Mode", { mode = id })
+			end
+		end
+	end)
+	modeSelector.Size = UDim2.fromScale(1, 1)
+	difficultyLabel = Components.label({ Text = "", Font = F.Body, TextSize = 13, TextColor3 = C.White, Size = UDim2.new(1, 0, 0, 92), Position = UDim2.fromOffset(0, 74), Parent = side })
 	statusLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 13, TextColor3 = C.Amber, Size = UDim2.new(1, 0, 0, 60), Position = UDim2.new(0, 0, 1, -60), Parent = side })
 
 	-- class selection
@@ -255,11 +271,14 @@ local function renderRoom(room: any)
 	roomInfo.Text = string.format("%s room  ·  %d / %d crew", if room.isPrivate then "Private" else "Public", #room.members, room.max)
 	codeLabel.Text = room.code
 	difficultyHolder.Visible = room.isHost and room.status == "Open"
-	difficultyLabel.Text = string.format('<b>%s</b>\n%s\n\nLives: %d  ·  Healing/day: %d\nQuota x%.2f  ·  Monster speed x%.2f', diff.displayName, diff.description, diff.lives, diff.livesRestoredPerDay, diff.quotaMultiplier, diff.monsterSpeedMultiplier)
+	modeHolder.Visible = room.isHost and room.status == "Open"
+	local GameConfig = require(Shared.Config.GameConfig)
+	local modeDef = GameConfig.mode(room.mode)
+	difficultyLabel.Text = string.format('<b>%s</b>\n%s\n\n<b>%s</b>\n%s', diff.displayName, diff.description, modeDef.displayName, modeDef.description)
 	if not difficultyHolder.Visible then
 		difficultyLabel.Position = UDim2.fromOffset(0, 24)
 	else
-		difficultyLabel.Position = UDim2.fromOffset(0, 74)
+		difficultyLabel.Position = UDim2.fromOffset(0, 110)
 	end
 	local me = nil
 	for i = 1, 4 do

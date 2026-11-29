@@ -14,7 +14,7 @@ local Services = Server:FindFirstChild("Services")
 local layout = requireModule(World:FindFirstChild("SupermarketBuilder")).build()
 local lobbyLayout = requireModule(World:FindFirstChild("LobbyBuilder")).build()
 
-local ORDER = { "CharacterService", "DataManager", "PromoService", "ShopService", "ClassService", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "RoundManager", "GameManager", "LobbyManager" }
+local ORDER = { "CharacterService", "DataManager", "PromoService", "ShopService", "ClassService", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "UpgradeService", "RoundManager", "GameManager", "LobbyManager" }
 local S = { Layout = layout, LobbyLayout = lobbyLayout, Mode = "Single" }
 T.test("world validator accepts the generated store", function()
 	local ok, problems = requireModule(World:FindFirstChild("WorldValidator")).validate(layout)
@@ -248,6 +248,83 @@ T.test("difficulty seals a share of hiding spots", function()
 	for _, spot in layout.hideSpots do
 		T.ok(not spot:GetAttribute("Sealed"))
 	end
+end)
+
+T.test("Chapter 1: 3 shifts with quotas 8 / 12 / 16, phases configured", function()
+	local GameConfig = requireModule(Shared.Config.GameConfig)
+	local mode = GameConfig.mode("Chapter1")
+	T.eq(#mode.days, 3)
+	T.eq(mode.days[1].quota, 8); T.eq(mode.days[2].quota, 12); T.eq(mode.days[3].quota, 16)
+	T.ok(mode.phased and mode.sealWarehouse)
+	for _, d in mode.days do
+		T.ok(d.prep > 0 and d.shopping > 0 and d.tension > 0 and d.time > d.prep + d.shopping + d.tension, "phase timings fit in the day")
+	end
+	T.eq(#GameConfig.mode("Endless").days, 5, "the long mode is kept separately")
+	T.eq(GameConfig.mode(nil).id, "Chapter1", "default mode")
+end)
+T.test("sealed warehouse: shutters close, no product placed there, quota exactly as shown", function()
+	local MapLayout = requireModule(Shared.Config.MapLayout)
+	S.HazardManager:SetWarehouseSealed(true)
+	local closed = 0
+	for _, shutter in layout.shutters do
+		if shutter:GetAttribute("SealsWarehouse") and shutter:GetAttribute("Closed") then closed += 1 end
+	end
+	T.eq(closed, 6, "all six ways into the warehouse are shut")
+	S.ProductManager:StartDay(20, true)
+	T.eq(S.ProductManager:QuotaTotal(), 20, "requirement equals the requested quota")
+	T.eq(#S.ProductManager:VerifySpawned(), 0)
+	local folder = R.workspace:FindFirstChild("ActiveProducts")
+	for _, model in folder:FindFirstChild("Needed"):GetChildren() do
+		local zone = MapLayout.zoneAt(model.PrimaryPart.Position)
+		T.ok(not zone or zone.id ~= "Warehouse", "product in the sealed warehouse")
+	end
+	S.ProductManager:EndDay()
+	-- the creature never spawns in the sealed area
+	S.MonsterAI:Spawn(1, requireModule(Shared.Config.DifficultyConfig).get("Normal"), {})
+	local zone = MapLayout.zoneAt(S.MonsterAI:GetPosition())
+	T.ok(not zone or zone.id ~= "Warehouse", "monster spawned in the sealed warehouse")
+	S.MonsterAI:Despawn()
+	S.HazardManager:SetWarehouseSealed(false)
+end)
+T.test("Chapter 1 director: no hunt events and no random blackout before the hunt", function()
+	local GameConfig = requireModule(Shared.Config.GameConfig)
+	local mode = GameConfig.mode("Chapter1")
+	local log = {}
+	local original = S.EventManager.RunEvent
+	S.EventManager.RunEvent = function(self, name, elapsed)
+		table.insert(log, name)
+		return original(self, name, elapsed)
+	end
+	S.MatchState.set("Phase", "Day")
+	S.EventManager:StartDay(3, mode.days[3], mode.days[3].time, requireModule(Shared.Config.DifficultyConfig).get("Nightmare"), 0.3, mode)
+	for t = 0, mode.days[3].time do
+		S.EventManager:Tick(t)
+	end
+	for _, name in log do
+		local def = S.EventManager.Catalogue[name]
+		T.ok(def.phase ~= "hunt" and name ~= "PowerOutage", "ran " .. name .. " before the hunt")
+	end
+	S.EventManager:StopDay()
+	S.EventManager.RunEvent = original
+	S.MatchState.set("Phase", "Lobby")
+end)
+T.test("blackout is permanent in Chapter 1 (breaker can't undo it)", function()
+	local GameConfig = requireModule(Shared.Config.GameConfig)
+	S.EventManager:StartDay(1, GameConfig.mode("Chapter1").days[1], 600, nil, 0, GameConfig.mode("Chapter1"))
+	S.EventManager:Blackout()
+	T.eq(S.MatchState.get("PowerOn"), false)
+	S.EventManager:RestorePower(nil)
+	T.eq(S.MatchState.get("PowerOn"), false, "still dark")
+	S.EventManager:StopDay()
+	T.eq(S.MatchState.get("PowerOn"), true, "power back after the shift")
+end)
+T.test("evacuation: nobody alive = not complete; the exit zone covers the entrance", function()
+	local MapLayout = requireModule(Shared.Config.MapLayout)
+	local allInside = S.RoundManager:EvacuationStatus()
+	T.eq(allInside, false)
+	T.ok(MapLayout.inExit(R.Vector3.new(0, 3, 470)), "entrance is in the exit zone")
+	T.ok(not MapLayout.inExit(R.Vector3.new(0, 3, 300)), "the shop floor is not")
+	T.ok(MapLayout.inExit(layout.clockOut.Position), "the time clock marks the exit")
 end)
 
 -- monster hearing behaviour --------------------------------------------

@@ -24,9 +24,13 @@ local rng = Random.new()
 local director: any = nil
 local lightingBase = "Normal"
 -- lighting resolver: outage > final escape > active hunt > alert > base
-local lightFlags = { outage = nil :: string?, final = false, hunt = false, alert = false }
+local lightFlags = { outage = nil :: string?, final = false, hunt = false, tension = false, alert = false }
+local currentMode: any = nil
+local permanentBlackout = false -- Chapter 1: the blackout lasts until the shift ends
+local tensionToken = 0
+local EVENTS_REF: any = nil -- the event catalogue (defined further below)
 local function resolveLighting()
-	local state = lightFlags.outage or (if lightFlags.final then "Final" elseif lightFlags.hunt then "Hunt" elseif lightFlags.alert then "Alert" else lightingBase)
+	local state = lightFlags.outage or (if lightFlags.final then "Final" elseif lightFlags.hunt then "Hunt" elseif lightFlags.tension then "Tension" elseif lightFlags.alert then "Alert" else lightingBase)
 	MatchState.set("LightingState", state)
 end
 local alarmPromptRef: ProximityPrompt? = nil
@@ -68,8 +72,55 @@ local function setPower(on: boolean)
 	MatchState.set("PowerOn", on)
 	S.MonsterAI:SetModifier("powerOut", not on)
 	if breakerPrompt then
-		breakerPrompt.Enabled = not on
+		-- the breaker can't fix THE blackout of a Chapter 1 shift
+		breakerPrompt.Enabled = not on and not permanentBlackout
 	end
+end
+
+-- Chapter 1 blackout: the main event of the shift. Lights die, a few seconds
+-- of darkness, then emergency lighting only - until the shift ends.
+function EventManager:Blackout()
+	if permanentBlackout then
+		return
+	end
+	permanentBlackout = true
+	outageToken += 1
+	local token = outageToken
+	setPower(false)
+	lightFlags.outage = "Blackout"
+	resolveLighting()
+	task.delay(6, function()
+		if token == outageToken and permanentBlackout then
+			lightFlags.outage = "Emergency"
+			resolveLighting()
+		end
+	end)
+	self:Broadcast("PowerOutage", { duration = 0, permanent = true })
+	Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "THE LIGHTS ARE OUT. It's in the store now. Listen.", "danger", 6)
+end
+
+-- Tension cues (between shopping and the blackout): distant sounds near the
+-- crew, unstable lights. Atmosphere only - nothing here is heard by the creature.
+function EventManager:StartTensionCues()
+	tensionToken += 1
+	local token = tensionToken
+	task.spawn(function()
+		while running and tensionToken == token do
+			task.wait(rng:NextNumber(7, 13))
+			if not running or tensionToken ~= token then
+				break
+			end
+			if rng:NextNumber() < 0.6 then
+				EVENTS_REF.PhantomSounds.run(0)
+			else
+				self:Flicker(rng:NextNumber(3, 6))
+			end
+		end
+	end)
+end
+
+function EventManager:StopTensionCues()
+	tensionToken += 1
 end
 
 function EventManager:PowerOutage(duration: number)
@@ -98,7 +149,7 @@ function EventManager:PowerOutage(duration: number)
 end
 
 function EventManager:RestorePower(byPlayer: Player?)
-	if MatchState.get("PowerOn") == true then
+	if MatchState.get("PowerOn") == true or permanentBlackout then
 		return
 	end
 	outageToken += 1
@@ -274,15 +325,17 @@ function EventManager:SetLightFlag(name: string, value: boolean)
 	end
 end
 
-function EventManager:StartDay(dayIndex: number, dayConfig: any, dayLength: number, difficulty: any?, tension: number?)
+function EventManager:StartDay(dayIndex: number, dayConfig: any, dayLength: number, difficulty: any?, tension: number?, mode: any?)
 	self:StopDay()
 	running = true
+	currentMode = mode
+	permanentBlackout = false
 	setPower(true)
 	MatchState.set("Alarm", false)
 	local broken = math.clamp(dayConfig.brokenLights + (if difficulty then difficulty.extraBrokenLights else 0), 0, 0.7)
 	self:SetupLighting(broken)
 	lightingBase = if broken >= 0.3 then "Partial" else "Normal"
-	lightFlags.outage, lightFlags.final, lightFlags.hunt, lightFlags.alert = nil, false, false, false
+	lightFlags.outage, lightFlags.final, lightFlags.hunt, lightFlags.tension, lightFlags.alert = nil, false, false, false, false
 	resolveLighting()
 	local closed = S.HazardManager:CloseRandomShutters(dayConfig.closedPassages)
 	if closed > 0 then
@@ -308,19 +361,22 @@ end
 -- event catalogue: weight, first day, duration, cooldown, major (only one
 -- major event at a time), optional condition
 ----------------------------------------------------------------------
-type EventDef = { weight: number, minDay: number, major: boolean, cooldown: number, duration: { number }, condition: (() -> boolean)?, run: (number) -> () }
+-- phase: "calm" events may run before the hunt in Chapter 1; "hunt" events only
+-- while the creature is in the store (Hunt/Escape); "any" always
+type EventDef = { weight: number, minDay: number, major: boolean, cooldown: number, duration: { number }, phase: string?, condition: (() -> boolean)?, run: (number) -> () }
 
 local EVENTS: { [string]: EventDef } = {}
+EVENTS_REF = EVENTS
 
-EVENTS.PowerOutage = { weight = 3, minDay = 2, major = true, cooldown = 150, duration = { 35, 55 }, condition = function()
+EVENTS.PowerOutage = { phase = "hunt", weight = 3, minDay = 2, major = true, cooldown = 150, duration = { 35, 55 }, condition = function()
 	return MatchState.get("PowerOn") ~= false
 end, run = function(d)
 	EventManager:PowerOutage(d)
 end }
-EVENTS.Alarm = { weight = 2, minDay = 2, major = true, cooldown = 120, duration = { 12, 18 }, run = function(d)
+EVENTS.Alarm = { phase = "hunt", weight = 2, minDay = 2, major = true, cooldown = 120, duration = { 12, 18 }, run = function(d)
 	EventManager:Alarm(d)
 end }
-EVENTS.Restless = { weight = 2, minDay = 3, major = true, cooldown = 160, duration = { 30, 45 }, run = function(d)
+EVENTS.Restless = { phase = "hunt", weight = 2, minDay = 3, major = true, cooldown = 160, duration = { 30, 45 }, run = function(d)
 	-- the creature gets restless: patrols faster and is drawn harder to noisy zones
 	S.MonsterAI:SetModifier("restless", true)
 	EventManager:Broadcast("Restless", { duration = d })
@@ -328,17 +384,17 @@ EVENTS.Restless = { weight = 2, minDay = 3, major = true, cooldown = 160, durati
 		S.MonsterAI:SetModifier("restless", false)
 	end)
 end }
-EVENTS.Flicker = { weight = 3, minDay = 1, major = false, cooldown = 40, duration = { 6, 12 }, run = function(d)
+EVENTS.Flicker = { phase = "calm", weight = 3, minDay = 1, major = false, cooldown = 40, duration = { 6, 12 }, run = function(d)
 	EventManager:Flicker(d)
 end }
-EVENTS.LightsSweep = { weight = 2, minDay = 1, major = false, cooldown = 90, duration = { 8, 12 }, run = function(d)
+EVENTS.LightsSweep = { phase = "calm", weight = 2, minDay = 1, major = false, cooldown = 90, duration = { 8, 12 }, run = function(d)
 	-- lights die row by row across the shop floor, then come back
 	EventManager:Broadcast("LightsSweep", { duration = d, fromZ = if rng:NextNumber() < 0.5 then -180 else 330 })
 end }
-EVENTS.StorageNoise = { weight = 2, minDay = 1, major = false, cooldown = 60, duration = { 0, 0 }, run = function()
+EVENTS.StorageNoise = { phase = "hunt", weight = 2, minDay = 1, major = false, cooldown = 60, duration = { 0, 0 }, run = function()
 	EventManager:StorageNoise()
 end }
-EVENTS.PhantomSounds = { weight = 2, minDay = 1, major = false, cooldown = 50, duration = { 0, 0 }, run = function()
+EVENTS.PhantomSounds = { phase = "calm", weight = 2, minDay = 1, major = false, cooldown = 50, duration = { 0, 0 }, run = function()
 	-- footsteps / knocks in the next room. Pure atmosphere: the monster does NOT hear them.
 	local players = S.GameManager:GetAlivePlayers()
 	if #players == 0 then
@@ -352,11 +408,11 @@ EVENTS.PhantomSounds = { weight = 2, minDay = 1, major = false, cooldown = 50, d
 		EventManager:Broadcast("Phantom", { position = position, kind = if rng:NextNumber() < 0.5 then "steps" else "knock" })
 	end
 end }
-EVENTS.DoorsShift = { weight = 2, minDay = 2, major = false, cooldown = 90, duration = { 0, 0 }, run = function()
+EVENTS.DoorsShift = { phase = "hunt", weight = 2, minDay = 2, major = false, cooldown = 90, duration = { 0, 0 }, run = function()
 	-- doors far away from everyone slam on their own (and the creature hears it)
 	S.HazardManager:SlamRandomDoors(3, 60)
 end }
-EVENTS.PAMusic = { weight = 1, minDay = 1, major = false, cooldown = 180, duration = { 18, 26 }, condition = function()
+EVENTS.PAMusic = { phase = "calm", weight = 1, minDay = 1, major = false, cooldown = 180, duration = { 18, 26 }, condition = function()
 	return MatchState.get("PowerOn") ~= false and MatchState.get("PAMusic") ~= true
 end, run = function(d)
 	-- the PA starts playing a warped jingle: masks a little of your noise
@@ -366,12 +422,12 @@ end, run = function(d)
 		MatchState.set("PAMusic", false)
 	end)
 end }
-EVENTS.Malfunction = { weight = 2, minDay = 2, major = false, cooldown = 150, duration = { 50, 70 }, condition = function()
+EVENTS.Malfunction = { phase = "hunt", weight = 2, minDay = 2, major = false, cooldown = 150, duration = { 50, 70 }, condition = function()
 	return malfunction == nil
 end, run = function(d)
 	EventManager:Malfunction(d)
 end }
-EVENTS.Anomaly = { weight = 1, minDay = 2, major = false, cooldown = 120, duration = { 0, 0 }, run = function()
+EVENTS.Anomaly = { phase = "hunt", weight = 1, minDay = 2, major = false, cooldown = 120, duration = { 0, 0 }, run = function()
 	-- a tall silhouette at the end of an aisle (client-side visual only)
 	EventManager:Broadcast("Anomaly", {})
 end }
@@ -387,7 +443,18 @@ local function pickEvent(elapsed: number): string?
 	for name, def in EVENTS do
 		local fresh = d.lastRun[name] == nil or elapsed - d.lastRun[name] >= def.cooldown
 		local budget = if def.major then d.majorsLeft > 0 and elapsed >= d.majorUntil else d.minorsLeft > 0
-		if d.day >= def.minDay and fresh and budget and (def.condition == nil or def.condition()) then
+		local stageNow = S.RoundManager:GetStage()
+		local phaseOk = true
+		if currentMode and currentMode.phased then
+			local hunting = stageNow == "Hunt" or stageNow == "Escape"
+			phaseOk = (def.phase ~= "hunt" or hunting) and stageNow ~= "Preparation"
+			if name == "PowerOutage" or name == "LightsSweep" then
+				phaseOk = false -- Chapter 1 has ONE blackout: the scripted one
+			end
+		elseif currentMode and currentMode.randomOutages == false and name == "PowerOutage" then
+			phaseOk = false
+		end
+		if d.day >= def.minDay and fresh and budget and phaseOk and (def.condition == nil or def.condition()) then
 			total += def.weight
 			table.insert(candidates, { name = name, weight = def.weight })
 		end
@@ -459,7 +526,9 @@ function EventManager:StopDay()
 		alarmPromptRef.Enabled = false
 	end
 	lightingBase = "Normal"
-	lightFlags.outage, lightFlags.final, lightFlags.hunt, lightFlags.alert = nil, false, false, false
+	lightFlags.outage, lightFlags.final, lightFlags.hunt, lightFlags.tension, lightFlags.alert = nil, false, false, false, false
+	permanentBlackout = false
+	tensionToken += 1
 	MatchState.set("LightingState", "Normal")
 	MatchState.set("PAMusic", false)
 	outageToken += 1

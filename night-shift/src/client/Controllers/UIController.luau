@@ -178,6 +178,20 @@ local function onMatchEvent(name: string, data: any)
 		UIController:OpenLobby()
 		return
 	end
+	if name == "Stage" and type(data) == "table" then
+		local STAGES = {
+			Preparation = { "PREPARE", "Read your list. Pick roles. Grab a cart.", C.White },
+			Shopping = { "SHOPPING", "The lights are on. Work fast, stay quiet.", C.White },
+			Tension = { "SOMETHING IS WRONG", "The lights flicker. Something moves in the back.", C.Amber },
+			Hunt = { "LIGHTS OUT", "It hunts by sound. Move carefully. Hide when it's close.", C.RedBright },
+			Escape = { "GET OUT", "Everyone to the EXIT by the entrance.", C.Green },
+		}
+		local entry = STAGES[data.stage]
+		if entry then
+			GameHUD.banner(entry[1], entry[2], entry[3])
+		end
+		return
+	end
 	if name == "Intercom" and type(data) == "table" then
 		GameHUD.toast("INTERCOM: " .. tostring(data.text), "info", 6)
 		return

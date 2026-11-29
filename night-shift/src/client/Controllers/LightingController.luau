@@ -37,6 +37,8 @@ local PROFILES: { [string]: Profile } = {
 	Normal = { ambient = Color3.fromRGB(14, 15, 19), outdoor = Color3.fromRGB(20, 21, 26), brightness = 0.3, exposure = 0.1, tint = Color3.fromRGB(222, 232, 246), saturation = -0.28, contrast = 0.12, gradeBrightness = -0.02, bloom = 0.55, fixtures = 1 },
 	Partial = { ambient = Color3.fromRGB(9, 10, 13), outdoor = Color3.fromRGB(14, 15, 19), brightness = 0.25, exposure = 0.0, tint = Color3.fromRGB(215, 225, 238), saturation = -0.34, contrast = 0.2, gradeBrightness = -0.05, bloom = 0.6, fixtures = 0.85 },
 	Emergency = { ambient = Color3.fromRGB(26, 6, 6), outdoor = Color3.fromRGB(18, 4, 4), brightness = 0.2, exposure = 0.05, tint = Color3.fromRGB(255, 200, 195), saturation = -0.15, contrast = 0.24, gradeBrightness = -0.06, bloom = 0.8, fixtures = 0 },
+	-- Chapter 1 build-up before the blackout: slightly dimmer, greener fluorescents
+	Tension = { ambient = Color3.fromRGB(12, 14, 15), outdoor = Color3.fromRGB(16, 18, 20), brightness = 0.27, exposure = 0.04, tint = Color3.fromRGB(215, 232, 222), saturation = -0.36, contrast = 0.17, gradeBrightness = -0.03, bloom = 0.6, fixtures = 0.9 },
 	-- the creature is investigating / searching: colder, a touch darker
 	Alert = { ambient = Color3.fromRGB(11, 13, 18), outdoor = Color3.fromRGB(16, 18, 24), brightness = 0.27, exposure = 0.03, tint = Color3.fromRGB(210, 225, 248), saturation = -0.34, contrast = 0.18, gradeBrightness = -0.03, bloom = 0.55, fixtures = 0.92 },
 	-- active hunt: the store's lights sag, contrast bites, colours drain

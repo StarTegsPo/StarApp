@@ -41,6 +41,49 @@ GameConfig.Days = {
 	{ quota = 20, time = 780, brokenLights = 0.42, events = 4, closedPassages = 3 },
 }
 
+----------------------------------------------------------------------
+-- Game modes
+----------------------------------------------------------------------
+-- Chapter1 is the main story mode: each shift is a sequence of phases
+--   Preparation -> Shopping (lit, calm, no creature) -> Tension (cues) ->
+--   Blackout / Hunt (the creature hunts by sound) -> Escape (team evacuation
+--   at the entrance) -> Results.
+-- The original 5-night mode is kept separately as "Endless".
+-- (Quota values are the starting configuration; tune them against your
+--  gameplay recordings of the reference.)
+GameConfig.Modes = {
+	Chapter1 = {
+		id = "Chapter1",
+		displayName = "CHAPTER 1 · THE NIGHT MARKET",
+		description = "Three shifts. Shop while the lights are on. When they go out, it hunts.",
+		phased = true,
+		sealWarehouse = true, -- the big warehouse belongs to a later chapter
+		randomOutages = false, -- the blackout is THE event of the shift
+		days = {
+			{ quota = 8, prep = 25, shopping = 150, tension = 45, time = 600, brokenLights = 0.08, events = 1, closedPassages = 0 },
+			{ quota = 12, prep = 25, shopping = 170, tension = 50, time = 660, brokenLights = 0.15, events = 2, closedPassages = 1 },
+			{ quota = 16, prep = 25, shopping = 190, tension = 55, time = 720, brokenLights = 0.22, events = 2, closedPassages = 2 },
+		},
+	},
+	Endless = {
+		id = "Endless",
+		displayName = "ENDLESS NIGHT · 5 SHIFTS",
+		description = "The original long mode: the creature is awake from the start.",
+		phased = false,
+		sealWarehouse = false,
+		randomOutages = true,
+		days = GameConfig.Days,
+	},
+}
+GameConfig.ModeOrder = { "Chapter1", "Endless" }
+GameConfig.DefaultMode = "Chapter1"
+GameConfig.EvacuationSeconds = 5 -- everyone alive must stay in the exit zone this long
+GameConfig.HuntGraceSeconds = 6 -- blackout: seconds before the creature starts listening
+
+function GameConfig.mode(id: string?): any
+	return GameConfig.Modes[id or GameConfig.DefaultMode] or GameConfig.Modes[GameConfig.DefaultMode]
+end
+
 GameConfig.IntroSeconds = 6 -- title card before each day
 GameConfig.ResultsSeconds = 12 -- results screen between days
 GameConfig.EndingSeconds = 14 -- victory / defeat screen before returning to lobby
@@ -153,6 +196,7 @@ GameConfig.RateLimits = {
 	RedeemCode = { rate = 0.4, burst = 3 },
 	ShopAction = { rate = 2, burst = 5 },
 	SelectClass = { rate = 1, burst = 4 },
+	VoteUpgrade = { rate = 2, burst = 5 },
 	SaveSettings = { rate = 0.5, burst = 3 },
 }
 

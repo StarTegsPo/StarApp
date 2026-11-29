@@ -9,6 +9,7 @@ local UIConfig = require(Shared.Config.UIConfig)
 local Format = require(Shared.Util.Format)
 local AudioPlayer = require(Shared.Util.AudioPlayer)
 local Components = require(script.Parent.Parent.Components)
+local Net = require(Shared.Util.Net)
 
 local C = UIConfig.Colors
 local F = UIConfig.Fonts
@@ -25,6 +26,7 @@ local playersFrame: Frame
 local rewardLabel: TextLabel
 local footerLabel: TextLabel
 local countdownToken = 0
+local upgradeRow: Frame
 
 local function statCard(parent: Instance, label: string, value: string, order: number)
 	local cardFrame = create("Frame", { Size = UDim2.fromOffset(160, 80), BackgroundColor3 = C.Background, BorderSizePixel = 0, LayoutOrder = order, Parent = parent })
@@ -42,7 +44,7 @@ end
 function ResultsUI.build(parent: Frame)
 	root = create("Frame", { Name = "ResultsUI", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 8, Parent = parent })
 	Components.backdrop(root, 0.15)
-	panel = Components.panel({ Size = UDim2.fromOffset(780, 600), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), Parent = root })
+	panel = Components.panel({ Size = UDim2.fromOffset(780, 690), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), Parent = root })
 	titleLabel = Components.label({ Text = "", Font = F.Title, TextSize = 58, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 70), Position = UDim2.fromOffset(0, 26), Parent = panel })
 	subtitleLabel = Components.label({ Text = "", Font = F.Body, TextSize = 16, TextColor3 = C.TextDim, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, -60, 0, 24), Position = UDim2.fromOffset(30, 96), Parent = panel })
 	statsRow = create("Frame", { Size = UDim2.new(1, -60, 0, 80), Position = UDim2.fromOffset(30, 140), BackgroundTransparency = 1, Parent = panel })
@@ -50,6 +52,9 @@ function ResultsUI.build(parent: Frame)
 	Components.label({ Text = "CREW", Font = F.Heading, TextSize = 13, TextColor3 = C.TextDim, Size = UDim2.new(1, -60, 0, 18), Position = UDim2.fromOffset(30, 240), Parent = panel })
 	playersFrame = create("Frame", { Size = UDim2.new(1, -60, 0, 220), Position = UDim2.fromOffset(30, 262), BackgroundTransparency = 1, Parent = panel })
 	Components.list(6).Parent = playersFrame
+	-- team upgrade vote (between shifts)
+	upgradeRow = create("Frame", { Size = UDim2.new(1, -60, 0, 90), Position = UDim2.new(0, 30, 1, -184), BackgroundTransparency = 1, Parent = panel })
+	Components.list(10, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Center).Parent = upgradeRow
 	rewardLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 18, TextColor3 = C.Amber, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 26), Position = UDim2.new(0, 0, 1, -82), Parent = panel })
 	footerLabel = Components.label({ Text = "", Font = F.Body, TextSize = 14, TextColor3 = C.TextDim, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 22), Position = UDim2.new(0, 0, 1, -48), Parent = panel })
 end
@@ -87,9 +92,9 @@ function ResultsUI.show(payload: any)
 		titleLabel.TextColor3 = C.White
 		subtitleLabel.Text = if payload.frenzy then "You made it... barely. It was enraged." else "The crew clocked out. For now."
 		statCard(statsRow, "PRODUCTS", string.format("%d/%d", payload.collected, payload.quota), 1)
-		statCard(statsRow, "LIVES LOST", tostring(payload.livesLost), 2)
-		statCard(statsRow, "TIME", Format.time(payload.time), 3)
-		statCard(statsRow, "NEXT QUOTA", tostring(payload.nextQuota), 4)
+		statCard(statsRow, "SURVIVORS", string.format("%d/%d", payload.survivors or 0, payload.crew or 0), 2)
+		statCard(statsRow, "LIVES LOST", tostring(payload.livesLost), 3)
+		statCard(statsRow, "TIME", Format.time(payload.time), 4)
 		AudioPlayer.play("DayComplete", nil, nil, AudioPlayer.Groups.UI)
 	elseif kind == "Victory" then
 		titleLabel.Text = "YOU SURVIVED THE NIGHT SHIFT"
@@ -113,6 +118,27 @@ function ResultsUI.show(payload: any)
 	for i, entry in payload.players or {} do
 		playerRow(entry, i, payload.tokens)
 	end
+	for _, child in upgradeRow:GetChildren() do
+		if child:IsA("TextButton") or child:IsA("Frame") then
+			child:Destroy()
+		end
+	end
+	local voted: TextButton? = nil
+	for i, upgrade in payload.upgrades or {} do
+		local b
+		b = Components.button({ text = upgrade.name, size = UDim2.fromOffset(220, 40), textSize = 13, layoutOrder = i, parent = upgradeRow, onClick = function()
+			Net.fire("VoteUpgrade", upgrade.id)
+			if voted then
+				Components.setButtonText(voted, (voted:GetAttribute("UpgradeName") :: string))
+			end
+			voted = b
+			Components.setButtonText(b, "✓ " .. upgrade.name)
+		end })
+		b:SetAttribute("UpgradeName", upgrade.name)
+		local desc = Components.label({ Text = upgrade.description, Font = F.Body, TextSize = 11, TextColor3 = C.TextDim, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 40), Position = UDim2.new(0, 0, 1, 4), Parent = b })
+		local _ = desc
+	end
+	upgradeRow.Visible = payload.upgrades ~= nil and #payload.upgrades > 0
 	local myReward = payload.tokens and payload.tokens[tostring(Players.LocalPlayer.UserId)]
 	rewardLabel.Text = if myReward and myReward > 0 then string.format("+%d NIGHT TOKENS", myReward) else ""
 	root.Visible = true
@@ -125,7 +151,7 @@ function ResultsUI.show(payload: any)
 			if token ~= countdownToken then
 				return
 			end
-			footerLabel.Text = if kind == "Day" then string.format("Day %d begins in %d...", payload.nextDay, remaining) else string.format("Returning to the parking lot in %d...", remaining)
+			footerLabel.Text = if kind == "Day" then string.format("Vote for a crew upgrade · shift %d (%d products) begins in %d...", payload.nextDay, payload.nextQuota or 0, remaining) else string.format("Returning to the parking lot in %d...", remaining)
 			task.wait(1)
 		end
 		if token == countdownToken then

@@ -60,6 +60,7 @@ local function roomSummary(room: RoomLogic.Room)
 		players = #room.members,
 		max = GameConfig.MaxPlayersPerRoom,
 		difficulty = room.difficulty,
+		mode = room.mode,
 		status = room.status,
 	}
 end
@@ -143,7 +144,7 @@ local function launch(room: RoomLogic.Room)
 		end
 		local options = Instance.new("TeleportOptions")
 		options.ShouldReserveServer = true
-		options:SetTeleportData({ difficulty = room.difficulty, expected = expected, roomCode = room.code })
+		options:SetTeleportData({ difficulty = room.difficulty, mode = room.mode, expected = expected, roomCode = room.code })
 		local ok, err = pcall(function()
 			TeleportService:TeleportAsync(GameConfig.GamePlaceId, members, options)
 		end)
@@ -174,6 +175,7 @@ local function launch(room: RoomLogic.Room)
 	end
 	registry:setStatus(room, "Launching")
 	local difficulty = room.difficulty
+	local modeId = room.mode
 	registry:dissolve(room)
 	local index = table.find(queue, room)
 	if index then
@@ -182,7 +184,7 @@ local function launch(room: RoomLogic.Room)
 	broadcast()
 	Net.fireClients("Transition", members, "CLOCKING IN", "Your shift is about to begin...", 3)
 	task.wait(1.4)
-	if not S.GameManager:StartMatch(members, difficulty) then
+	if not S.GameManager:StartMatch(members, difficulty, modeId) then
 		for _, member in members do
 			notify(member, "Could not start the shift.", "danger")
 			S.GameManager:SendToLobby(member)
@@ -311,6 +313,18 @@ handlers.Difficulty = function(player, payload)
 	local ok, err = registry:setDifficulty(player, payload.difficulty)
 	if not ok then
 		notify(player, err or "Cannot change difficulty", "danger")
+	end
+end
+
+handlers.Mode = function(player, payload)
+	if type(payload) ~= "table" then
+		return
+	end
+	local ok, err = registry:setMode(player, payload.mode, function(m)
+		return type(m) == "string" and GameConfig.Modes[m] ~= nil
+	end)
+	if not ok then
+		notify(player, err or "Cannot change mode", "danger")
 	end
 end
 

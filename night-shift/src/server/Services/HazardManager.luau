@@ -234,8 +234,33 @@ function HazardManager:SetShutter(model: Model, closed: boolean)
 	end
 end
 
+local warehouseSealed = false
+
+-- Chapter 1: the warehouse is closed off (roll-down shutters on every way in)
+function HazardManager:SetWarehouseSealed(sealed: boolean)
+	warehouseSealed = sealed
+	for _, shutter in S.Layout.shutters do
+		if shutter:GetAttribute("SealsWarehouse") then
+			if sealed then
+				self:SetShutter(shutter, true)
+			elseif shutter:GetAttribute("SealOnly") then
+				self:SetShutter(shutter, false)
+			end
+		end
+	end
+end
+
+function HazardManager:IsWarehouseSealed(): boolean
+	return warehouseSealed
+end
+
 function HazardManager:CloseRandomShutters(count: number): number
-	local list = table.clone(S.Layout.shutters)
+	local list = {}
+	for _, shutter in S.Layout.shutters do
+		if not shutter:GetAttribute("SealOnly") and shutter:GetAttribute("Closed") ~= true then
+			table.insert(list, shutter)
+		end
+	end
 	local closed = 0
 	for _ = 1, math.min(count, #list) do
 		local shutter = table.remove(list, rng:NextInteger(1, #list)) :: Model

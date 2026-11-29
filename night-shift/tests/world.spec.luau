@@ -191,7 +191,7 @@ end)
 
 T.test("interactables exist", function()
 	T.ok(layout.clockOut and layout.breaker)
-	T.ok(#layout.shutters == 4)
+	T.ok(#layout.shutters == 8, "shutters: " .. #layout.shutters)
 	T.ok(#layout.canStacks > 0 and #layout.glassPatches > 0 and #layout.puddles > 0)
 	T.ok(#layout.batterySpawns >= 5)
 end)

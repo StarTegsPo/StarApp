@@ -90,7 +90,7 @@ local function step(dt: number)
 				end
 			end
 			if moveMode ~= "Sprint" and (st.mode ~= "Run" or st.exhausted or not moving) then
-				st.stamina = math.min(M.StaminaMax, st.stamina + M.StaminaRegen * dt * (if st.mode == "Sneak" then 1.3 else 1) * S.ClassService:Mod(player, "staminaRegen", 1))
+				st.stamina = math.min(M.StaminaMax, st.stamina + M.StaminaRegen * dt * (if st.mode == "Sneak" then 1.3 else 1) * S.ClassService:Mod(player, "staminaRegen", 1) * S.UpgradeService:Mod("staminaRegen", 1))
 			end
 			if st.exhausted and st.stamina >= M.ExhaustedThreshold then
 				st.exhausted = false

@@ -22,6 +22,7 @@ Net.Events = {
 	"ExitHide",
 	"HoldBreath", -- (holding: boolean) while hidden
 	"SelectClass", -- (classId) lobby only
+	"VoteUpgrade", -- (upgradeId) during the results screen
 	"CartAction", -- ("Release")
 	"SaveSettings", -- (settings table)
 	"LeaveMatch",

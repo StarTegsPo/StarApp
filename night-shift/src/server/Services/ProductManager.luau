@@ -20,6 +20,7 @@ local Quota = require(Shared.Util.Quota)
 local Net = require(Shared.Util.Net)
 local AudioPlayer = require(Shared.Util.AudioPlayer)
 local MatchState = require(script.Parent.MatchState)
+local MapLayout = require(Shared.Config.MapLayout)
 local ProductModels = require(script.Parent.Parent.World.ProductModels)
 
 local ProductManager = {}
@@ -201,6 +202,8 @@ end
 ----------------------------------------------------------------------
 -- spawning
 ----------------------------------------------------------------------
+local excludeWarehouse = false -- Chapter 1: the warehouse is sealed
+
 local function spawnPoints(department: string): { Attachment }
 	local root = workspace:FindFirstChild("ProductSpawns")
 	local anchor = root and root:FindFirstChild(department)
@@ -210,6 +213,12 @@ local function spawnPoints(department: string): { Attachment }
 	local list = {}
 	for _, child in anchor:GetChildren() do
 		if child:IsA("Attachment") then
+			if excludeWarehouse then
+				local zone = MapLayout.zoneAt(child.WorldPosition)
+				if zone and zone.id == "Warehouse" then
+					continue
+				end
+			end
 			table.insert(list, child)
 		end
 	end
@@ -218,10 +227,23 @@ end
 
 local usedSpawns: { [Attachment]: boolean } = {}
 
-local function takeSpawn(department: string, allowWarehouse: boolean): Attachment?
+local function freeCount(department: string): number
+	local n = 0
+	for _, attachment in spawnPoints(department) do
+		if not usedSpawns[attachment] then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function takeSpawn(department: string, allowStock: boolean): Attachment?
 	local candidates = spawnPoints(department)
-	if allowWarehouse and rng:NextNumber() < 0.28 then
-		candidates = spawnPoints("Any")
+	if allowStock and rng:NextNumber() < 0.28 then
+		local stock = spawnPoints("Any")
+		if #stock > 0 then
+			candidates = stock
+		end
 	end
 	for _ = 1, 40 do
 		if #candidates == 0 then
@@ -288,8 +310,9 @@ function ProductManager:Clear()
 	end
 end
 
-function ProductManager:StartDay(totalQuota: number)
+function ProductManager:StartDay(totalQuota: number, sealWarehouse: boolean?)
 	self:Clear()
+	excludeWarehouse = sealWarehouse == true
 	carted = {}
 	delivered = {}
 	carried = {}
@@ -307,43 +330,67 @@ function ProductManager:StartDay(totalQuota: number)
 		end
 	end
 	required = Quota.generate(totalQuota, ids, rng, nil)
-	requiredById = {}
-	for _, entry in required do
-		requiredById[entry.id] = entry.need
-	end
-	-- needed products + extra copies so players can choose the safest one
-	for _, entry in required do
-		local product = ProductConfig.get(entry.id) :: ProductConfig.Product
-		local copies = entry.need + math.max(1, math.ceil(entry.need * GameConfig.ExtraProductRatio))
-		local spawned = 0
-		for _ = 1, copies do
-			local attachment = takeSpawn(product.department, true)
-			if attachment then
-				createProduct(product, attachment.WorldCFrame, true)
-				spawned += 1
-			end
-		end
-		-- guarantee: never require more copies than exist in the store
-		while spawned < entry.need do
-			local attachment = takeSpawn("Any", false)
+	local function place(product: ProductConfig.Product, count: number, allowStock: boolean): number
+		local placed = 0
+		for _ = 1, count do
+			local attachment = takeSpawn(product.department, allowStock) or takeSpawn("Any", false)
 			if not attachment then
 				break
 			end
 			createProduct(product, attachment.WorldCFrame, true)
-			spawned += 1
+			placed += 1
 		end
-		if spawned < entry.need then
-			warn(string.format("[ProductManager] only %d/%d %s could be placed - lowering the requirement", spawned, entry.need, entry.id))
-			entry.need = math.max(0, spawned)
-			requiredById[entry.id] = entry.need
+		return placed
+	end
+	-- 1) guarantee the required copies of every entry; if a type runs out of
+	--    space, the missing amount moves to another type that has room, so the
+	--    TOTAL shown to the players always equals the real requirement
+	local i = 1
+	while i <= #required do
+		local entry = required[i]
+		local product = ProductConfig.get(entry.id) :: ProductConfig.Product
+		local placed = place(product, entry.need, true)
+		if placed < entry.need then
+			local missing = entry.need - placed
+			entry.need = placed
+			local replacement: ProductConfig.Product? = nil
+			for _, candidate in ProductConfig.List do
+				local inList = false
+				for _, e in required do
+					if e.id == candidate.id then
+						inList = true
+					end
+				end
+				if not inList and freeCount(candidate.department) >= missing then
+					replacement = candidate
+					break
+				end
+			end
+			if replacement then
+				warn(string.format("[ProductManager] %s had no room for %d more; replaced by %s", entry.id, missing, replacement.id))
+				table.insert(required, { id = replacement.id, need = missing })
+			else
+				warn(string.format("[ProductManager] CRITICAL: could not place %d x %s anywhere", missing, entry.id))
+			end
+		end
+		i += 1
+	end
+	for idx = #required, 1, -1 do
+		if required[idx].need <= 0 then
+			table.remove(required, idx)
 		end
 	end
-	-- drop entries that could not be placed at all
-	for i = #required, 1, -1 do
-		if required[i].need <= 0 then
-			requiredById[required[i].id] = nil
-			table.remove(required, i)
-		end
+	table.sort(required, function(a, b)
+		return a.id < b.id
+	end)
+	requiredById = {}
+	for _, entry in required do
+		requiredById[entry.id] = entry.need
+	end
+	-- 2) extra copies so players can choose the safest one (best effort)
+	for _, entry in required do
+		local product = ProductConfig.get(entry.id) :: ProductConfig.Product
+		place(product, math.max(1, math.ceil(entry.need * GameConfig.ExtraProductRatio)), true)
 	end
 	-- decoys: products that are NOT on the list (no prompt, no marker)
 	for _ = 1, GameConfig.DecoyProducts do
@@ -415,6 +462,10 @@ function ProductManager:TryPickup(player: Player, uid: string)
 		return
 	end
 	if not S.GameManager:IsPlayerActive(player) or player:GetAttribute("Hidden") then
+		return
+	end
+	if not S.RoundManager:CanShop() then
+		Net.fireClient("Notify", player, "The shift hasn't started yet.", "info", 2)
 		return
 	end
 	local root = S.CharacterService:GetRoot(player)

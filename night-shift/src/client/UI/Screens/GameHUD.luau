@@ -56,6 +56,9 @@ local spectateLabel: TextLabel
 local statusLabel: TextLabel
 local objectiveLabel: TextLabel
 local intelLabel: TextLabel
+local evacCard: Frame
+local evacLabel: TextLabel
+local evacFill: Frame
 local classBadge: TextLabel
 local objectiveCard: Frame
 local listBar: Frame
@@ -185,6 +188,11 @@ function GameHUD.build(parent: Frame)
 	breathFill = bar(breathCard, UDim2.fromOffset(14, 28), UDim2.new(1, -28, 0, 8), C.White)
 	breathHint = Components.label({ Text = "", Font = F.Bold, TextSize = 12, TextColor3 = C.Amber, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 16), Position = UDim2.fromOffset(0, 42), Parent = breathCard })
 
+	-- EVACUATION (team must gather at the exit) ----------------------------
+	evacCard = card({ Size = UDim2.fromOffset(420, 70), Position = UDim2.new(0.5, 0, 0, 118), AnchorPoint = Vector2.new(0.5, 0), Visible = false, Parent = root })
+	evacLabel = Components.label({ Text = "", Font = F.Heading, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, -24, 0, 34), Position = UDim2.fromOffset(12, 6), Parent = evacCard })
+	evacFill = bar(evacCard, UDim2.fromOffset(16, 48), UDim2.new(1, -32, 0, 8), C.Green)
+
 	-- CAPTIONS (accessibility) ---------------------------------------------
 	captionHolder = create("Frame", { Size = UDim2.fromOffset(520, 120), Position = UDim2.new(0.5, 0, 1, -240), AnchorPoint = Vector2.new(0.5, 1), BackgroundTransparency = 1, Parent = parent })
 	local captionList = Components.list(4, Enum.FillDirection.Vertical, Enum.HorizontalAlignment.Center)
@@ -222,6 +230,10 @@ function GameHUD.updateTimer()
 		timerLabel.TextColor3 = if left <= 60 then C.RedBright elseif left <= 120 then C.Amber else C.White
 	end
 	local status = {}
+	local stage = ClientState.match("Stage")
+	if stage and stage ~= "None" and stage ~= "" then
+		table.insert(status, string.upper(stage))
+	end
 	if ClientState.match("PowerOn") == false then
 		table.insert(status, "NO POWER")
 	end
@@ -299,6 +311,24 @@ function GameHUD.updateList()
 	else
 		listStatus.Text = "Products count once scanned in a checkout lane"
 		listStatus.TextColor3 = C.TextFaint
+	end
+end
+
+function GameHUD.updateEvacuation()
+	local stage = ClientState.match("Stage")
+	evacCard.Visible = stage == "Escape"
+	if not evacCard.Visible then
+		return
+	end
+	local progress = ClientState.match("EvacProgress") or 0
+	local outside = ClientState.match("EvacOutside") or 0
+	evacFill.Size = UDim2.fromScale(math.clamp(progress, 0, 1), 1)
+	if outside > 0 then
+		evacLabel.Text = string.format("GET TO THE EXIT · %d crew member%s still outside", outside, if outside == 1 then " is" else "s are")
+		evacLabel.TextColor3 = C.Amber
+	else
+		evacLabel.Text = "EVERYONE IS HERE · HOLD POSITION..."
+		evacLabel.TextColor3 = C.Green
 	end
 end
 
@@ -562,6 +592,7 @@ function GameHUD.setVisible(visible: boolean)
 		GameHUD.updateTimer()
 		GameHUD.updateList()
 		GameHUD.updateObjective()
+		GameHUD.updateEvacuation()
 		GameHUD.updateClass()
 		GameHUD.updateBreath()
 		GameHUD.updateHands()
@@ -588,6 +619,9 @@ function GameHUD.connect()
 			GameHUD.updateList()
 		elseif attribute == "Objective" then
 			GameHUD.updateObjective()
+		elseif attribute == "Stage" or attribute == "EvacProgress" or attribute == "EvacOutside" then
+			GameHUD.updateEvacuation()
+			GameHUD.updateTimer()
 		end
 	end)
 	for _, attribute in { "Lives", "MaxLives" } do

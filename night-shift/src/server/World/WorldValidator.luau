@@ -38,6 +38,34 @@ function WorldValidator.validate(layout: any): (boolean, { string })
 			need(count >= 12, string.format("department %s has only %d spawn points", dept, count))
 		end
 	end
+	-- every game mode must fit its BIGGEST quota (hardest difficulty) in the
+	-- areas it actually uses (Chapter 1 seals the warehouse)
+	if spawnRoot then
+		local MapLayout = require(Shared.Config.MapLayout)
+		local DifficultyConfig = require(Shared.Config.DifficultyConfig)
+		local maxMultiplier = 1
+		for _, preset in DifficultyConfig.Presets do
+			maxMultiplier = math.max(maxMultiplier, preset.quotaMultiplier)
+		end
+		for _, mode in GameConfig.Modes do
+			local total = 0
+			for _, anchor in spawnRoot:GetChildren() do
+				for _, attachment in anchor:GetChildren() do
+					if attachment:IsA("Attachment") then
+						local zone = MapLayout.zoneAt(attachment.WorldPosition)
+						if not (mode.sealWarehouse and zone and zone.id == "Warehouse") then
+							total += 1
+						end
+					end
+				end
+			end
+			for dayIndex, day in mode.days do
+				local quota = math.floor(day.quota * maxMultiplier + 0.5)
+				local needed = math.ceil(quota * (1 + GameConfig.ExtraProductRatio)) + GameConfig.DecoyProducts
+				need(total >= needed * 1.5, string.format("mode %s day %d: %d usable spawn points for %d products", mode.id, dayIndex, total, needed))
+			end
+		end
+	end
 	return #problems == 0, problems
 end
 

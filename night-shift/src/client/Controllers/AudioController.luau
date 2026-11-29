@@ -188,8 +188,12 @@ local function step(dt: number)
 	if layers.Ambient then
 		layers.Ambient.target = if inMatch then 1 - danger * 0.5 else 0
 	end
+	-- music follows the shift: calm while shopping, a slow build in Tension,
+	-- the hunt layer after the blackout, danger on top of everything
+	local stageName = ClientState.match("Stage") or ""
+	local stageFloor = if stageName == "Tension" then 0.35 elseif stageName == "Hunt" or stageName == "Escape" then 0.55 else 0
 	if layers.Tension then
-		layers.Tension.target = if inMatch then math.clamp(danger * 1.6, 0, 1) else 0
+		layers.Tension.target = if inMatch then math.clamp(math.max(stageFloor, danger * 1.6), 0, 1) else 0
 	end
 	if layers.Chase then
 		layers.Chase.target = if inMatch and (state == "CHASE" or state == "ATTACK") then math.clamp(danger * 2, 0.2, 1) else 0

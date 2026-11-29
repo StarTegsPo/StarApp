@@ -122,6 +122,7 @@ local ORDER = {
 	"MonsterAI",
 	"EventManager",
 	"NoteManager",
+	"UpgradeService",
 	"RoundManager",
 	"GameManager",
 	"LobbyManager",

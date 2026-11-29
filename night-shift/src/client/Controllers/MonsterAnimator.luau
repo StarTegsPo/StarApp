@@ -91,7 +91,10 @@ local function animate(rig: Rig, dt: number)
 		rig.stateTime = os.clock()
 	end
 	local t = os.clock()
-	local since = t - rig.stateTime
+	-- state-bound moments (attack swing, grab) use the SERVER clock so every
+	-- client shows the swing at the same time; fallback: local state change
+	local serverStart = rig.model:GetAttribute("StateStarted")
+	local since = if typeof(serverStart) == "number" then math.max(0, workspace:GetServerTimeNow() - serverStart) else t - rig.stateTime
 	local v = rig.root.AssemblyLinearVelocity
 	local speed = Vector3.new(v.X, 0, v.Z).Magnitude
 	local moving = math.clamp(speed / 10, 0, 1.6)

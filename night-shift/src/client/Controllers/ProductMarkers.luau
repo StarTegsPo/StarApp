@@ -12,6 +12,7 @@ local RunService = game:GetService("RunService")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local UIConfig = require(Shared.Config.UIConfig)
 local ProductConfig = require(Shared.Config.ProductConfig)
+local ClassConfig = require(Shared.Config.ClassConfig)
 local Net = require(Shared.Util.Net)
 local ClientState = require(script.Parent.Parent.ClientState)
 local Components = require(script.Parent.Parent.UI.Components)
@@ -68,7 +69,7 @@ local function animateHighlights(dt: number)
 		neededHighlight.OutlineTransparency = 1 - fade * (0.85 + pulse * 0.15)
 		neededHighlight.FillTransparency = 1 - fade * (0.12 + pulse * 0.3)
 		-- the Scout class sees the outlines through shelves
-		neededHighlight.DepthMode = if Players.LocalPlayer:GetAttribute("Class") == "Scout" then Enum.HighlightDepthMode.AlwaysOnTop else Enum.HighlightDepthMode.Occluded
+		neededHighlight.DepthMode = if ClassConfig.mod(Players.LocalPlayer:GetAttribute("Class"), "xray", false) then Enum.HighlightDepthMode.AlwaysOnTop else Enum.HighlightDepthMode.Occluded
 	end
 	for _, h in cartHighlights do
 		h.Enabled = fade > 0.02
@@ -134,7 +135,7 @@ local function update()
 			continue
 		end
 		local d = (handle.Position - origin).Magnitude
-		local range = MARKER_RANGE * (if Players.LocalPlayer:GetAttribute("Class") == "Scout" then 2 else 1)
+		local range = MARKER_RANGE * ClassConfig.mod(Players.LocalPlayer:GetAttribute("Class"), "markerRange", 1) * (ClientState.match("UpgradeMarkerRange") or 1)
 		marker.gui.MaxDistance = range
 		marker.gui.Enabled = inGame and needed and d <= range
 		if marker.gui.Enabled then

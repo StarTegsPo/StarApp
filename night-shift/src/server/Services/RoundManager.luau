@@ -1,14 +1,24 @@
 --!strict
--- RoundManager: runs ONE in-game day (a "shift").
---   Intro (title card, everyone placed at the entrance) ->
---   Day   (find products, load carts, survive) ->
---   ends when the team clocks out with the quota complete (success) or when
---   every player is dead (defeat). When the day timer runs out the monster
---   enters FRENZY (faster, better hearing) - the day continues.
+-- RoundManager: runs ONE shift. Every phase is its own state, published as
+-- MatchState.Stage so all systems / clients agree on where the shift is.
+--
+--   Chapter 1 (phased):
+--     Preparation  crew at the entrance, list + class visible, no pickups yet
+--     Shopping     store lit and calm, the creature is NOT in the store
+--     Tension      cues: unstable lights, distant sounds, warnings
+--     Hunt         blackout - emergency lights only, the creature hunts by sound
+--     Escape       list scanned -> the whole surviving crew must gather in the
+--                  exit zone at the entrance and stay there to end the shift
+--   Endless (classic): Shopping with the creature awake from the start,
+--     random events; Escape works the same (team evacuation).
+--
+-- A day ends with "Complete" (evacuated), "Defeat" (everyone dead) or
+-- "Abandoned" (everyone left). When the day timer runs out the creature
+-- enters FRENZY - the shift continues.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local GameConfig = require(Shared.Config.GameConfig)
-local NoiseConfig = require(Shared.Config.NoiseConfig)
+local MapLayout = require(Shared.Config.MapLayout)
 local Quota = require(Shared.Util.Quota)
 local Net = require(Shared.Util.Net)
 local AudioPlayer = require(Shared.Util.AudioPlayer)
@@ -17,9 +27,9 @@ local MatchState = require(script.Parent.MatchState)
 local RoundManager = {}
 local S: any
 
-local clockPrompt: ProximityPrompt? = nil
-local clockedOutBy: Player? = nil
 local dayRunning = false
+local stage = "None"
+local evacuationProgress = 0
 
 export type DayResult = {
 	result: string, -- "Complete" | "Defeat" | "Abandoned"
@@ -28,23 +38,40 @@ export type DayResult = {
 	quota: number,
 	collected: number,
 	livesLost: number,
+	survivors: number,
 	players: { any },
 	frenzy: boolean,
 }
 
-function RoundManager:OnQuotaComplete()
-	if not dayRunning then
+local function setStage(newStage: string)
+	if stage == newStage then
 		return
 	end
-	-- ESCAPE: the list is done, now get to the time clock. Final lighting,
-	-- and the creature is restless until the crew clocks out.
+	stage = newStage
+	MatchState.set("Stage", newStage)
+	S.EventManager:Broadcast("Stage", { stage = newStage })
+end
+
+function RoundManager:GetStage(): string
+	return stage
+end
+
+-- pickups are allowed once shopping started (not during Preparation)
+function RoundManager:CanShop(): boolean
+	return dayRunning and stage ~= "Preparation"
+end
+
+function RoundManager:OnQuotaComplete()
+	if not dayRunning or stage == "Escape" then
+		return
+	end
+	-- ESCAPE: the list is done. Final lighting; the creature stays restless
+	-- until the crew is out.
+	setStage("Escape")
 	MatchState.set("Escape", true)
 	S.EventManager:SetLightFlag("final", true)
 	S.MonsterAI:SetModifier("restless", true)
-	if clockPrompt then
-		clockPrompt.Enabled = true
-	end
-	Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "QUOTA COMPLETE - clock out at the TIME CLOCK by the entrance!", "success", 6)
+	Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "LIST COMPLETE - EVERYONE back to the EXIT by the entrance!", "success", 6)
 	S.EventManager:Broadcast("QuotaComplete", {})
 end
 
@@ -81,70 +108,156 @@ local function placePlayers(players: { Player })
 	end
 end
 
-function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?): DayResult
-	tension = tension or 0
-	local dayConfig = GameConfig.Days[dayIndex]
-	local quota = Quota.scaled(dayConfig.quota, difficulty.quotaMultiplier)
-	local dayLength = math.floor(dayConfig.time * difficulty.timeMultiplier)
-	local players = S.GameManager:GetMatchPlayers()
-
-	-- INTRO -------------------------------------------------------------
-	MatchState.set("Phase", "Intro")
-	MatchState.set("Day", dayIndex)
-	MatchState.set("MaxDays", #GameConfig.Days)
-	MatchState.set("Frenzy", false)
-	MatchState.set("TimeLeft", dayLength)
-	MatchState.set("DayTime", dayLength)
-	clockedOutBy = nil
-	if clockPrompt then
-		clockPrompt.Enabled = false
+-- Team evacuation: every living, connected crew member must stand in the exit
+-- zone; then a short countdown runs. Leaving the zone resets it.
+-- Returns (allInside, outsideCount).
+function RoundManager:EvacuationStatus(): (boolean, number)
+	local alive = S.GameManager:GetAlivePlayers()
+	if #alive == 0 then
+		return false, 0
 	end
-	S.HealthManager:ResetDayCounters()
-	S.NoiseManager:ResetPeaks()
-	S.HidingManager:ExitAll()
-	S.HazardManager:ResetForDay()
-	S.CartManager:SpawnForDay(#players)
-	S.ProductManager:StartDay(quota)
-	local spawnProblems = S.ProductManager:VerifySpawned()
-	if #spawnProblems > 0 then
-		warn("[RoundManager] product placement problems: " .. table.concat(spawnProblems, "; "))
+	local outside = 0
+	for _, player in alive do
+		local root = S.CharacterService:GetRoot(player)
+		if not root or not MapLayout.inExit(root.Position) or player:GetAttribute("Hidden") then
+			outside += 1
+		end
 	end
-	S.FlashlightManager:SpawnBatteries(math.max(1, math.floor(GameConfig.BatteriesPerDay * (difficulty.batteryMultiplier or 1) + 0.5)))
-	S.HidingManager:SetAvailableFraction(difficulty.hideSpotFraction or 1)
-	S.NoteManager:SpawnForDay(players)
-	S.EventManager:StartDay(dayIndex, dayConfig, dayLength, difficulty, tension)
-	MatchState.set("Escape", false)
-	MatchState.set("Tension", tension)
+	return outside == 0, outside
+end
 
-	local subtitle = string.format("Collect %d products · %s", quota, difficulty.displayName)
-	Net.fireClients("Transition", players, "DAY " .. dayIndex, subtitle, GameConfig.IntroSeconds)
-	task.wait(1.2) -- screen is black now
-	placePlayers(players)
-	task.wait(math.max(0, GameConfig.IntroSeconds - 1.2))
+function RoundManager:IsInSafeZone(player: Player): boolean
+	if stage ~= "Escape" then
+		return false
+	end
+	local root = S.CharacterService:GetRoot(player)
+	return root ~= nil and MapLayout.inExit(root.Position)
+end
 
-	-- DAY ---------------------------------------------------------------
-	dayRunning = true
-	MatchState.set("Phase", "Day")
+local function spawnHunter(dayIndex: number, difficulty: any, tension: number, players: { Player })
+	-- the creature appears as far as possible from where the crew currently is
 	local avoid = {}
-	for _, cf in S.Layout.playerSpawns do
-		table.insert(avoid, cf.Position)
+	for _, player in players do
+		local root = S.CharacterService:GetRoot(player)
+		if root then
+			table.insert(avoid, root.Position)
+		end
+	end
+	if #avoid == 0 then
+		for _, cf in S.Layout.playerSpawns do
+			table.insert(avoid, cf.Position)
+		end
 	end
 	-- dynamic tension: a crew that breezes through the nights meets a sharper hunter
 	local tuned = table.clone(difficulty)
 	tuned.monsterSpeedMultiplier = difficulty.monsterSpeedMultiplier * (1 + tension * 0.25)
 	tuned.hearingMultiplier = difficulty.hearingMultiplier * (1 + tension * 0.3)
 	S.MonsterAI:Spawn(dayIndex, tuned, avoid)
-	local pressured = false
-	S.EventManager:Broadcast("DayStart", { day = dayIndex })
+end
 
+function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?, modeId: string?): DayResult
+	local t0 = tension or 0
+	local mode = GameConfig.mode(modeId)
+	local dayConfig = mode.days[dayIndex]
+	local dayLength = math.floor(dayConfig.time * difficulty.timeMultiplier)
+	local players = S.GameManager:GetMatchPlayers()
+
+	-- INTRO -------------------------------------------------------------
+	MatchState.set("Phase", "Intro")
+	MatchState.set("Mode", mode.id)
+	MatchState.set("Day", dayIndex)
+	MatchState.set("MaxDays", #mode.days)
+	MatchState.set("Frenzy", false)
+	MatchState.set("TimeLeft", dayLength)
+	MatchState.set("DayTime", dayLength)
+	MatchState.set("Escape", false)
+	MatchState.set("Tension", t0)
+	MatchState.set("EvacProgress", 0)
+	MatchState.set("EvacOutside", 0)
+	evacuationProgress = 0
+	S.HealthManager:ResetDayCounters()
+	S.NoiseManager:ResetPeaks()
+	S.HidingManager:ExitAll()
+	S.HazardManager:ResetForDay()
+	S.HazardManager:SetWarehouseSealed(mode.sealWarehouse == true)
+	S.CartManager:SpawnForDay(#players)
+	S.ProductManager:StartDay(Quota.scaled(dayConfig.quota, difficulty.quotaMultiplier), mode.sealWarehouse == true)
+	-- the shown quota is ALWAYS the real requirement (ProductManager may swap
+	-- product types to guarantee placement, never lower the count silently)
+	local quota = S.ProductManager:QuotaTotal()
+	local spawnProblems = S.ProductManager:VerifySpawned()
+	if #spawnProblems > 0 then
+		warn("[RoundManager] product placement problems: " .. table.concat(spawnProblems, "; "))
+	end
+	local batteries = GameConfig.BatteriesPerDay * (difficulty.batteryMultiplier or 1) + S.UpgradeService:Mod("extraBatteries", 0)
+	S.FlashlightManager:SpawnBatteries(math.max(1, math.floor(batteries + 0.5)))
+	S.HidingManager:SetAvailableFraction(math.min(1, (difficulty.hideSpotFraction or 1) + S.UpgradeService:Mod("hideSpots", 0)))
+	S.NoteManager:SpawnForDay(players)
+	S.EventManager:StartDay(dayIndex, dayConfig, dayLength, difficulty, t0, mode)
+
+	local subtitle = string.format("Collect %d products · %s", quota, difficulty.displayName)
+	Net.fireClients("Transition", players, string.format("SHIFT %d / %d", dayIndex, #mode.days), subtitle, GameConfig.IntroSeconds)
+	task.wait(1.2) -- screen is black now
+	placePlayers(players)
+	task.wait(math.max(0, GameConfig.IntroSeconds - 1.2))
+
+	-- ACTIVE SHIFT ------------------------------------------------------
+	dayRunning = true
+	MatchState.set("Phase", "Day")
+	S.EventManager:Broadcast("DayStart", { day = dayIndex })
 	local started = os.clock()
+	local stageStarted = started
+	if mode.phased then
+		setStage("Preparation")
+		Net.fireClients("Notify", players, "Read the list, pick your roles, grab a cart. The shift starts soon.", "info", 6)
+	else
+		setStage("Shopping")
+		spawnHunter(dayIndex, difficulty, t0, players)
+	end
+
 	local lastSecond = -1
 	local frenzy = false
+	local pressured = false
 	local result = "Complete"
+	local lastTick = os.clock()
 	while true do
 		task.wait(0.25)
-		local elapsed = os.clock() - started
+		local now = os.clock()
+		local dt = now - lastTick
+		lastTick = now
+		local elapsed = now - started
+		local inStage = now - stageStarted
 		local second = math.floor(elapsed)
+		local progress = if quota > 0 then (S.ProductManager:CollectedTotal() + S.ProductManager:InCartTotal()) / quota else 0
+
+		-- phase transitions (Chapter 1)
+		if mode.phased then
+			if stage == "Preparation" and inStage >= dayConfig.prep then
+				setStage("Shopping")
+				stageStarted = now
+				Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "The store is quiet. Find the products. Stay quiet anyway.", "info", 5)
+			elseif stage == "Shopping" and (inStage >= dayConfig.shopping or progress >= 0.5) then
+				setStage("Tension")
+				stageStarted = now
+				S.EventManager:SetLightFlag("tension", true)
+				S.EventManager:StartTensionCues()
+				Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "Something is moving in the back rooms...", "warning", 5)
+			elseif stage == "Tension" and (inStage >= dayConfig.tension or progress >= 0.75) then
+				setStage("Hunt")
+				stageStarted = now
+				S.EventManager:StopTensionCues()
+				S.EventManager:SetLightFlag("tension", false)
+				S.EventManager:Blackout()
+				task.delay(GameConfig.HuntGraceSeconds * 0.5, function()
+					if dayRunning and (stage == "Hunt" or stage == "Escape") and not S.MonsterAI:IsActive() then
+						spawnHunter(dayIndex, difficulty, t0, S.GameManager:GetAlivePlayers())
+						S.MonsterAI:SetGrace(GameConfig.HuntGraceSeconds * 0.5)
+						S.MonsterAI:SetModifier("restless", true)
+					end
+				end)
+			end
+		end
+
 		if second ~= lastSecond then
 			lastSecond = second
 			local timeLeft = math.max(0, dayLength - second)
@@ -152,17 +265,42 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 			if timeLeft == 0 and not frenzy then
 				frenzy = true
 				MatchState.set("Frenzy", true)
+				-- out of time: the hunt starts now if it hasn't yet
+				if not S.MonsterAI:IsActive() then
+					S.EventManager:Blackout()
+					spawnHunter(dayIndex, difficulty, t0, S.GameManager:GetAlivePlayers())
+					if stage ~= "Escape" then
+						setStage("Hunt")
+					end
+				end
 				S.MonsterAI:SetModifier("frenzy", true)
 				S.EventManager:Broadcast("Frenzy", {})
 				Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "YOU'RE OUT OF TIME. IT IS ENRAGED.", "danger", 5)
 			end
 			S.EventManager:Tick(elapsed)
-			-- in-day tension: ahead of schedule -> it gets restless early (once)
-			if not pressured and elapsed < dayLength * 0.35 and S.ProductManager:QuotaTotal() > 0 and S.ProductManager:CollectedTotal() + S.ProductManager:InCartTotal() >= S.ProductManager:QuotaTotal() * 0.6 then
+			-- Endless mode only: ahead of schedule -> it gets restless early (once)
+			if not mode.phased and not pressured and elapsed < dayLength * 0.35 and progress >= 0.6 then
 				pressured = true
 				S.EventManager:RunEvent("Restless", elapsed)
 			end
 		end
+
+		-- team evacuation
+		if stage == "Escape" then
+			local allInside, outside = self:EvacuationStatus()
+			if allInside then
+				evacuationProgress += dt
+			elseif evacuationProgress > 0 then
+				evacuationProgress = 0 -- someone left (or is still out there): restart
+			end
+			MatchState.set("EvacProgress", math.clamp(evacuationProgress / GameConfig.EvacuationSeconds, 0, 1))
+			MatchState.set("EvacOutside", outside)
+			if evacuationProgress >= GameConfig.EvacuationSeconds then
+				result = "Complete"
+				break
+			end
+		end
+
 		local current = S.GameManager:GetMatchPlayers()
 		if #current == 0 then
 			result = "Abandoned"
@@ -172,36 +310,43 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 			result = "Defeat"
 			break
 		end
-		if clockedOutBy and S.ProductManager:IsQuotaComplete() then
-			result = "Complete"
-			break
-		end
 	end
 	dayRunning = false
 	local elapsed = os.clock() - started
 
 	-- CLEANUP -----------------------------------------------------------
+	if result == "Complete" then
+		for _, player in S.GameManager:GetMatchPlayers() do
+			local root = S.CharacterService:GetRoot(player)
+			if root then
+				AudioPlayer.play("ClockOut", root)
+			end
+		end
+	end
+	setStage("None")
 	MatchState.set("Phase", if result == "Complete" then "Results" else "Defeat")
 	S.MonsterAI:Despawn()
 	S.EventManager:StopDay()
 	S.HidingManager:ExitAll()
-	if clockPrompt then
-		clockPrompt.Enabled = false
-	end
 	local playerStats = {}
 	local totalLivesLost = 0
+	local survivors = 0
 	for _, player in S.GameManager:GetMatchPlayers() do
 		local lost = S.HealthManager:LivesLostToday(player)
 		totalLivesLost += lost
+		local alive = player:GetAttribute("Alive") == true
+		if alive then
+			survivors += 1
+		end
 		table.insert(playerStats, {
 			name = player.DisplayName,
 			userId = player.UserId,
 			products = S.ProductManager:PickedBy(player),
 			livesLost = lost,
 			lives = player:GetAttribute("Lives") or 0,
-			alive = player:GetAttribute("Alive") == true,
+			alive = alive,
 			noisePeak = math.floor(S.NoiseManager:GetPeak(player)),
-			clockedOut = clockedOutBy == player,
+			class = player:GetAttribute("Class") or "Universal",
 		})
 		S.FlashlightManager:ForceOff(player)
 	end
@@ -217,6 +362,7 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 		quota = quota,
 		collected = collected,
 		livesLost = totalLivesLost,
+		survivors = survivors,
 		players = playerStats,
 		frenzy = frenzy,
 	}
@@ -227,31 +373,12 @@ function RoundManager:Init(services)
 end
 
 function RoundManager:Start()
-	local clock = S.Layout.clockOut :: BasePart
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.Name = "ClockOutPrompt"
-	prompt.ActionText = "Clock out"
-	prompt.ObjectText = "Time clock"
-	prompt.HoldDuration = 1.2
-	prompt.MaxActivationDistance = GameConfig.ClockOutRange
-	prompt.RequiresLineOfSight = false
-	prompt.Style = Enum.ProximityPromptStyle.Custom
-	prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
-	prompt.Enabled = false
-	prompt.Parent = clock
-	clockPrompt = prompt
-	prompt.Triggered:Connect(function(player)
-		if not dayRunning or not S.GameManager:IsPlayerActive(player) or not S.ProductManager:IsQuotaComplete() then
-			return
-		end
-		local root = S.CharacterService:GetRoot(player)
-		if not root or (root.Position - clock.Position).Magnitude > GameConfig.ClockOutRange + 4 then
-			return
-		end
-		clockedOutBy = player
-		AudioPlayer.play("ClockOut", clock)
-		S.NoiseManager:Emit(clock.Position, NoiseConfig.Impulses.ClockOut, player, "Interact")
-	end)
+	-- the time clock is now decoration + a landmark for the exit zone; the shift
+	-- ends by TEAM evacuation (see EvacuationStatus), never by one player
+	local clock = S.Layout.clockOut
+	if clock then
+		clock:SetAttribute("ExitMarker", true)
+	end
 end
 
 return RoundManager

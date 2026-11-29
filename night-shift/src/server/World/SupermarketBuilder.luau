@@ -148,9 +148,15 @@ function SupermarketBuilder.build(): Layout
 		table.insert(layout.doors, model)
 		return model
 	end
-	local function shutter(axis: string, fixed: number, at: number, width: number, height: number)
+	-- sealsWarehouse: closed in Chapter 1 (the warehouse is a later chapter);
+	-- sealOnly: only used for that seal, never by the random "closed passages"
+	local function shutter(axis: string, fixed: number, at: number, width: number, height: number, sealsWarehouse: boolean?, sealOnly: boolean?, offset: number?)
 		local cf = if axis == "X" then CFrame.new(at, 0, fixed) else CFrame.new(fixed, 0, at) * CFrame.Angles(0, math.pi / 2, 0)
-		table.insert(layout.shutters, Props.shutter(structure, cf, width, height))
+		cf *= CFrame.new(0, 0, offset or 0)
+		local model = Props.shutter(structure, cf, width, height)
+		model:SetAttribute("SealsWarehouse", sealsWarehouse == true)
+		model:SetAttribute("SealOnly", sealOnly == true)
+		table.insert(layout.shutters, model)
 	end
 	local function exitSign(position: Vector3, yaw: number)
 		local sign = Builder.decor({ Name = "ExitSign", Size = Vector3.new(2.4, 0.9, 0.25), CFrame = CFrame.new(position) * CFrame.Angles(0, yaw, 0), Color = Color3.fromRGB(40, 200, 90), Material = Enum.Material.Neon, Parent = decor })
@@ -230,8 +236,12 @@ function SupermarketBuilder.build(): Layout
 	end
 	Props.wallSign(decor, CFrame.new(0, 15, -198.8), Vector2.new(16, 2.2), "EMPLOYEES ONLY", Color3.new(1, 1, 1), Color3.fromRGB(140, 25, 25))
 	-- shutters for "closed passages" events
-	shutter("X", -200, -300, 14, 12)
-	shutter("X", -200, 150, 12, 12)
+	shutter("X", -200, -300, 14, 12, true)
+	shutter("X", -200, 150, 12, 12, true)
+	shutter("X", -200, 0, 18, 13, true, true)
+	shutter("X", -200, -450, 10, 10, true, true, 1.4)
+	shutter("Z", 200, -440, 10, 10, true, true, 1.4)
+	shutter("Z", 200, -260, 10, 10, true, true, 1.4)
 	shutter("Z", -440, -100, 14, 12)
 	shutter("Z", -440, 150, 14, 12)
 	exitSign(Vector3.new(0, 14.2, -198.6), 0)
