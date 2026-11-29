@@ -109,7 +109,14 @@ local function flush()
 	end
 end
 
+-- de-duplicated: the same message to the same player within 2 s is sent once
+local lastNotice: { [Player]: { text: string, time: number } } = {}
 local function notify(player: Player, text: string, kind: string?)
+	local last = lastNotice[player]
+	if last and last.text == text and os.clock() - last.time < 2 then
+		return
+	end
+	lastNotice[player] = { text = text, time = os.clock() }
 	Net.fireClient("Notify", player, text, kind or "info", 3)
 end
 
@@ -317,6 +324,15 @@ handlers.Start = function(player, _payload)
 		notify(player, err or "Cannot start", "danger")
 		return
 	end
+	local room0 = registry:roomOf(player)
+	if room0 then
+		for _, member in room0.members do
+			if not S.DataManager:IsReady(member) then
+				notify(player, member.DisplayName .. "'s profile is still loading. Try again in a moment.", "warning")
+				return
+			end
+		end
+	end
 	local room = registry:roomOf(player)
 	if room then
 		startCountdown(room)
@@ -411,6 +427,7 @@ function LobbyManager:Start()
 		broadcast()
 	end)
 	Players.PlayerRemoving:Connect(function(player)
+		lastNotice[player] = nil
 		local room, disbanded = registry:leave(player)
 		if room then
 			if disbanded then

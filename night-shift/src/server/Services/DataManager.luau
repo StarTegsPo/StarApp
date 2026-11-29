@@ -16,6 +16,8 @@ local GameConfig = require(Shared.Config.GameConfig)
 local DifficultyConfig = require(Shared.Config.DifficultyConfig)
 local Net = require(Shared.Util.Net)
 local SessionLock = require(Shared.Util.SessionLock)
+local Signal = require(Shared.Util.Signal)
+local ProfileSchema = require(script.Parent.ProfileSchema)
 local ShopConfig = require(Shared.Config.ShopConfig)
 
 local DataManager = {}
@@ -55,7 +57,7 @@ local DEFAULT_SETTINGS: Settings = {
 
 local function defaultProfile()
 	return {
-		version = 1,
+		schema = ProfileSchema.Current,
 		tokens = 0,
 		totalTokens = 0,
 		stats = {
@@ -79,7 +81,15 @@ local function defaultProfile()
 	}
 end
 
-type Session = { profile: any, loaded: boolean, dirty: boolean, lastSave: number }
+-- Profile states:
+--   Loading     data is being fetched: NO profile is exposed, nothing may change it
+--   Ready       real data loaded, saved normally
+--   SessionOnly no DataStore (Studio without API access): playable, never saved
+--   Failed      loading failed: playable with a temporary profile, never saved
+-- saveState (UI): "Saved" | "Saving" | "Unsaved" | "Error" | "Off"
+type Session = { profile: any, state: string, dirty: boolean, lastSave: number, failures: number, saveState: string }
+
+DataManager.ProfileReady = Signal.new() -- (player, state) fired once the profile is usable
 local sessions: { [Player]: Session } = {}
 
 local store: DataStore? = nil
@@ -163,10 +173,12 @@ local function loadBackup(player: Player): any
 end
 
 function DataManager:Load(player: Player)
-	local session: Session = { profile = defaultProfile(), loaded = false, dirty = false, lastSave = os.clock() }
+	local session: Session = { profile = nil, state = "Loading", dirty = false, lastSave = os.clock(), failures = 0, saveState = "Off" }
 	sessions[player] = session
+	player:SetAttribute("ProfileState", "Loading")
 	if not storesAvailable or not store or player.UserId <= 0 then
-		session.loaded = false -- session only
+		session.profile = defaultProfile()
+		self:_finishLoad(player, session, "SessionOnly")
 		return session.profile
 	end
 	local started = os.clock()
@@ -211,12 +223,12 @@ function DataManager:Load(player: Player)
 				session.dirty = true
 			end
 		end
-		if type(loadedData) == "table" then
-			session.profile = deepMerge(loadedData, defaultProfile())
-		end
+		local profile = if type(loadedData) == "table" then loadedData else defaultProfile()
+		profile = ProfileSchema.migrate(profile)
+		session.profile = deepMerge(profile, defaultProfile())
 		session.profile._lock = nil
-		session.loaded = true
 		lastBackup[player] = os.clock()
+		self:_finishLoad(player, session, "Ready")
 	elseif status == "locked" then
 		-- never steal an active session: ask the player to come back in a moment
 		warn("[DataManager] " .. player.Name .. "'s data is still in use by another server")
@@ -225,20 +237,67 @@ function DataManager:Load(player: Player)
 		return nil
 	else
 		warn("[DataManager] could not load data for " .. player.Name .. "; progress will NOT be saved this session")
+		session.profile = defaultProfile()
+		self:_finishLoad(player, session, "Failed")
 		Net.fireClient("Notify", player, "Your progress could not be loaded. It won't be saved this session.", "warning", 8)
 	end
 	return session.profile
 end
 
+function DataManager:_finishLoad(player: Player, session: Session, state: string)
+	session.state = state
+	session.saveState = if state == "Ready" then "Saved" else "Off"
+	player:SetAttribute("ProfileState", state)
+	player:SetAttribute("SaveState", session.saveState)
+	DataManager.ProfileReady:Fire(player, state)
+	Net.fireClient("ProfileUpdate", player, self:PublicProfile(player))
+end
+
+-- Yields until the profile left the Loading state (or timeout). Returns the state.
+function DataManager:AwaitProfileReady(player: Player, timeout: number?): string
+	local deadline = os.clock() + (timeout or 30)
+	while player.Parent and os.clock() < deadline do
+		local session = sessions[player]
+		if session and session.state ~= "Loading" then
+			return session.state
+		end
+		task.wait(0.1)
+	end
+	local session = sessions[player]
+	return if session then session.state else "Missing"
+end
+
+function DataManager:GetState(player: Player): string
+	local session = sessions[player]
+	return if session then session.state else "Missing"
+end
+
+-- true when the profile is usable (Ready, SessionOnly or Failed)
+function DataManager:IsReady(player: Player): boolean
+	local state = self:GetState(player)
+	return state == "Ready" or state == "SessionOnly" or state == "Failed"
+end
+
+-- true when changes are actually written to the DataStore
+function DataManager:IsPersistent(player: Player): boolean
+	return self:GetState(player) == "Ready"
+end
+
+local function setSaveState(player: Player, session: Session, value: string)
+	session.saveState = value
+	player:SetAttribute("SaveState", value)
+end
+
 -- release = true when the player leaves (unlocks the profile for the next server)
 function DataManager:Save(player: Player, force: boolean?, release: boolean?)
 	local session = sessions[player]
-	if not session or not session.loaded or not store then
-		return
+	if not session or session.state ~= "Ready" or not store then
+		return false -- never write a temporary / failed / loading profile over real data
 	end
 	if not session.dirty and not force and not release then
-		return
+		return true
 	end
+	setSaveState(player, session, "Saving")
 	local snapshot = table.clone(session.profile)
 	snapshot.stats = table.clone(session.profile.stats)
 	snapshot.settings = table.clone(session.profile.settings)
@@ -256,6 +315,8 @@ function DataManager:Save(player: Player, force: boolean?, release: boolean?)
 		return true
 	end)
 	if ok and status == "saved" then
+		session.failures = 0
+		setSaveState(player, session, "Saved")
 		session.dirty = false
 		session.lastSave = os.clock()
 		session.profile._version = (tonumber(session.profile._version) or 0) + 1
@@ -271,19 +332,37 @@ function DataManager:Save(player: Player, force: boolean?, release: boolean?)
 	elseif status == "stolen" then
 		-- another server owns this profile now: never overwrite its newer data
 		warn("[DataManager] session for " .. player.Name .. " was taken by another server; not saving")
-		session.loaded = false
+		session.state = "Failed"
+		player:SetAttribute("ProfileState", "Failed")
+		setSaveState(player, session, "Off")
+	else
+		-- DataStore outage: keep the data dirty, retry on the next autosave
+		session.failures += 1
+		session.dirty = true
+		setSaveState(player, session, "Error")
+		if session.failures == 1 then
+			Net.fireClient("Notify", player, "Saving failed - retrying automatically. Your progress is kept.", "warning", 5)
+		end
 	end
+	return status == "saved"
 end
 
+-- nil while Loading: callers must treat "no profile" as "not allowed yet"
 function DataManager:Get(player: Player): any
 	local session = sessions[player]
-	return session and session.profile
+	if not session or session.state == "Loading" then
+		return nil
+	end
+	return session.profile
 end
 
 local function markDirty(player: Player)
 	local session = sessions[player]
-	if session then
+	if session and session.state ~= "Loading" then
 		session.dirty = true
+		if session.state == "Ready" and session.saveState == "Saved" then
+			setSaveState(player, session, "Unsaved")
+		end
 	end
 end
 
@@ -503,11 +582,6 @@ function DataManager:MarkRedeemed(player: Player, code: string)
 	end
 end
 
-function DataManager:IsSaving(player: Player): boolean
-	local session = sessions[player]
-	return session ~= nil and session.loaded
-end
-
 function DataManager:SetClass(player: Player, classId: string)
 	local profile = self:Get(player)
 	if profile then
@@ -541,7 +615,9 @@ function DataManager:PublicProfile(player: Player): any
 		inventory = table.clone(profile.inventory or {}),
 		equipped = table.clone(profile.equipped or {}),
 		class = profile.class or "Universal",
-		saving = sessions[player] ~= nil and sessions[player].loaded,
+		saving = self:IsPersistent(player),
+		state = self:GetState(player),
+		saveState = if sessions[player] then sessions[player].saveState else "Off",
 	}
 end
 

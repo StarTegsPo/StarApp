@@ -135,7 +135,7 @@ GameConfig.Titles = {
 GameConfig.DataStoreName = "NightShift_PlayerData_v1"
 GameConfig.PromoStoreName = "NightShift_Promo_v1"
 -- !! set to false before publishing: enables the TEST_* promo codes !!
-GameConfig.EnableTestPromoCodes = true
+GameConfig.EnableTestPromoCodes = false -- TEST_* codes also work automatically in Studio play-tests
 -- UserIds allowed to use /promo admin commands (the place creator always is)
 GameConfig.Admins = {} :: { number }
 GameConfig.XP = { PerDay = 100, PerProduct = 5, Victory = 300 }

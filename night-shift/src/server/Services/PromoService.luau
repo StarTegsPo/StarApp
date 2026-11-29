@@ -9,6 +9,7 @@
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local TextChatService = game:GetService("TextChatService")
+local RunService = game:GetService("RunService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local GameConfig = require(Shared.Config.GameConfig)
@@ -47,18 +48,89 @@ local function refreshLive(force: boolean?)
 	end
 end
 
-local function usesOf(code: string): number
+-- Atomically reserve one use of a limited code. Returns true when a use was
+-- reserved (count < maxUses at the moment of the write). DataStore errors
+-- => false (we never grant a limited code we could not count).
+local function reserveUse(code: string, maxUses: number): boolean
 	if not store then
-		return 0
+		return false
 	end
-	local ok, value = pcall(function()
-		return (store :: DataStore):GetAsync("uses_" .. code)
+	local reserved = false
+	local ok = pcall(function()
+		(store :: DataStore):UpdateAsync("uses_" .. code, function(old)
+			local uses = tonumber(old) or 0
+			if uses >= maxUses then
+				reserved = false
+				return nil -- abort the write: limit reached
+			end
+			reserved = true
+			return uses + 1
+		end)
 	end)
-	return if ok then tonumber(value) or 0 else 0
+	return ok and reserved
+end
+
+local function releaseUse(code: string)
+	if store then
+		pcall(function()
+			(store :: DataStore):UpdateAsync("uses_" .. code, function(old)
+				return math.max(0, (tonumber(old) or 1) - 1)
+			end)
+		end)
+	end
+end
+
+local function testCodesEnabled(): boolean
+	-- test codes only in test mode: the flag OR Studio play-testing
+	return GameConfig.EnableTestPromoCodes == true or RunService:IsStudio()
 end
 
 function PromoService:IsAdmin(player: Player): boolean
-	return player.UserId == game.CreatorId or table.find(GameConfig.Admins, player.UserId) ~= nil or (game:GetService("RunService"):IsStudio() and player.UserId <= 0)
+	if table.find(GameConfig.Admins, player.UserId) ~= nil then
+		return true
+	end
+	if game.CreatorType == Enum.CreatorType.Group then
+		local ok, rank = pcall(function()
+			return player:GetRankInGroup(game.CreatorId)
+		end)
+		return ok and rank >= 254 -- group owner / top admins
+	end
+	return player.UserId == game.CreatorId or (RunService:IsStudio() and player.UserId <= 0)
+end
+
+-- step 1: validation only (no side effects)
+function PromoService:Validate(player: Player, code: string): (any?, string?)
+	if not S.DataManager:IsReady(player) then
+		return nil, "Your profile is still loading"
+	end
+	local profile = S.DataManager:Get(player)
+	refreshLive(false)
+	local record = liveCodes[code] or builtIn(code)
+	local ok, reason = PromoLogic.check(record, code, os.time(), profile and profile.redeemed, testCodesEnabled(), 0)
+	if not ok then
+		return nil, reason
+	end
+	if record.reward.item and not ShopConfig.ById[record.reward.item] then
+		return nil, "This code's reward is no longer available"
+	end
+	return record, nil
+end
+
+-- step 2: grant (the code is already marked as redeemed)
+local function grant(player: Player, reward: any): { string }
+	local parts = {}
+	if type(reward.tokens) == "number" and reward.tokens > 0 then
+		S.DataManager:AddTokens(player, reward.tokens)
+		table.insert(parts, "+" .. reward.tokens .. " tokens")
+	end
+	if type(reward.xp) == "number" and reward.xp > 0 then
+		S.DataManager:AddXP(player, reward.xp)
+		table.insert(parts, "+" .. reward.xp .. " XP")
+	end
+	if type(reward.item) == "string" and S.DataManager:GrantItem(player, reward.item) then
+		table.insert(parts, ShopConfig.ById[reward.item].name)
+	end
+	return parts
 end
 
 -- Returns { ok: boolean, message: string }
@@ -70,48 +142,45 @@ function PromoService:Redeem(player: Player, input: any): { ok: boolean, message
 	if busy[player] then
 		return { ok = false, message = "Please wait..." }
 	end
-	if not S.DataManager:Get(player) then
-		return { ok = false, message = "Your profile is still loading" }
-	end
 	busy[player] = true
-	local result = (function()
-		refreshLive(false)
-		local record = liveCodes[code] or builtIn(code)
-		local uses = if record and record.maxUses then usesOf(code) else 0
-		local ok, reason = PromoLogic.check(record, code, os.time(), (S.DataManager:Get(player) or {}).redeemed, GameConfig.EnableTestPromoCodes, uses)
-		if not ok then
+	-- the busy flag is ALWAYS released, even if something below throws
+	local ok, result = pcall(function()
+		local record, reason = self:Validate(player, code)
+		if not record then
 			return { ok = false, message = reason or "Invalid code" }
 		end
-		-- 1) consume the code first (atomic per player), 2) grant, 3) save now
-		S.DataManager:MarkRedeemed(player, code)
-		if record.maxUses and store then
-			pcall(function()
-				(store :: DataStore):IncrementAsync("uses_" .. code, 1)
-			end)
+		-- global use limit: reserve atomically BEFORE granting
+		if record.maxUses and not reserveUse(code, record.maxUses) then
+			return { ok = false, message = "This code has reached its limit" }
 		end
-		local parts = {}
-		local reward = record.reward
-		if reward.tokens and reward.tokens > 0 then
-			S.DataManager:AddTokens(player, reward.tokens)
-			table.insert(parts, "+" .. reward.tokens .. " tokens")
-		end
-		if reward.xp and reward.xp > 0 then
-			S.DataManager:AddXP(player, reward.xp)
-			table.insert(parts, "+" .. reward.xp .. " XP")
-		end
-		if reward.item and ShopConfig.ById[reward.item] then
-			if S.DataManager:GrantItem(player, reward.item) then
-				table.insert(parts, ShopConfig.ById[reward.item].name)
+		if not player.Parent or not S.DataManager:IsReady(player) then
+			if record.maxUses then
+				releaseUse(code) -- player left during the reservation: give the use back
 			end
+			return { ok = false, message = "Profile unavailable" }
 		end
-		task.spawn(function()
-			S.DataManager:Save(player, true)
-		end)
+		-- consume for this player first: a second request can never pass Validate
+		S.DataManager:MarkRedeemed(player, code)
+		local parts = grant(player, record.reward)
 		Net.fireClient("ProfileUpdate", player, S.DataManager:PublicProfile(player))
-		local saved = if S.DataManager:IsSaving(player) then "" else " (not saved: data service unavailable)"
-		return { ok = true, message = "Code redeemed: " .. table.concat(parts, ", ") .. saved }
-	end)()
+		-- report honestly: success of the SAVE is only claimed once confirmed
+		local message = "Code redeemed: " .. table.concat(parts, ", ")
+		if S.DataManager:IsPersistent(player) then
+			if S.DataManager:Save(player, true) then
+				message ..= " (saved)"
+			else
+				message ..= " (saving delayed - will retry automatically)"
+			end
+		else
+			message ..= " (this session is not being saved)"
+		end
+		return { ok = true, message = message }
+	end)
 	busy[player] = nil
+	if not ok then
+		warn("[PromoService] redeem failed for " .. player.Name .. ": " .. tostring(result))
+		return { ok = false, message = "Something went wrong. Please try again." }
+	end
 	return result
 end
 

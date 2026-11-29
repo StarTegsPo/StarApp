@@ -128,6 +128,29 @@ T.test("event director: budgets, cooldowns and one major event at a time", funct
 	S.MatchState.set("Phase", "Lobby")
 end)
 
+T.test("profile states: Missing before load, SessionOnly after, saving refused", function()
+	local Players = R.game:GetService("Players")
+	local p = R.Instance.new("Player")
+	p.Name = "StateTester"
+	p.UserId = -9
+	p.Parent = Players
+	T.eq(S.DataManager:GetState(p), "Missing")
+	T.eq(S.DataManager:Get(p), nil, "no profile before loading")
+	T.eq(S.PromoService:Redeem(p, "TEST_TOKENS").ok, false, "promo refused before the profile is ready")
+	T.eq(S.ShopService:Action(p, "Buy", "beam_cold").ok, false, "shop refused before the profile is ready")
+	local readyFired = false
+	local c = S.DataManager.ProfileReady:Connect(function(who, state)
+		if who == p then readyFired = state end
+	end)
+	S.DataManager:Load(p)
+	c:Disconnect()
+	T.eq(S.DataManager:GetState(p), "SessionOnly")
+	T.eq(readyFired, "SessionOnly", "ProfileReady fired")
+	T.eq(S.DataManager:AwaitProfileReady(p, 1), "SessionOnly")
+	T.eq(S.DataManager:IsPersistent(p), false)
+	T.eq(S.DataManager:Save(p, true), false, "a session-only profile is never written")
+	T.eq(p:GetAttribute("ProfileState"), "SessionOnly")
+end)
 T.test("promo codes: reward once, never twice; shop buy + equip", function()
 	S.PromoService:UseBuiltInOnly()
 	local Players = R.game:GetService("Players")

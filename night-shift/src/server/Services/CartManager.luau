@@ -39,6 +39,7 @@ type CartState = {
 	prevSpeed: number,
 	lastBump: number,
 	lastScan: number,
+	lastValid: Vector3?, -- last server-validated position
 	tippedSince: number?,
 	alignPosition: AlignPosition,
 	alignOrientation: AlignOrientation,
@@ -145,6 +146,7 @@ function CartManager:Push(player: Player, cart: CartState)
 		cart.model:PivotTo(CFrame.lookAt(Vector3.new(target.X, cart.base.Position.Y, target.Z), Vector3.new(target.X, cart.base.Position.Y, target.Z) + look))
 	end
 	cart.pusher = player
+	cart.lastValid = nil -- the server just moved it in front of the player
 	pushing[player] = cart
 	player:SetAttribute("Pushing", true)
 	player:SetAttribute("CartLoad", self:LoadFactor(cart))
@@ -243,6 +245,7 @@ local function createCart(index: number, cf: CFrame): CartState
 		prevSpeed = 0,
 		lastBump = 0,
 		lastScan = 0,
+		lastValid = nil,
 		tippedSince = nil,
 		alignPosition = alignPosition,
 		alignOrientation = alignOrientation,
@@ -427,6 +430,15 @@ end
 function CartManager:Clear()
 	for player in pushing do
 		player:SetAttribute("Pushing", false)
+		player:SetAttribute("CartLoad", 0)
+	end
+	for _, cart in carts do
+		for _, p in { cart.pusher, cart.lastPusher } do
+			if p then
+				p:SetAttribute("Pushing", false)
+				p:SetAttribute("CartLoad", 0)
+			end
+		end
 	end
 	pushing = {}
 	for _, cart in carts do
@@ -442,6 +454,7 @@ local function respawnCart(cart: CartState)
 	cart.base.AssemblyLinearVelocity = Vector3.zero
 	cart.base.AssemblyAngularVelocity = Vector3.zero
 	cart.model:PivotTo(cart.spawn)
+	cart.lastValid = nil
 end
 
 local accumulator = 0
@@ -467,6 +480,7 @@ local function step(dt: number)
 					look = Vector3.new(0, 0, -1)
 				end
 				cart.model:PivotTo(CFrame.lookAt(pos + Vector3.new(0, 2, 0), pos + Vector3.new(0, 2, 0) + look))
+				cart.lastValid = nil
 			end
 		else
 			cart.tippedSince = nil
@@ -480,6 +494,29 @@ local function step(dt: number)
 				pusher = nil
 			end
 		end
+		-- server-side movement validation (the pusher owns the cart's physics):
+		-- positions are sampled every tick; impossible jumps, leaving the store or
+		-- drifting away from the pusher reset the cart to its last valid position
+		local position = base.Position
+		local lastValid = cart.lastValid
+		if lastValid then
+			local jump = (Vector3.new(position.X, 0, position.Z) - Vector3.new(lastValid.X, 0, lastValid.Z)).Magnitude
+			local outside = math.abs(position.X) > 498 or math.abs(position.Z) > 498 or position.Y > 30
+			if jump > 40 * math.max(dt, 0.1) + 4 or outside then
+				warn("[CartManager] invalid cart movement - resetting " .. cart.model.Name)
+				if cart.pusher then
+					CartManager:Release(cart)
+				end
+				base.AssemblyLinearVelocity = Vector3.zero
+				base.AssemblyAngularVelocity = Vector3.zero
+				pcall(function()
+					base:SetNetworkOwner(nil)
+				end)
+				cart.model:PivotTo(CFrame.new(lastValid + Vector3.new(0, 1, 0)) * base.CFrame.Rotation)
+				position = lastValid
+			end
+		end
+		cart.lastValid = position
 		local v = base.AssemblyLinearVelocity
 		local speed = Vector3.new(v.X, 0, v.Z).Magnitude
 		-- the pusher owns the cart's physics: never accept impossible speeds

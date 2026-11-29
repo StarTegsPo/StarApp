@@ -1,0 +1,71 @@
+--!strict
+-- ProfileSchema: profile format version + migrations of older saves.
+-- Pure (no Roblox services): unit-tested in tests/run.luau.
+--
+-- version history
+--   1  original (tokens, stats, settings)
+--   2  + notes (story archive)
+--   3  + xp, inventory, equipped, redeemed, class
+--   4  + per-category audio settings, highlight setting; schema stored as `schema`
+
+local ProfileSchema = {}
+
+ProfileSchema.Current = 4
+
+local function setDefault(t: any, k: string, v: any)
+	if t[k] == nil then
+		t[k] = v
+	end
+end
+
+-- Each step upgrades a profile from version n to n+1. Steps only ADD or FIX
+-- data; they never delete progress.
+local STEPS: { [number]: (any) -> () } = {
+	[1] = function(p)
+		setDefault(p, "notes", {})
+	end,
+	[2] = function(p)
+		setDefault(p, "xp", 0)
+		setDefault(p, "inventory", {})
+		setDefault(p, "equipped", {})
+		setDefault(p, "redeemed", {})
+		setDefault(p, "class", "Universal")
+		-- everybody owns the default cosmetics
+		p.inventory.beam_warm = true
+		p.inventory.badge_none = true
+	end,
+	[3] = function(p)
+		p.settings = p.settings or {}
+		setDefault(p.settings, "ambientVolume", 0.8)
+		setDefault(p.settings, "monsterVolume", 1)
+		setDefault(p.settings, "captions", false)
+		setDefault(p.settings, "productHighlights", true)
+		-- v3 profiles stored the version in `version`; keep tokens sane
+		if type(p.tokens) ~= "number" or p.tokens < 0 then
+			p.tokens = 0
+		end
+	end,
+}
+
+-- Returns the migrated profile and the list of applied steps.
+function ProfileSchema.migrate(data: any): (any, { number })
+	local applied = {}
+	if type(data) ~= "table" then
+		return data, applied
+	end
+	local version = tonumber(data.schema) or tonumber(data.version) or 1
+	version = math.clamp(math.floor(version), 1, ProfileSchema.Current)
+	while version < ProfileSchema.Current do
+		local step = STEPS[version]
+		if step then
+			step(data)
+			table.insert(applied, version)
+		end
+		version += 1
+	end
+	data.schema = ProfileSchema.Current
+	data.version = nil
+	return data, applied
+end
+
+return ProfileSchema

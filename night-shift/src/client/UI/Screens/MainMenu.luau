@@ -172,7 +172,7 @@ function MainMenu.setProfile(profile: any)
 		stats.wins or 0,
 		stats.productsCollected or 0,
 		fastest,
-		if profile.saving == false then "\n(progress is not being saved this session)" else ""
+		if profile.state == "Loading" then "\nloading profile..." elseif profile.saving == false then "\n(progress is not being saved this session)" elseif profile.saveState == "Error" then "\nsave failed - retrying..." else "\nprogress saved"
 	)
 end
 

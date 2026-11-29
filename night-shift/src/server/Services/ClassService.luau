@@ -29,6 +29,10 @@ function ClassService:Select(player: Player, classId: any)
 		Net.fireClient("Notify", player, "You can't change class during a shift.", "info", 2)
 		return
 	end
+	if not S.DataManager:IsReady(player) then
+		Net.fireClient("Notify", player, "Your profile is still loading.", "info", 2)
+		return
+	end
 	player:SetAttribute("Class", classId)
 	S.DataManager:SetClass(player, classId)
 	S.LobbyManager:MarkDirty()
@@ -105,19 +109,14 @@ function ClassService:Start()
 	Net.on("SelectClass", function(player, classId)
 		self:Select(player, classId)
 	end)
+	-- restore the saved class only once the REAL profile is loaded
+	S.DataManager.ProfileReady:Connect(function(player, _state)
+		local profile = S.DataManager:Get(player)
+		player:SetAttribute("Class", if profile and ClassConfig.isValid(profile.class) then profile.class else "Universal")
+		S.LobbyManager:MarkDirty()
+	end)
 	Players.PlayerAdded:Connect(function(player)
-		task.spawn(function()
-			-- restore the last class from the profile
-			for _ = 1, 40 do
-				local profile = S.DataManager:Get(player)
-				if profile then
-					player:SetAttribute("Class", if ClassConfig.isValid(profile.class) then profile.class else "Universal")
-					return
-				end
-				task.wait(0.5)
-			end
-			player:SetAttribute("Class", "Universal")
-		end)
+		player:SetAttribute("Class", "Universal") -- placeholder until the profile is ready
 	end)
 	task.spawn(function()
 		while true do

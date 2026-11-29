@@ -1,8 +1,6 @@
 --!strict
 -- ShopService: buy / equip cosmetics with Night Tokens (server-validated).
 
-local Players = game:GetService("Players")
-
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local ShopConfig = require(Shared.Config.ShopConfig)
 local Net = require(Shared.Util.Net)
@@ -17,6 +15,9 @@ function ShopService:Action(player: Player, action: any, itemId: any): { ok: boo
 	local item = ShopConfig.ById[itemId]
 	if not item then
 		return { ok = false, message = "Unknown item" }
+	end
+	if not S.DataManager:IsReady(player) then
+		return { ok = false, message = "Your profile is still loading" }
 	end
 	if action == "Buy" then
 		if S.DataManager:Owns(player, itemId) then
@@ -57,12 +58,11 @@ function ShopService:Start()
 	Net.handle("ShopAction", function(player, action, itemId)
 		return self:Action(player, action, itemId)
 	end)
-	Players.PlayerAdded:Connect(function(player)
-		task.delay(3, function()
-			if player.Parent then
-				self:ApplyCosmetics(player)
-			end
-		end)
+	-- cosmetics come from the REAL profile: apply once it is ready
+	S.DataManager.ProfileReady:Connect(function(player)
+		if player.Parent then
+			self:ApplyCosmetics(player)
+		end
 	end)
 end
 

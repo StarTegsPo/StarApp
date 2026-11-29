@@ -23,7 +23,6 @@ local create = Components.create
 local ProductMarkers = {}
 local S: any
 
-local HIGHLIGHT_RANGE = 45
 local MARKER_RANGE = 75
 
 type Marker = { model: Model, gui: BillboardGui, distance: TextLabel, diamond: Frame, phase: number }
@@ -124,7 +123,6 @@ local function update()
 	end
 	local inGame = ClientState.inMatch() and ClientState.isAlive() and ClientState.match("Phase") == "Day"
 	local origin = camera.CFrame.Position
-	local candidates = {}
 	for model, marker in markers do
 		if not model.Parent then
 			removeMarker(model)
@@ -141,12 +139,8 @@ local function update()
 		marker.gui.Enabled = inGame and needed and d <= range
 		if marker.gui.Enabled then
 			marker.distance.Text = string.format("%dm", math.floor(d / 3.57)) -- 1 m ~ 3.57 studs
-			if d <= HIGHLIGHT_RANGE then
-				table.insert(candidates, { model = model, d = d })
-			end
 		end
 	end
-	local _ = candidates
 end
 
 function ProductMarkers:Init(services)

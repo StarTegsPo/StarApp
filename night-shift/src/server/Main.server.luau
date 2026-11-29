@@ -54,12 +54,44 @@ ReplicatedStorage:SetAttribute("ServerMode", mode)
 ----------------------------------------------------------------------
 -- world
 ----------------------------------------------------------------------
-require(World.LightingSetup).apply()
+-- World generation is protected: a builder error must not take the whole
+-- server down. With a broken store the server keeps running (lobby, saves)
+-- but WorldValidator marks it unhealthy and no match can start.
+local bootProblems: { string } = {}
+local okLighting, lightingErr = pcall(function()
+	require(World.LightingSetup).apply()
+end)
+if not okLighting then
+	table.insert(bootProblems, "lighting: " .. tostring(lightingErr)) -- cosmetic, not critical
+	warn("[NightShift] lighting setup failed: " .. tostring(lightingErr))
+end
 local buildStarted = os.clock()
-local layout = require(World.SupermarketBuilder).build()
+local function emptyLayout(): any
+	return { root = workspace, doors = {}, shutters = {}, hideSpots = {}, waypoints = {}, cartSpawns = {}, playerSpawns = { CFrame.new(0, 5, 440) }, monsterSpawns = {}, batterySpawns = {}, alarmPositions = {}, storagePositions = {}, canStacks = {}, glassPatches = {}, puddles = {}, lightFixtures = {}, registers = {}, noteSpawns = {}, spawnCount = 0 }
+end
+local okWorld, layoutOrErr = pcall(function()
+	return require(World.SupermarketBuilder).build()
+end)
+local layout = if okWorld then layoutOrErr else emptyLayout()
+local worldBuildError: string? = if okWorld then nil else tostring(layoutOrErr)
+if worldBuildError then
+	warn("[NightShift] CRITICAL: supermarket generation failed: " .. worldBuildError)
+end
 local lobbyLayout = nil
 if mode ~= "GamePlace" then
-	lobbyLayout = require(World.LobbyBuilder).build()
+	local okLobby, lobbyOrErr = pcall(function()
+		return require(World.LobbyBuilder).build()
+	end)
+	if okLobby then
+		lobbyLayout = lobbyOrErr
+	else
+		warn("[NightShift] lobby generation failed: " .. tostring(lobbyOrErr))
+		local fallback = Instance.new("SpawnLocation")
+		fallback.Anchored = true
+		fallback.Position = Vector3.new(0, 2, 1700)
+		fallback.Parent = workspace
+		lobbyLayout = { spawns = { CFrame.new(0, 6, 1700) }, terminal = fallback, leaderboard = Instance.new("SurfaceGui"), statsBoard = Instance.new("SurfaceGui") }
+	end
 end
 print(string.format("[NightShift] world built in %.2fs (%d parts, %d product spawn points, %d waypoints, mode=%s)", os.clock() - buildStarted, require(World.Builder).count(), layout.spawnCount, #layout.waypoints, mode))
 
@@ -97,8 +129,15 @@ local ORDER = {
 for _, name in ORDER do
 	registry[name] = require(Services:FindFirstChild(name) :: ModuleScript)
 end
+local initFailures: { [string]: string } = {}
 for _, name in ORDER do
-	registry[name]:Init(registry)
+	local ok, err = pcall(function()
+		registry[name]:Init(registry)
+	end)
+	if not ok then
+		initFailures[name] = tostring(err)
+		warn("[NightShift] Init failed: " .. name .. " - " .. tostring(err))
+	end
 end
 -- Critical services: without them no round can be played. If one fails, the
 -- server stays up (lobby, saving) but refuses to start matches and says why.
@@ -115,6 +154,14 @@ local CRITICAL = {
 	GameManager = true,
 }
 local failures: { string } = {}
+if worldBuildError then
+	table.insert(failures, "world generation: " .. worldBuildError)
+end
+for name, err in initFailures do
+	if CRITICAL[name] then
+		table.insert(failures, name .. " Init: " .. err)
+	end
+end
 local worldOk, worldProblems = require(World.WorldValidator).validate(layout)
 if not worldOk then
 	for _, problem in worldProblems do
@@ -124,6 +171,9 @@ end
 for _, name in ORDER do
 	if name == "LobbyManager" and mode == "GamePlace" then
 		continue
+	end
+	if initFailures[name] then
+		continue -- never Start a service whose Init failed
 	end
 	local ok, err = pcall(function()
 		registry[name]:Start()

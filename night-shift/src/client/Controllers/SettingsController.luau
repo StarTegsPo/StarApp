@@ -110,9 +110,17 @@ function SettingsController:Start()
 			emitter.Enabled = self:QualityProfile().particles
 		end
 	end)
+	local settingsApplied = false
 	Net.listen("ProfileUpdate", function(newProfile)
-		if type(newProfile) == "table" then
-			ClientState.set("profile", newProfile)
+		if type(newProfile) ~= "table" then
+			return
+		end
+		ClientState.set("profile", newProfile)
+		-- the first update from a loaded profile carries the SAVED settings:
+		-- apply them once (later updates must not undo local, unsaved changes)
+		if not settingsApplied and newProfile.state ~= "Loading" and type(newProfile.settings) == "table" then
+			settingsApplied = true
+			self:MergeSettings(newProfile.settings)
 		end
 	end)
 	self:Apply()
@@ -123,6 +131,17 @@ function SettingsController:Start()
 	task.spawn(function()
 		self:LoadProfile()
 	end)
+end
+
+function SettingsController:MergeSettings(saved: any)
+	local merged = table.clone(self:Get())
+	for k, v in saved do
+		if merged[k] ~= nil and typeof(merged[k]) == typeof(v) then
+			merged[k] = v
+		end
+	end
+	ClientState.set("settings", merged)
+	self:Apply()
 end
 
 function SettingsController:LoadProfile()

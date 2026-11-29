@@ -309,7 +309,16 @@ function GameManager:StartMatch(players: { Player }, difficultyId: string): bool
 	local valid = {}
 	for _, player in players do
 		if player.Parent and not table.find(valid, player) then
-			table.insert(valid, player)
+			-- never start someone whose profile is still loading (rewards / class
+			-- would be applied to a temporary profile)
+			if S.DataManager:IsReady(player) then
+				table.insert(valid, player)
+			else
+				Net.fireClient("Notify", player, "Your profile is still loading - you'll join the next shift.", "warning", 5)
+				task.defer(function()
+					self:SendToLobby(player)
+				end)
+			end
 		end
 	end
 	if #valid == 0 then
