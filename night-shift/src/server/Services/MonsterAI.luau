@@ -255,11 +255,18 @@ local function setState(newState: string)
 	-- the store's lighting reacts to what the creature is doing
 	S.EventManager:SetLightFlag("hunt", newState == ST.Chase or newState == ST.Attack)
 	S.EventManager:SetLightFlag("alert", newState == ST.Investigate or newState == ST.Searching or newState == ST.LosingTarget)
+	-- one consistent warning cue per state (MonsterConfig.Signals)
+	local signal = MonsterConfig.Signals[newState]
+	local threat = if signal then signal.threat else 0
+	if monster then
+		monster:SetAttribute("Threat", threat)
+	end
+	MatchState.set("MonsterThreat", threat)
+	if signal and signal.sound then
+		playSound(signal.sound)
+	end
 	if newState == ST.Chase then
-		playSound("MonsterScreech")
 		S.EventManager:Broadcast("MonsterChase", {})
-	elseif newState == ST.Listening then
-		playSound("MonsterClick")
 	end
 end
 

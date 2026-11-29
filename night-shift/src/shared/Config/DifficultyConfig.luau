@@ -18,6 +18,8 @@ export type Difficulty = {
 	hideSpotFraction: number, -- share of hiding spots that are usable ("safe zones")
 	aggression: number, -- chase threshold / search persistence / hide checks
 	extraBrokenLights: number, -- added to each day's broken light fraction
+	calmMultiplier: number, -- Chapter 1: length of Preparation / Shopping / Tension
+	huntGraceSeconds: number, -- Chapter 1: seconds between the blackout and the creature hunting
 }
 
 local DifficultyConfig = {}
@@ -42,6 +44,8 @@ DifficultyConfig.Presets = {
 		hideSpotFraction = 1,
 		aggression = 0.85,
 		extraBrokenLights = -0.05,
+		calmMultiplier = 1.25,
+		huntGraceSeconds = 9,
 	},
 	Normal = {
 		id = "Normal",
@@ -60,6 +64,8 @@ DifficultyConfig.Presets = {
 		hideSpotFraction = 0.9,
 		aggression = 1,
 		extraBrokenLights = 0,
+		calmMultiplier = 1,
+		huntGraceSeconds = 6,
 	},
 	Hard = {
 		id = "Hard",
@@ -78,6 +84,8 @@ DifficultyConfig.Presets = {
 		hideSpotFraction = 0.75,
 		aggression = 1.15,
 		extraBrokenLights = 0.06,
+		calmMultiplier = 0.85,
+		huntGraceSeconds = 4,
 	},
 	Nightmare = {
 		id = "Nightmare",
@@ -96,6 +104,8 @@ DifficultyConfig.Presets = {
 		hideSpotFraction = 0.55,
 		aggression = 1.3,
 		extraBrokenLights = 0.12,
+		calmMultiplier = 0.7,
+		huntGraceSeconds = 2,
 	},
 } :: { [string]: Difficulty }
 

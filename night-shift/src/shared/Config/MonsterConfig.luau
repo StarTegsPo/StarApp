@@ -114,6 +114,24 @@ MonsterConfig.Path = {
 	WaypointSpacing = 5,
 }
 
+-- Readable warning signals: every state has ONE consistent cue so players can
+-- learn the creature. threat: 0 calm .. 3 lethal (replicated as the "Threat"
+-- attribute); sound: played once on entering the state (nil = none);
+-- glow: brightness + colour of the mouth light, blended on the client.
+MonsterConfig.Signals = {
+	IDLE = { threat = 0, glow = 0.35, color = Color3.fromRGB(200, 60, 50) },
+	PATROL = { threat = 0, glow = 0.5, color = Color3.fromRGB(220, 60, 50) },
+	RETURN = { threat = 0, glow = 0.45, color = Color3.fromRGB(210, 60, 50) },
+	LISTENING = { threat = 1, sound = "MonsterClick", glow = 0.9, color = Color3.fromRGB(255, 150, 70) },
+	INVESTIGATE = { threat = 2, sound = "MonsterGrowl", glow = 1.1, color = Color3.fromRGB(255, 110, 50) },
+	SEARCHING = { threat = 2, sound = "MonsterSniff", glow = 1, color = Color3.fromRGB(255, 120, 60) },
+	LOSING_TARGET = { threat = 2, sound = "MonsterClick", glow = 1, color = Color3.fromRGB(255, 120, 60) },
+	CHASE = { threat = 3, sound = "MonsterScreech", glow = 1.8, color = Color3.fromRGB(255, 40, 35) },
+	ATTACK = { threat = 3, glow = 2.2, color = Color3.fromRGB(255, 30, 30) }, -- attack sound plays at windup start
+	GRAB = { threat = 3, glow = 2.2, color = Color3.fromRGB(255, 30, 30) },
+	RECOVER = { threat = 1, glow = 0.6, color = Color3.fromRGB(220, 70, 50) },
+}
+
 -- Optional custom animation IDs (Roblox animation assets you own).
 -- When empty, the procedural client-side animator is used.
 MonsterConfig.Animations = {

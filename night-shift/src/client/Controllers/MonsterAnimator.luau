@@ -15,6 +15,7 @@
 -- The head tracks FocusPoint (the position of the sound it heard - never a player).
 
 local RunService = game:GetService("RunService")
+local MonsterConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.MonsterConfig)
 
 local MonsterAnimator = {}
 
@@ -29,6 +30,7 @@ type Rig = {
 	stateTime: number,
 	pose: Pose,
 	headYaw: number,
+	glow: PointLight?,
 }
 
 local rigs: { Rig } = {}
@@ -73,6 +75,7 @@ local function register(model: Model)
 		stateTime = os.clock(),
 		pose = table.clone(TARGETS.PATROL),
 		headYaw = 0,
+		glow = model:FindFirstChild("MouthGlow", true) :: PointLight?,
 	})
 end
 
@@ -103,6 +106,15 @@ local function animate(rig: Rig, dt: number)
 	local p = rig.phase
 	local swing = math.sin(p)
 	local swing2 = math.sin(p + math.pi)
+
+	-- warning signal: the mouth glow brightens / reddens with the threat level
+	local signal = MonsterConfig.Signals[state]
+	local glow = rig.glow
+	if signal and glow then
+		local a = math.clamp(dt * 4, 0, 1)
+		glow.Brightness += (signal.glow - glow.Brightness) * a
+		glow.Color = glow.Color:Lerp(signal.color, a)
+	end
 
 	-- blend toward the state's target pose
 	local target = TARGETS[state] or TARGETS.PATROL

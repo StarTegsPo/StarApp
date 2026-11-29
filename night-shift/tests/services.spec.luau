@@ -327,6 +327,46 @@ T.test("evacuation: nobody alive = not complete; the exit zone covers the entran
 	T.ok(MapLayout.inExit(layout.clockOut.Position), "the time clock marks the exit")
 end)
 
+T.test("audio manifest covers every sound, no invalid ids, gameplay cues first", function()
+	local Manifest = requireModule(Shared.Config.AudioAssetManifest)
+	local issues = Manifest.validate()
+	T.eq(#issues, 0, table.concat(issues, "; "))
+	local missing = Manifest.missing()
+	T.ok(#missing > 0 and missing[1].entry.priority == 1, "priority-1 assets listed first")
+	for _, item in missing do
+		T.ok(item.status == "builtin" or item.status == "procedural", item.key .. " status " .. item.status)
+	end
+end)
+T.test("every monster state has a warning signal; threat rises with danger", function()
+	local MonsterConfig = requireModule(Shared.Config.MonsterConfig)
+	for _, stateName in MonsterConfig.States do
+		T.ok(MonsterConfig.Signals[stateName] ~= nil, "no signal for " .. stateName)
+	end
+	local sig = MonsterConfig.Signals
+	T.ok(sig.PATROL.threat < sig.LISTENING.threat and sig.LISTENING.threat < sig.INVESTIGATE.threat and sig.INVESTIGATE.threat < sig.CHASE.threat)
+	S.MonsterAI:Spawn(1, requireModule(Shared.Config.DifficultyConfig).get("Normal"), {})
+	S.MonsterAI:ForceState("CHASE")
+	T.eq(S.MatchState.get("MonsterThreat"), 3)
+	S.MonsterAI:Despawn()
+end)
+T.test("difficulty ladder: each step is strictly more dangerous", function()
+	local D = requireModule(Shared.Config.DifficultyConfig)
+	for i = 2, #D.Order do
+		local a, b = D.get(D.Order[i - 1]), D.get(D.Order[i])
+		T.ok(b.calmMultiplier < a.calmMultiplier and b.huntGraceSeconds < a.huntGraceSeconds, b.id .. " calm/grace")
+		T.ok(b.hearingMultiplier > a.hearingMultiplier and b.monsterSpeedMultiplier > a.monsterSpeedMultiplier, b.id .. " monster")
+		T.ok(b.hideSpotFraction <= a.hideSpotFraction and b.batteryMultiplier <= a.batteryMultiplier, b.id .. " resources")
+	end
+	-- Chapter 1 phases still fit inside the shift on the slowest setting
+	local mode = requireModule(Shared.Config.GameConfig).mode("Chapter1")
+	for _, id in D.Order do
+		local d = D.get(id)
+		for _, day in mode.days do
+			T.ok((day.prep + day.shopping + day.tension) * d.calmMultiplier + d.huntGraceSeconds < day.time * d.timeMultiplier, id .. " phases fit")
+		end
+	end
+end)
+
 -- monster hearing behaviour --------------------------------------------
 local Difficulty = requireModule(Shared.Config.DifficultyConfig)
 local fakePlayer = setmetatable({ Name = "Tester", Parent = true }, { __index = function() return nil end })

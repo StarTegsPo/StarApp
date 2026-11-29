@@ -250,7 +250,7 @@ local function runMatch(current: Match)
 			players = dayResult.players,
 			tokens = tokensByPlayer,
 			nextDay = dayIndex + 1,
-			nextQuota = math.max(1, math.floor(days[dayIndex + 1].quota * difficulty.quotaMultiplier + 0.5)),
+			nextQuota = if mode.fixedQuota then days[dayIndex + 1].quota else math.max(1, math.floor(days[dayIndex + 1].quota * difficulty.quotaMultiplier + 0.5)),
 			duration = GameConfig.ResultsSeconds,
 		})
 		task.wait(GameConfig.ResultsSeconds)

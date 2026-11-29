@@ -5,7 +5,7 @@
 
 local GameConfig = {}
 
-GameConfig.Version = "3.0.0"
+GameConfig.Version = "4.0.0"
 GameConfig.GameName = "NIGHT SHIFT"
 
 ----------------------------------------------------------------------
@@ -57,6 +57,7 @@ GameConfig.Modes = {
 		displayName = "CHAPTER 1 · THE NIGHT MARKET",
 		description = "Three shifts. Shop while the lights are on. When they go out, it hunts.",
 		phased = true,
+		fixedQuota = true, -- 8 / 12 / 16 on every difficulty; difficulty changes the danger, not the list
 		sealWarehouse = true, -- the big warehouse belongs to a later chapter
 		randomOutages = false, -- the blackout is THE event of the shift
 		days = {

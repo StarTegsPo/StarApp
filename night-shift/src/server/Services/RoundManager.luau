@@ -181,7 +181,7 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 	S.HazardManager:ResetForDay()
 	S.HazardManager:SetWarehouseSealed(mode.sealWarehouse == true)
 	S.CartManager:SpawnForDay(#players)
-	S.ProductManager:StartDay(Quota.scaled(dayConfig.quota, difficulty.quotaMultiplier), mode.sealWarehouse == true)
+	S.ProductManager:StartDay(if mode.fixedQuota then dayConfig.quota else Quota.scaled(dayConfig.quota, difficulty.quotaMultiplier), mode.sealWarehouse == true)
 	-- the shown quota is ALWAYS the real requirement (ProductManager may swap
 	-- product types to guarantee placement, never lower the count silently)
 	local quota = S.ProductManager:QuotaTotal()
@@ -232,26 +232,26 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 
 		-- phase transitions (Chapter 1)
 		if mode.phased then
-			if stage == "Preparation" and inStage >= dayConfig.prep then
+			if stage == "Preparation" and inStage >= dayConfig.prep * (difficulty.calmMultiplier or 1) then
 				setStage("Shopping")
 				stageStarted = now
 				Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "The store is quiet. Find the products. Stay quiet anyway.", "info", 5)
-			elseif stage == "Shopping" and (inStage >= dayConfig.shopping or progress >= 0.5) then
+			elseif stage == "Shopping" and (inStage >= dayConfig.shopping * (difficulty.calmMultiplier or 1) or progress >= 0.5) then
 				setStage("Tension")
 				stageStarted = now
 				S.EventManager:SetLightFlag("tension", true)
 				S.EventManager:StartTensionCues()
 				Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "Something is moving in the back rooms...", "warning", 5)
-			elseif stage == "Tension" and (inStage >= dayConfig.tension or progress >= 0.75) then
+			elseif stage == "Tension" and (inStage >= dayConfig.tension * (difficulty.calmMultiplier or 1) or progress >= 0.75) then
 				setStage("Hunt")
 				stageStarted = now
 				S.EventManager:StopTensionCues()
 				S.EventManager:SetLightFlag("tension", false)
 				S.EventManager:Blackout()
-				task.delay(GameConfig.HuntGraceSeconds * 0.5, function()
+				task.delay((difficulty.huntGraceSeconds or GameConfig.HuntGraceSeconds) * 0.5, function()
 					if dayRunning and (stage == "Hunt" or stage == "Escape") and not S.MonsterAI:IsActive() then
 						spawnHunter(dayIndex, difficulty, t0, S.GameManager:GetAlivePlayers())
-						S.MonsterAI:SetGrace(GameConfig.HuntGraceSeconds * 0.5)
+						S.MonsterAI:SetGrace((difficulty.huntGraceSeconds or GameConfig.HuntGraceSeconds) * 0.5)
 						S.MonsterAI:SetModifier("restless", true)
 					end
 				end)
