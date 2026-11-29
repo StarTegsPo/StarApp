@@ -238,6 +238,9 @@ function Instance.new(className, parent)
 		self.__props.CFrame = CFrame.new()
 		table.insert(M.allParts, self)
 	end
+	if className == "ScreenGui" then
+		self.__props.AbsoluteSize = M.Vector2.new(1366, 768)
+	end
 	if className == "Sound" then
 		self.__props.TimeLength = 0
 		self.__props.Volume = 0.5

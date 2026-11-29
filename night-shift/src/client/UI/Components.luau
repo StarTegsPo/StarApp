@@ -460,11 +460,25 @@ function Components.vignette(parent: Instance, color: Color3, name: string?): Fr
 	return holder
 end
 
--- Responsive root for a ScreenGui (PC / tablet / phone).
+-- Scale for a viewport: the whole UI is designed for 1366x768, so the scale
+-- is the smaller of the two ratios -> every window always fits on screen
+-- (phones, tablets, ultrawide). The player's UI-scale setting can shrink the
+-- UI or grow it, but never beyond what fits. Pure: unit-tested.
+function Components.scaleFor(viewportX: number, viewportY: number, userScale: number?): number
+	local ref = UIConfig.ReferenceResolution
+	local fit = math.min(viewportX / ref.X, viewportY / ref.Y)
+	local base = math.clamp(fit, UIConfig.MinScale, UIConfig.MaxScale)
+	return math.max(0.3, math.min(base * (userScale or 1), fit))
+end
+
+-- Responsive root for a ScreenGui (PC / laptop / tablet / phone).
 -- Returns a full-screen "Root" frame: its UIScale shrinks/grows the UI while
 -- the frame is resized by 1/scale so it always covers exactly the screen.
--- Put all screen content inside the returned frame.
+-- The ScreenGui respects device safe areas (notches, rounded corners).
 function Components.responsiveRoot(gui: ScreenGui, extraScale: () -> number): Frame
+	pcall(function()
+		(gui :: any).ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	end)
 	local root = create("Frame", { Name = "Root", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = gui })
 	local scale = create("UIScale", { Name = "ResponsiveScale", Parent = root })
 	local function update()
@@ -472,13 +486,11 @@ function Components.responsiveRoot(gui: ScreenGui, extraScale: () -> number): Fr
 		if not camera then
 			return
 		end
-		local viewport = camera.ViewportSize
-		local ref = UIConfig.ReferenceResolution
-		local s = math.min(viewport.X / ref.X, viewport.Y / ref.Y)
-		if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
-			s *= 1.15 -- bigger targets on touch devices
+		local viewport = gui.AbsoluteSize
+		if viewport.X < 10 or viewport.Y < 10 then
+			viewport = camera.ViewportSize
 		end
-		s = math.clamp(s, UIConfig.MinScale, UIConfig.MaxScale) * extraScale()
+		local s = Components.scaleFor(viewport.X, viewport.Y, extraScale())
 		scale.Scale = s
 		root.Size = UDim2.fromScale(1 / s, 1 / s)
 	end
@@ -487,6 +499,7 @@ function Components.responsiveRoot(gui: ScreenGui, extraScale: () -> number): Fr
 	if camera then
 		camera:GetPropertyChangedSignal("ViewportSize"):Connect(update)
 	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(update)
 	gui:SetAttribute("RefreshScale", false)
 	gui:GetAttributeChangedSignal("RefreshScale"):Connect(update)
 	return root

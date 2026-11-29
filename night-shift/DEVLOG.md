@@ -55,3 +55,34 @@ Rojo-проект. Проверка: `luau-compile` (синтаксис всех
 * как выглядят новые стеллажи, освещение и пять состояний освещения;
 * звучание зональных звуков и эффектов;
 * камера внутри укрытия и задержка дыхания на телефоне.
+
+
+---
+
+# v3.0 — COMPLETE GAME OVERHAUL
+
+Подробности по каждой найденной проблеме — `AUDIT.md`, раздел «Аудит v3». Список ассетов — `ASSETS.md`.
+
+| Этап | Изменённые / новые файлы | Тесты |
+|---|---|---|
+| 1 | DataManager, SessionLock, Main, WorldValidator (новый), ProductManager, RoundManager, CartManager, MonsterAI, MonsterConfig, Main.client | SessionLock (+2), WorldValidator, VerifySpawned, LOSING_TARGET |
+| 2 | ShopConfig, PromoCodes, PromoLogic, PromoService, ShopService (новые), DataManager, FlashlightManager, GameManager, ShopUI, PromoUI, MainMenu, UIController | PromoLogic (3), сценарий промокодов и магазина |
+| 4 | ProductManager (модели Needed/Other), Props (Contents → Model), ProductMarkers, SettingsUI | разделение товаров |
+| 9 | ClassConfig, ClassService (новые), Movement/Product/Cart/Noise/Flashlight/EventManager, LobbyUI, GameHUD | классы |
+| 3+10 | DifficultyConfig, EventManager (освещение, неисправности), RoundManager, GameManager, HidingManager, LightingController, SupermarketBuilder, LobbyBuilder, SettingsController | сложность, приоритет освещения, укрытия |
+| 8 | HealthManager, MonsterAI (GRAB), DeathController, DeathScreen (новые), SpectateController, UIController | экран смерти |
+| 7 | PlayerAnimator (новый), CartManager (вспышка кассы) | client smoke |
+| 5, 6 | MonsterBuilder, SupermarketBuilder | world-тесты |
+| 11 | Components (scaleFor, safe insets), UIConfig | масштаб на 9 разрешениях |
+| 15 | повторный аудит: найдены и исправлены C7, C8 | регрессионный тест |
+
+## Проверено статически / автоматически
+Компиляция всех файлов, `luau-analyze` (0 неизвестных имён), проверка вызовов между сервисами и Remote,
+`rojo build`, 81 автотест (28 юнит + 16 мир + 25 сервисы + 12 клиент).
+
+## Требует запуска в Roblox Studio (не проверено)
+* мультиплеер 2–4 игрока, переподключение и телепорт между Place;
+* реальная загрузка/сохранение DataStore (аренда блокировки, резервные копии);
+* физика тележек, навигационная сетка монстра, кинематографичная камера смерти;
+* внешний вид освещения, Highlight на реальных устройствах, частицы;
+* команда `/promo` (TextChatService) и окна интерфейса на телефоне.

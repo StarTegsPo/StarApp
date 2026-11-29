@@ -333,6 +333,13 @@ T.test("losing the chased player: LOSING_TARGET, then it keeps listening", funct
 	T.eq(S.MonsterAI:GetState(), "CHASE")
 	S.MonsterAI:Step() -- the fake player is not an active match player -> target lost
 	T.eq(S.MonsterAI:GetState(), "LOSING_TARGET", "first it slows down and walks to its guess")
+	-- regression: after the LOSING_TARGET beat it must move on to search / ambush
+	local t0 = os.clock()
+	while os.clock() - t0 < 2.8 do end -- the beat lasts 1.6-2.6 s (real clock)
+	S.MonsterAI:Step()
+	local after = S.MonsterAI:GetState()
+	T.ok(after == "SEARCHING" or after == "LISTENING", "after losing the target: " .. after)
+	S.MonsterAI:ForceState("LOSING_TARGET")
 	-- while losing the target it still reacts to new sounds
 	hear(p, R.Vector3.new(30, 0, 0), 0.6, "Event", nil)
 	T.eq(S.MonsterAI:GetState(), "INVESTIGATE")

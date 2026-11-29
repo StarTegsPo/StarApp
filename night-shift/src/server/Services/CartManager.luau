@@ -351,6 +351,33 @@ function CartManager:RemoveItem(cart: CartState): string?
 	return id
 end
 
+-- checkout screen reacts to a scan ("ITEM SCANNED" in green for a moment)
+local flashTokens: { [Instance]: number } = {}
+function CartManager:FlashRegister(position: Vector3)
+	local best, bestDistance = nil, 30
+	for _, register in S.Layout.registers or {} do
+		local counter = register:FindFirstChild("Counter") :: BasePart?
+		if counter and (counter.Position - position).Magnitude < bestDistance then
+			best, bestDistance = register, (counter.Position - position).Magnitude
+		end
+	end
+	local screen = best and best:FindFirstChild("Screen")
+	local label = screen and screen:FindFirstChildWhichIsA("TextLabel", true)
+	if not label then
+		return
+	end
+	local token = (flashTokens[label] or 0) + 1
+	flashTokens[label] = token
+	label.Text = "ITEM SCANNED"
+	label.TextColor3 = Color3.fromRGB(120, 255, 150)
+	task.delay(0.45, function()
+		if flashTokens[label] == token then
+			label.Text = "LANE CLOSED"
+			label.TextColor3 = Color3.fromRGB(200, 60, 50)
+		end
+	end)
+end
+
 function CartManager:BasketPosition(model: Model): Vector3?
 	local cart = stateOf(model)
 	if not cart or not cart.base.Parent then
@@ -496,6 +523,7 @@ local function step(dt: number)
 				local scanner = noiseOwner or cart.lastPusher
 				if S.ProductManager:Deliver(id, scanner) then
 					AudioPlayer.play("Scan", base)
+					CartManager:FlashRegister(base.Position)
 					S.NoiseManager:Emit(base.Position, SCAN_NOISE, scanner, "Interact")
 				end
 			end

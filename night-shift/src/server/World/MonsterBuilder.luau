@@ -9,8 +9,8 @@ local Builder = require(script.Parent.Builder)
 
 local MonsterBuilder = {}
 
-local SKIN = Color3.fromRGB(196, 190, 180)
-local SKIN_DARK = Color3.fromRGB(150, 140, 130)
+local SKIN = Color3.fromRGB(178, 172, 160) -- grey, sickly, slightly translucent-looking
+local SKIN_DARK = Color3.fromRGB(120, 112, 104)
 local MOUTH = Color3.fromRGB(70, 6, 8)
 local APRON = Color3.fromRGB(28, 60, 40)
 
@@ -30,7 +30,7 @@ local function limb(model: Model, name: string, size: Vector3, color: Color3?): 
 		Name = name,
 		Size = size,
 		Color = color or SKIN,
-		Material = Enum.Material.SmoothPlastic,
+		Material = Enum.Material.Rubber, -- matte, damp skin instead of toy-like plastic
 		Anchored = false,
 		CanCollide = false,
 		CanQuery = false,
@@ -85,12 +85,29 @@ function MonsterBuilder.build(parent: Instance, cf: CFrame): Model
 	end
 	joint("JawJoint", head, jaw, CFrame.new(0, -1.1, 0.5), CFrame.new(0, 0.2, 0.8))
 
+	-- elongated cranium: the skull stretches back like something that never stopped growing
+	local cranium = limb(model, "Cranium", Vector3.new(1.3, 1.6, 2.4), SKIN_DARK)
+	joint("CraniumJoint", head, cranium, CFrame.new(0, 0.6, 1.1) * CFrame.Angles(math.rad(-22), 0, 0), CFrame.identity)
 	-- face: no eyes, a vertical slit of teeth, dark wet mouth
 	local mouth = limb(model, "Mouth", Vector3.new(0.5, 1.6, 0.2), MOUTH)
 	mouth.Material = Enum.Material.Neon
 	mouth.Transparency = 0.15
 	mouth.CFrame = head.CFrame
 	joint("MouthJoint", head, mouth, CFrame.new(0, -0.2, -1.13), CFrame.identity)
+	-- a faint red glow inside the mouth: readable in the dark (fair), never bright
+	local glow = Instance.new("PointLight")
+	glow.Name = "MouthGlow"
+	glow.Range = 7
+	glow.Brightness = 0.7
+	glow.Color = Color3.fromRGB(255, 60, 50)
+	glow.Shadows = false
+	glow.Parent = mouth
+	-- second, inner row of teeth
+	for i = 1, 5 do
+		local inner = Builder.wedge({ Name = "InnerTooth", Size = Vector3.new(0.04, 0.16, 0.14), Color = Color3.fromRGB(210, 200, 170), Anchored = false, Massless = true, Parent = model })
+		inner.CFrame = head.CFrame * CFrame.new(0, -0.85 + i * 0.26, -1.05) * CFrame.Angles(0, math.pi, 0)
+		joint("InnerToothJoint", head, inner, head.CFrame:ToObjectSpace(inner.CFrame), CFrame.identity)
+	end
 	for i = 1, 6 do
 		for _, side in { -1, 1 } do
 			local tooth = Builder.wedge({ Name = "Tooth", Size = Vector3.new(0.05, 0.22, 0.18), Color = Color3.fromRGB(235, 230, 205), Anchored = false, Massless = true, Parent = model })
@@ -112,6 +129,17 @@ function MonsterBuilder.build(parent: Instance, cf: CFrame): Model
 	local apron = limb(model, "Apron", Vector3.new(2.8, 3.8, 0.15), APRON)
 	apron.Material = Enum.Material.Fabric
 	joint("ApronJoint", torso, apron, CFrame.new(0, -0.6, -0.78) * CFrame.Angles(math.rad(4), 0, 0), CFrame.identity)
+	-- stains and torn strips hanging from the apron (they sway with the body)
+	for i, data in { { -0.8, -0.9, 0.8 }, { 0.5, 0.3, 0.6 } } do
+		local stain = limb(model, "Stain", Vector3.new(data[3], data[3] * 0.8, 0.02), Color3.fromRGB(60, 25, 20))
+		stain.Material = Enum.Material.Fabric
+		joint("StainJoint" .. i, apron, stain, CFrame.new(data[1], data[2], -0.09), CFrame.identity)
+	end
+	for i = -1, 1 do
+		local strip = limb(model, "ApronStrip", Vector3.new(0.55, 1.6, 0.06), APRON)
+		strip.Material = Enum.Material.Fabric
+		joint("StripJoint", apron, strip, CFrame.new(i * 0.85, -1.9, 0) * CFrame.Angles(math.rad(4), 0, math.rad(i * 6)), CFrame.new(0, 0.8, 0))
+	end
 	local tag = limb(model, "NameTag", Vector3.new(0.9, 0.35, 0.05), Color3.fromRGB(220, 220, 210))
 	joint("TagJoint", apron, tag, CFrame.new(0.7, 1.4, -0.1), CFrame.identity)
 	Builder.surfaceText(tag, Enum.NormalId.Front, "HI! I'M HERE TO HELP", { color = Color3.fromRGB(20, 20, 20), font = Enum.Font.GothamBold, pixelsPerStud = 60, light = 1 })
@@ -120,14 +148,14 @@ function MonsterBuilder.build(parent: Instance, cf: CFrame): Model
 	for _, side in { -1, 1 } do
 		local prefix = if side < 0 then "Left" else "Right"
 		local upper = limb(model, prefix .. "UpperArm", Vector3.new(0.7, 4.2, 0.7))
-		local lower = limb(model, prefix .. "LowerArm", Vector3.new(0.6, 4.4, 0.6))
+		local lower = limb(model, prefix .. "LowerArm", Vector3.new(0.55, 5.0, 0.55))
 		local hand = limb(model, prefix .. "Hand", Vector3.new(0.8, 0.9, 0.5), SKIN_DARK)
 		joint(prefix .. "Shoulder", chest, upper, CFrame.new(side * 2.0, 0.8, 0), CFrame.new(0, 2.0, 0))
-		joint(prefix .. "Elbow", upper, lower, CFrame.new(0, -2.0, 0), CFrame.new(0, 2.1, 0))
-		joint(prefix .. "Wrist", lower, hand, CFrame.new(0, -2.2, 0), CFrame.new(0, 0.4, 0))
+		joint(prefix .. "Elbow", upper, lower, CFrame.new(0, -2.0, 0), CFrame.new(0, 2.4, 0))
+		joint(prefix .. "Wrist", lower, hand, CFrame.new(0, -2.5, 0), CFrame.new(0, 0.4, 0))
 		for f = -1, 1 do
-			local finger = limb(model, prefix .. "Claw", Vector3.new(0.14, 1.9, 0.14), Color3.fromRGB(60, 55, 50))
-			joint(prefix .. "ClawJoint", hand, finger, CFrame.new(f * 0.28, -0.4, -0.1) * CFrame.Angles(math.rad(-15), 0, f * math.rad(8)), CFrame.new(0, 0.95, 0))
+			local finger = limb(model, prefix .. "Claw", Vector3.new(0.12, 2.4, 0.12), Color3.fromRGB(45, 40, 36))
+			joint(prefix .. "ClawJoint", hand, finger, CFrame.new(f * 0.28, -0.4, -0.1) * CFrame.Angles(math.rad(-15), 0, f * math.rad(8)), CFrame.new(0, 1.2, 0))
 		end
 	end
 	-- legs: digitigrade-ish

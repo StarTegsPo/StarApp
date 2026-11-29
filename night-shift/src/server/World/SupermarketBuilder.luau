@@ -448,6 +448,29 @@ function SupermarketBuilder.build(): Layout
 		Builder.decor({ Name = "Scratch", Size = Vector3.new(0.05, 3.2, 0.12), CFrame = CFrame.new(258.9, 7 + i * 0.2, -127.5 + i * 0.5) * CFrame.Angles(math.rad(18), 0, 0), Color = Color3.fromRGB(40, 30, 28), Parent = decor })
 	end
 
+	-- front end life: bins between lanes, one lane out of order, time cards by the clock
+	for k = 1, 12, 3 do
+		local x = -380 + (k - 1) * 50 + 25
+		Builder.part({ Name = "TrashBin", Shape = Enum.PartType.Cylinder, Size = Vector3.new(3.2, 2.2, 2.2), CFrame = CFrame.new(x, 1.6, 392) * CFrame.Angles(0, 0, math.pi / 2), Color = Color3.fromRGB(55, 58, 60), Material = Enum.Material.Metal, Parent = fixtures })
+	end
+	local outOfOrder = Builder.decor({ Name = "OutOfOrder", Size = Vector3.new(3, 1.6, 0.1), CFrame = CFrame.new(-80, 5.2, 362) * CFrame.Angles(0, 0, math.rad(-6)), Color = Color3.fromRGB(240, 235, 220), Parent = decor })
+	Builder.surfaceText(outOfOrder, Enum.NormalId.Front, "OUT OF ORDER\n- don't use after 1am", { color = Color3.fromRGB(150, 20, 20), font = Enum.Font.SpecialElite, light = 1 })
+	Builder.decor({ Name = "TimeCardRack", Size = Vector3.new(3, 4, 0.3), Position = Vector3.new(-55.5, 5, 498.7), Color = Color3.fromRGB(90, 90, 95), Material = Enum.Material.Metal, Parent = decor })
+	for i = 0, 5 do
+		Builder.decor({ Name = "TimeCard", Size = Vector3.new(0.6, 1, 0.05), Position = Vector3.new(-56.5 + (i % 3) * 0.9, 4.2 + (i // 3) * 1.4, 498.5), Color = if i == 4 then Color3.fromRGB(200, 60, 50) else Color3.fromRGB(230, 225, 210), Parent = decor })
+	end
+	-- papers in the staff rooms (schedules, write-ups), a knocked-over chair
+	for _, pos in { Vector3.new(328, 3.45, 218), Vector3.new(332, 3.45, 222), Vector3.new(305, 3.25, 80), Vector3.new(345, 3.25, 130), Vector3.new(300, 0.07, 255), Vector3.new(450, 0.07, 300) } do
+		Builder.decor({ Name = "Paper", Size = Vector3.new(0.9, 0.03, 1.2), CFrame = CFrame.new(pos) * CFrame.Angles(0, rng:NextNumber(0, 6), 0), Color = Color3.fromRGB(235, 232, 220), Parent = decor })
+	end
+	local fallenChair = Props.chair(decor, CFrame.new(355, 0, 100) * CFrame.Angles(0, 0.8, 0))
+	fallenChair:PivotTo(fallenChair:GetPivot() * CFrame.new(0, 0.8, 0) * CFrame.Angles(math.rad(85), 0, 0))
+	for _, d in fallenChair:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.CanCollide = false
+		end
+	end
+
 	-- Promo area
 	local banner = Builder.decor({ Name = "Banner", Size = Vector3.new(60, 6, 0.3), Position = Vector3.new(-90, 19, 330), Color = Color3.fromRGB(150, 25, 30), Parent = decor })
 	Builder.surfaceText(banner, Enum.NormalId.Front, "NIGHT SHIFT MARKET · OPEN 24/7", { color = Color3.new(1, 1, 1), font = Enum.Font.GothamBlack })

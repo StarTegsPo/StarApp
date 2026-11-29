@@ -646,6 +646,8 @@ local function updatePatrol()
 	end
 end
 
+local finishLosingTarget: () -> () -- forward declaration (defined after loseTarget)
+
 local function updateLosingTarget()
 	if not losing then
 		startReturn(nil)
@@ -787,7 +789,7 @@ local function loseTarget(last: Vector3)
 	setState(ST.LosingTarget)
 end
 
-local function finishLosingTarget()
+finishLosingTarget = function()
 	local guess = if losing then losing.guess else (if root then root.Position else Vector3.zero)
 	losing = nil
 	if rng:NextNumber() < B.AmbushChance then

@@ -83,6 +83,7 @@ type Session = { profile: any, loaded: boolean, dirty: boolean, lastSave: number
 local sessions: { [Player]: Session } = {}
 
 local store: DataStore? = nil
+local backupStore: DataStore? = nil -- periodic copies used to recover corrupted profiles
 local leaderboardStore: OrderedDataStore? = nil
 local storesAvailable = true
 local leaderboardCache: { any } = {}
@@ -149,7 +150,6 @@ local function jobId(): string
 	return if game.JobId ~= "" then game.JobId else "studio"
 end
 
-local backupStore: DataStore? = nil
 local lastBackup: { [Player]: number } = {}
 
 local function loadBackup(player: Player): any

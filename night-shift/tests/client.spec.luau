@@ -26,7 +26,7 @@ camera.ViewportSize = R.Vector2.new(1366, 768)
 camera.CFrame = R.CFrame.new(0, 10, 0)
 rawset(R.workspace, "CurrentCamera", camera)
 
-local ORDER = { "SettingsController", "UIController", "NoiseController", "InteractionController", "CameraController", "AudioController", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController", "DeathController" }
+local ORDER = { "SettingsController", "UIController", "NoiseController", "InteractionController", "CameraController", "PlayerAnimator", "AudioController", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController", "DeathController" }
 local C = {}
 T.test("client controllers load", function()
 	for _, name in ORDER do
@@ -132,6 +132,19 @@ T.test("death screen", function()
 	T.ok(DeathScreen.isVisible())
 	C.UIController:ShowDeathScreen({}, 0)
 	C.UIController:HideDeathScreen()
+end)
+
+T.test("UI scale: the largest window fits on every common screen", function()
+	local Components = requireModule(UI.Components)
+	-- largest designed windows: 760x680 (lobby room) + margins
+	local screens = { { 1920, 1080 }, { 1366, 768 }, { 1280, 720 }, { 2560, 1080 }, { 1024, 768 }, { 844, 390 }, { 667, 375 }, { 1180, 820 }, { 800, 360 } }
+	for _, sz in screens do
+		for _, user in { 0.7, 1, 1.3 } do
+			local s = Components.scaleFor(sz[1], sz[2], user)
+			T.ok(760 * s <= sz[1] and 700 * s <= sz[2] * 1.0 + 0.5, string.format("%dx%d user %.1f -> scale %.2f", sz[1], sz[2], user, s))
+		end
+	end
+	T.ok(Components.scaleFor(844, 390, 1) > 0.45, "phone UI is not microscopic")
 end)
 
 local failures = T.summary()
