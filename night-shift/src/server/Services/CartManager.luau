@@ -427,6 +427,54 @@ function CartManager:SpawnForDay(playerCount: number)
 	end
 end
 
+-- Starter cart: placed right in front of the player and attached at once.
+function CartManager:GiveStarterCart(player: Player): Model?
+	if pushing[player] or not folder then
+		return if pushing[player] then pushing[player].model else nil
+	end
+	local root = S.CharacterService:GetRoot(player)
+	if not root then
+		return nil
+	end
+	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	look = if look.Magnitude > 0.1 then look.Unit else Vector3.new(0, 0, -1)
+	local at = root.Position + look * 4
+	local cf = CFrame.lookAt(Vector3.new(at.X, 0.1, at.Z), Vector3.new(at.X, 0.1, at.Z) + look)
+	local cart = createCart(#carts + 1, cf)
+	cart.model:SetAttribute("Owner", player.UserId)
+	table.insert(carts, cart)
+	self:Push(player, cart)
+	return cart.model
+end
+
+-- After a respawn: bring the player's own cart (with its contents) back.
+function CartManager:ReturnOwnedCart(player: Player): Model?
+	if pushing[player] then
+		return pushing[player].model
+	end
+	local root = S.CharacterService:GetRoot(player)
+	if not root then
+		return nil
+	end
+	for _, cart in carts do
+		if cart.model:GetAttribute("Owner") == player.UserId and cart.base.Parent then
+			if cart.pusher then
+				return nil -- a teammate took it over
+			end
+			local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+			look = if look.Magnitude > 0.1 then look.Unit else Vector3.new(0, 0, -1)
+			local at = root.Position + look * 4
+			cart.base.AssemblyLinearVelocity = Vector3.zero
+			cart.base.AssemblyAngularVelocity = Vector3.zero
+			cart.model:PivotTo(CFrame.lookAt(Vector3.new(at.X, 0.1, at.Z), Vector3.new(at.X, 0.1, at.Z) + look))
+			cart.lastValid = nil
+			self:Push(player, cart)
+			return cart.model
+		end
+	end
+	return if GameConfig.StarterCart then self:GiveStarterCart(player) else nil
+end
+
 function CartManager:Clear()
 	for player in pushing do
 		player:SetAttribute("Pushing", false)
@@ -535,7 +583,7 @@ local function step(dt: number)
 		local decel = (cart.prevSpeed - speed)
 		local noiseOwner = pusher or (if os.clock() - cart.lastPushTime < 4 then cart.lastPusher else nil)
 		-- crash detection: a fast cart that suddenly stops hit something
-		if cart.prevSpeed > 9 and decel > 7 and os.clock() - cart.lastBump > 0.6 then
+		if cart.prevSpeed > 6 and decel > 5 and os.clock() - cart.lastBump > 0.6 then
 			local pusherMoving = true
 			if pusher then
 				local root = S.CharacterService:GetRoot(pusher)
@@ -544,10 +592,13 @@ local function step(dt: number)
 			end
 			if pusherMoving then
 				cart.lastBump = os.clock()
-				local t = math.clamp((decel - 7) / 18, 0, 1)
+				local t = math.clamp((decel - 5) / 18, 0, 1)
 				local loudness = NoiseConfig.Impulses.CartBumpMin + (NoiseConfig.Impulses.CartBumpMax - NoiseConfig.Impulses.CartBumpMin) * t
 				S.NoiseManager:Emit(base.Position, loudness, noiseOwner, "Cart")
-				AudioPlayer.play("CartBump", base, 0.5 + t)
+				AudioPlayer.play("CartBump", base, 1 + t * 0.5)
+				if noiseOwner then
+					Net.fireClient("Notify", noiseOwner, "CRASH! That was loud - it heard you.", "danger", 2)
+				end
 			end
 		end
 		-- rolling squeak counts toward the owner's noise meter

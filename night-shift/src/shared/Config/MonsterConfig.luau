@@ -23,15 +23,16 @@ MonsterConfig.States = {
 MonsterConfig.Speed = {
 	IDLE = { base = 0, perDay = 0 },
 	RECOVER = { base = 0, perDay = 0 },
-	LOSING_TARGET = { base = 9, perDay = 0.6 },
+	LOSING_TARGET = { base = 12, perDay = 0.6 },
 	GRAB = { base = 0, perDay = 0 },
-	PATROL = { base = 8, perDay = 0.6 },
+	PATROL = { base = 13.5, perDay = 0.5 }, -- faster than a walking player (12)
 	LISTENING = { base = 0, perDay = 0 },
-	INVESTIGATE = { base = 13, perDay = 0.9 },
-	SEARCHING = { base = 7, perDay = 0.5 },
+	INVESTIGATE = { base = 15, perDay = 0.8 },
+	RUSH = { base = 19, perDay = 0.9 }, -- running to a very loud sound (INVESTIGATE at a sprint)
+	SEARCHING = { base = 10, perDay = 0.5 },
 	CHASE = { base = 18.5, perDay = 1.1 }, -- day1 18.5 < player sprint 22 ; day5 22.9
 	ATTACK = { base = 4, perDay = 0 },
-	RETURN = { base = 10, perDay = 0.6 },
+	RETURN = { base = 14, perDay = 0.5 },
 }
 
 MonsterConfig.Hearing = {
@@ -57,8 +58,8 @@ MonsterConfig.Heat = {
 }
 
 MonsterConfig.Behaviour = {
-	IdleChance = 0.3, -- chance to stop at a patrol point
-	IdleDuration = { 2.5, 5 },
+	IdleChance = 0.08, -- chance to stop at a patrol point (it keeps moving)
+	IdleDuration = { 1.5, 3 },
 	RecoverDuration = 1.3, -- after an attack (shakes its head, catches its breath)
 	AmbushChance = 0.35, -- after losing a chase: stay still and listen instead of wandering
 	AmbushDuration = { 6, 9 },
@@ -73,14 +74,15 @@ MonsterConfig.Awareness = {
 	ChaseThreshold = 0.95, -- accumulated threat from one player to start a chase
 	ChaseThresholdPerDay = -0.07,
 	InstantChaseStrength = 0.55, -- a single sound this strong starts a chase immediately
+	RushStrength = 0.22, -- a sound at least this strong: no listening pause, it RUNS there
 	ThreatDecay = 0.18, -- per second
 	ThreatGain = 1.35,
 }
 
 MonsterConfig.Timing = {
-	ListenDuration = { 1.0, 2.2 },
-	IdleListenEvery = { 14, 28 }, -- random listening pauses during patrol
-	IdleListenDuration = { 2.5, 4.5 },
+	ListenDuration = { 0.6, 1.4 },
+	IdleListenEvery = { 25, 45 }, -- random listening pauses during patrol
+	IdleListenDuration = { 1.5, 3 },
 	SearchDuration = { 11, 17 },
 	SearchPointCount = { 3, 5 },
 	SearchRadius = 26,

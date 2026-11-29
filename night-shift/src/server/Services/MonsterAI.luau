@@ -35,7 +35,7 @@ local ST = MonsterConfig.States
 local T = MonsterConfig.Timing
 local A = MonsterConfig.Awareness
 
-type Target = { position: Vector3, strength: number, time: number, source: Player? }
+type Target = { position: Vector3, strength: number, time: number, source: Player?, rush: boolean? }
 type Memory = { position: Vector3, time: number, strength: number }
 
 local rng = Random.new()
@@ -245,7 +245,7 @@ local function setState(newState: string)
 	end
 	MatchState.set("MonsterState", newState)
 	if humanoid then
-		humanoid.WalkSpeed = MonsterConfig.speedFor(newState, day, speedMultiplier())
+		humanoid.WalkSpeed = MonsterConfig.speedFor(if newState == ST.Investigate and target and target.rush then "RUSH" else newState, day, speedMultiplier())
 		-- the AI turns the body itself while standing still (listening / attacking)
 		humanoid.AutoRotate = not (newState == ST.Listening or newState == ST.Attack or newState == ST.Idle or newState == ST.Recover or newState == ST.Grab)
 		if newState ~= ST.LosingTarget then
@@ -611,6 +611,15 @@ local function onNoise(event: any)
 	if strength >= A.InvestigateThreshold then
 		local candidate: Target = { position = event.position, strength = strength, time = t, source = source }
 		setFocus(event.position)
+		if strength >= A.RushStrength and state ~= ST.Recover then
+			-- a very loud sound: no hesitation, it sprints to where it came from
+			candidate.rush = true
+			if state ~= ST.Investigate or not target or strength >= target.strength * 0.7 then
+				startInvestigate(candidate)
+				playSound("MonsterGrowl", 1.2)
+			end
+			return
+		end
 		if state == ST.Patrol or state == ST.Return or state == ST.Idle then
 			pendingInvestigate = candidate
 			startListening(rng:NextNumber(T.ListenDuration[1], T.ListenDuration[2]), false, ST.Investigate)
@@ -848,6 +857,12 @@ local function updateChase()
 		loseTarget(chase.lastHeard)
 		return
 	end
+	if S.RoundManager:IsInSafeZone(victim) then
+		-- the victim reached the SAFE ZONE by the exit: it gives up and turns away
+		chase = nil
+		startReturn(MapLayout.ExitCenter)
+		return
+	end
 	if now() - chase.lastHeardTime > T.ChaseLoseTargetAfter then
 		loseTarget(chase.lastHeard)
 		return
@@ -996,8 +1011,9 @@ local function think()
 	elseif state == ST.Return then
 		updateReturn()
 	end
-	-- keep speed in sync (modifiers may change mid-state)
-	local desired = MonsterConfig.speedFor(state, day, speedMultiplier())
+	-- keep speed in sync (modifiers may change mid-state); a rush = investigate at a run
+	local speedState = if state == ST.Investigate and target and target.rush then "RUSH" else state
+	local desired = MonsterConfig.speedFor(speedState, day, speedMultiplier())
 	if math.abs(humanoid.WalkSpeed - desired) > 0.05 then
 		humanoid.WalkSpeed = desired
 	end

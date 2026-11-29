@@ -126,8 +126,9 @@ function RoundManager:EvacuationStatus(): (boolean, number)
 	return outside == 0, outside
 end
 
+-- The SAFE ZONE by the exit protects the crew for the whole active shift.
 function RoundManager:IsInSafeZone(player: Player): boolean
-	if stage ~= "Escape" then
+	if not dayRunning then
 		return false
 	end
 	local root = S.CharacterService:GetRoot(player)
@@ -191,6 +192,7 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 	end
 	local batteries = GameConfig.BatteriesPerDay * (difficulty.batteryMultiplier or 1) + S.UpgradeService:Mod("extraBatteries", 0)
 	S.FlashlightManager:SpawnBatteries(math.max(1, math.floor(batteries + 0.5)))
+	S.PickupService:SpawnForDay(difficulty.batteryMultiplier or 1)
 	S.HidingManager:SetAvailableFraction(math.min(1, (difficulty.hideSpotFraction or 1) + S.UpgradeService:Mod("hideSpots", 0)))
 	S.NoteManager:SpawnForDay(players)
 	S.EventManager:StartDay(dayIndex, dayConfig, dayLength, difficulty, t0, mode)
@@ -199,6 +201,13 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 	Net.fireClients("Transition", players, string.format("SHIFT %d / %d", dayIndex, #mode.days), subtitle, GameConfig.IntroSeconds)
 	task.wait(1.2) -- screen is black now
 	placePlayers(players)
+	if GameConfig.StarterCart then
+		for _, player in players do
+			if player.Parent and player:GetAttribute("Alive") then
+				S.CartManager:GiveStarterCart(player)
+			end
+		end
+	end
 	task.wait(math.max(0, GameConfig.IntroSeconds - 1.2))
 
 	-- ACTIVE SHIFT ------------------------------------------------------
@@ -209,7 +218,7 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 	local stageStarted = started
 	if mode.phased then
 		setStage("Preparation")
-		Net.fireClients("Notify", players, "Read the list, pick your roles, grab a cart. The shift starts soon.", "info", 6)
+		Net.fireClients("Notify", players, "Read the list. Your cart holds 5 products - scan them at the checkout by the exit.", "info", 6)
 	else
 		setStage("Shopping")
 		spawnHunter(dayIndex, difficulty, t0, players)
@@ -235,7 +244,13 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 			if stage == "Preparation" and inStage >= dayConfig.prep * (difficulty.calmMultiplier or 1) then
 				setStage("Shopping")
 				stageStarted = now
-				Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "The store is quiet. Find the products. Stay quiet anyway.", "info", 5)
+				-- the creature is in the store for the whole shift: it roams and
+				-- follows every sound; the blackout later only makes it worse
+				if GameConfig.MonsterWholeShift and not S.MonsterAI:IsActive() then
+					spawnHunter(dayIndex, difficulty, t0, S.GameManager:GetAlivePlayers())
+					S.MonsterAI:SetGrace(4)
+				end
+				Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "Something is walking the aisles. It is blind - it hunts by SOUND.", "warning", 6)
 			elseif stage == "Shopping" and (inStage >= dayConfig.shopping * (difficulty.calmMultiplier or 1) or progress >= 0.5) then
 				setStage("Tension")
 				stageStarted = now
@@ -249,9 +264,11 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 				S.EventManager:SetLightFlag("tension", false)
 				S.EventManager:Blackout()
 				task.delay((difficulty.huntGraceSeconds or GameConfig.HuntGraceSeconds) * 0.5, function()
-					if dayRunning and (stage == "Hunt" or stage == "Escape") and not S.MonsterAI:IsActive() then
-						spawnHunter(dayIndex, difficulty, t0, S.GameManager:GetAlivePlayers())
-						S.MonsterAI:SetGrace((difficulty.huntGraceSeconds or GameConfig.HuntGraceSeconds) * 0.5)
+					if dayRunning and (stage == "Hunt" or stage == "Escape") then
+						if not S.MonsterAI:IsActive() then
+							spawnHunter(dayIndex, difficulty, t0, S.GameManager:GetAlivePlayers())
+							S.MonsterAI:SetGrace((difficulty.huntGraceSeconds or GameConfig.HuntGraceSeconds) * 0.5)
+						end
 						S.MonsterAI:SetModifier("restless", true)
 					end
 				end)
@@ -354,6 +371,7 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 	S.ProductManager:EndDay()
 	S.CartManager:Clear()
 	S.FlashlightManager:ClearBatteries()
+	S.PickupService:Clear()
 	S.NoteManager:Clear()
 	return {
 		result = result,

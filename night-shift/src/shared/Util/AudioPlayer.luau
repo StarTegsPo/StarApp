@@ -96,6 +96,14 @@ function AudioPlayer.play(key: string, parent: Instance?, volumeScale: number?, 
 	sound:Play()
 	local length = if sound.TimeLength > 0 then sound.TimeLength / math.max(sound.PlaybackSpeed, 0.05) else 6
 	Debris:AddItem(sound, math.min(length + 1, 20))
+	local def = AudioConfig.Sounds[key]
+	if def and def.layers then
+		for _, layer in def.layers do
+			if layer ~= key then
+				AudioPlayer.play(layer, parent, volumeScale, group)
+			end
+		end
+	end
 	return sound
 end
 

@@ -24,7 +24,13 @@ local create = Components.create
 local ProductMarkers = {}
 local S: any
 
-local MARKER_RANGE = 75
+local MARKER_RANGE = 75 -- Nightmare only: everywhere else markers have no distance limit
+
+-- Below Nightmare the crew sees every needed product from the spawn: the
+-- outline shows through shelves and markers are visible at any distance.
+local function fullIntel(): boolean
+	return ClientState.match("Difficulty") ~= "Nightmare"
+end
 
 type Marker = { model: Model, gui: BillboardGui, distance: TextLabel, diamond: Frame, phase: number }
 local markers: { [Model]: Marker } = {}
@@ -69,7 +75,7 @@ local function animateHighlights(dt: number)
 		neededHighlight.OutlineTransparency = 1 - fade * (0.85 + pulse * 0.15)
 		neededHighlight.FillTransparency = 1 - fade * (0.12 + pulse * 0.3)
 		-- the Scout class sees the outlines through shelves
-		neededHighlight.DepthMode = if ClassConfig.mod(Players.LocalPlayer:GetAttribute("Class"), "xray", false) then Enum.HighlightDepthMode.AlwaysOnTop else Enum.HighlightDepthMode.Occluded
+		neededHighlight.DepthMode = if fullIntel() or ClassConfig.mod(Players.LocalPlayer:GetAttribute("Class"), "xray", false) then Enum.HighlightDepthMode.AlwaysOnTop else Enum.HighlightDepthMode.Occluded
 	end
 	for _, h in cartHighlights do
 		h.Enabled = fade > 0.02
@@ -135,11 +141,14 @@ local function update()
 			continue
 		end
 		local d = (handle.Position - origin).Magnitude
-		local range = MARKER_RANGE * ClassConfig.mod(Players.LocalPlayer:GetAttribute("Class"), "markerRange", 1) * (ClientState.match("UpgradeMarkerRange") or 1)
+		local range = if fullIntel() then math.huge else MARKER_RANGE * ClassConfig.mod(Players.LocalPlayer:GetAttribute("Class"), "markerRange", 1) * (ClientState.match("UpgradeMarkerRange") or 1)
 		marker.gui.MaxDistance = range
 		marker.gui.Enabled = inGame and needed and d <= range
 		if marker.gui.Enabled then
 			marker.distance.Text = string.format("%dm", math.floor(d / 3.57)) -- 1 m ~ 3.57 studs
+			-- far markers shrink a little so a full list never covers the screen
+			local scale = math.clamp(1.15 - d / 900, 0.6, 1)
+			marker.gui.Size = UDim2.fromOffset(120 * scale, 54 * scale)
 		end
 	end
 end

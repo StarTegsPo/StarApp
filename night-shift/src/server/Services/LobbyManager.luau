@@ -32,8 +32,17 @@ local countdownTokens: { [string]: number } = {}
 local queue: { RoomLogic.Room } = {}
 local dirty = true
 
+-- the place crews are sent to: a separate game place, or (default) a reserved
+-- server of this same place - either way every crew gets its own store
+local function gamePlaceId(): number
+	if GameConfig.GamePlaceId ~= 0 then
+		return GameConfig.GamePlaceId
+	end
+	return if GameConfig.ReserveSamePlace then game.PlaceId else 0
+end
+
 local function teleportEnabled(): boolean
-	return GameConfig.UseTeleport and GameConfig.GamePlaceId ~= 0 and not RunService:IsStudio()
+	return GameConfig.UseTeleport and gamePlaceId() ~= 0 and not RunService:IsStudio()
 end
 
 local function memberInfo(room: RoomLogic.Room)
@@ -146,7 +155,7 @@ local function launch(room: RoomLogic.Room)
 		options.ShouldReserveServer = true
 		options:SetTeleportData({ difficulty = room.difficulty, mode = room.mode, expected = expected, roomCode = room.code })
 		local ok, err = pcall(function()
-			TeleportService:TeleportAsync(GameConfig.GamePlaceId, members, options)
+			TeleportService:TeleportAsync(gamePlaceId(), members, options)
 		end)
 		if ok then
 			registry:dissolve(room)
@@ -161,7 +170,23 @@ local function launch(room: RoomLogic.Room)
 		broadcast()
 		return
 	end
-	-- single place
+	-- single server (Studio): drop into the running shift if the crew fits
+	if S.GameManager:IsMatchActive() and GameConfig.AllowDropIn and S.GameManager:CanDropIn(#members) then
+		registry:dissolve(room)
+		local index = table.find(queue, room)
+		if index then
+			table.remove(queue, index)
+		end
+		broadcast()
+		Net.fireClients("Transition", members, "CLOCKING IN", "Joining the crew on shift...", 3)
+		task.wait(1.4)
+		for _, member in members do
+			if not S.GameManager:AddDropIn(member) then
+				notify(member, "Could not join the shift.", "danger")
+			end
+		end
+		return
+	end
 	if S.GameManager:IsMatchActive() then
 		registry:setStatus(room, "Queued")
 		if not table.find(queue, room) then

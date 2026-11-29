@@ -44,6 +44,8 @@ local segments: { Frame } = {}
 local livesFrame: Frame
 local pips: { Frame } = {}
 local staminaFill: Frame
+local boostLabel: TextLabel
+local boostTicking = false
 local batteryFill: Frame
 local batteryLabel: TextLabel
 local handSlots: { Frame } = {}
@@ -170,6 +172,8 @@ function GameHUD.build(parent: Frame)
 	end
 	Components.label({ Text = "STAMINA", Font = F.Bold, TextSize = 10, TextColor3 = C.TextDim, Size = UDim2.fromOffset(80, 12), Position = UDim2.fromOffset(14, 58), Parent = livesFrame })
 	staminaFill = bar(livesFrame, UDim2.fromOffset(80, 61), UDim2.new(1, -96, 0, 6), C.White)
+	-- spicy chips boost timer (above the lives card)
+	boostLabel = Components.label({ Name = "Boost", Text = "", Font = F.Bold, TextSize = 13, TextColor3 = Color3.fromRGB(255, 140, 60), Size = UDim2.new(1, 0, 0, 18), Position = UDim2.new(0, 2, 0, -22), Visible = false, Parent = livesFrame })
 	batteryLabel = Components.label({ Text = "LIGHT 100%", Font = F.Bold, TextSize = 10, TextColor3 = C.TextDim, Size = UDim2.fromOffset(80, 12), Position = UDim2.fromOffset(14, 78), Parent = livesFrame })
 	batteryFill = bar(livesFrame, UDim2.fromOffset(80, 81), UDim2.new(1, -96, 0, 6), C.Amber)
 
@@ -447,6 +451,19 @@ end
 
 function GameHUD.updateStamina()
 	local stamina = player:GetAttribute("Stamina") or 100
+	local boostUntil = player:GetAttribute("BoostUntil")
+	local left = if typeof(boostUntil) == "number" then boostUntil - workspace:GetServerTimeNow() else 0
+	boostLabel.Visible = left > 0
+	if left > 0 then
+		boostLabel.Text = string.format("SPICY CHIPS · FASTER RUN %ds", math.ceil(left))
+		if not boostTicking then
+			boostTicking = true
+			task.delay(1, function()
+				boostTicking = false
+				GameHUD.updateStamina()
+			end)
+		end
+	end
 	Components.tween(staminaFill, UIConfig.Tween.Fast, { Size = UDim2.fromScale(math.clamp(stamina / GameConfig.Movement.StaminaMax, 0, 1), 1) })
 	staminaFill.BackgroundColor3 = if player:GetAttribute("MoveMode") == "Exhausted" or stamina < GameConfig.Movement.ExhaustedThreshold then C.RedBright else C.White
 	local battery = player:GetAttribute("Battery") or 100
@@ -629,7 +646,7 @@ function GameHUD.connect()
 			GameHUD.updateLives(true)
 		end)
 	end
-	for _, attribute in { "Stamina", "Battery", "Flashlight", "MoveMode" } do
+	for _, attribute in { "Stamina", "Battery", "Flashlight", "MoveMode", "BoostUntil" } do
 		player:GetAttributeChangedSignal(attribute):Connect(GameHUD.updateStamina)
 	end
 	for _, attribute in { "Class", "Intel" } do

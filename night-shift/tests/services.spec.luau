@@ -14,7 +14,7 @@ local Services = Server:FindFirstChild("Services")
 local layout = requireModule(World:FindFirstChild("SupermarketBuilder")).build()
 local lobbyLayout = requireModule(World:FindFirstChild("LobbyBuilder")).build()
 
-local ORDER = { "CharacterService", "DataManager", "PromoService", "ShopService", "ClassService", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "UpgradeService", "RoundManager", "GameManager", "LobbyManager" }
+local ORDER = { "CharacterService", "DataManager", "PromoService", "ShopService", "ClassService", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "PickupService", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "UpgradeService", "RoundManager", "GameManager", "LobbyManager" }
 local S = { Layout = layout, LobbyLayout = lobbyLayout, Mode = "Single" }
 T.test("world validator accepts the generated store", function()
 	local ok, problems = requireModule(World:FindFirstChild("WorldValidator")).validate(layout)
@@ -367,6 +367,62 @@ T.test("difficulty ladder: each step is strictly more dangerous", function()
 	end
 end)
 
+T.test("shelf pickups: batteries + spicy chips on free shelf spots, never on a product", function()
+	local GameConfig = requireModule(Shared.Config.GameConfig)
+	S.ProductManager:StartDay(12, false)
+	S.PickupService:SpawnForDay(1)
+	local pickups = R.workspace:FindFirstChild("Pickups"):GetChildren()
+	local batteries, chips = 0, 0
+	local productAt = {}
+	for _, model in R.workspace:FindFirstChild("ActiveProducts"):FindFirstChild("Needed"):GetChildren() do
+		local pos = model.PrimaryPart.Position
+		productAt[string.format("%.1f,%.1f,%.1f", pos.X, pos.Y, pos.Z)] = true
+	end
+	for _, model in pickups do
+		if model.Name == "ShelfBattery" then batteries += 1 elseif model.Name == "SpicyChips" then chips += 1 end
+		T.ok(model.PrimaryPart:FindFirstChildOfClass("ProximityPrompt") ~= nil, model.Name .. " has a prompt")
+		T.ok(model.PrimaryPart.Position.Y > 1, model.Name .. " sits on a shelf, not the floor")
+	end
+	T.eq(batteries, GameConfig.Flashlight.ShelfBatteries)
+	T.eq(chips, GameConfig.SpicyChips.PerShift)
+	T.eq(#S.ProductManager:VerifySpawned(), 0, "products unaffected")
+	S.PickupService:Clear()
+	S.ProductManager:EndDay()
+	T.eq(#R.workspace:FindFirstChild("Pickups"):GetChildren(), 0)
+end)
+T.test("spicy chips boost: timed, refills stamina, cleared on reset", function()
+	local Players = R.game:GetService("Players")
+	local p = R.Instance.new("Player")
+	p.Name = "ChipsTester"
+	p.UserId = -11
+	p.Parent = Players
+	p:SetAttribute("Stamina", 10)
+	T.eq(S.PickupService:IsBoosted(p), false)
+	S.PickupService:Boost(p)
+	T.eq(S.PickupService:IsBoosted(p), true)
+	T.eq(p:GetAttribute("Stamina"), 100, "stamina refilled")
+	S.MovementManager:ResetStamina(p)
+	T.eq(S.PickupService:IsBoosted(p), false, "boost cleared on a new shift / respawn")
+	local GameConfig = requireModule(Shared.Config.GameConfig)
+	T.ok(GameConfig.Movement.Sprint * GameConfig.SpicyChips.RunSpeedMultiplier > requireModule(Shared.Config.MonsterConfig).speedFor("CHASE", 5, 1), "boosted sprint escapes even a day-5 chase")
+end)
+T.test("cart rules: 5 products, a crash is the loudest noise; safe zone + drop-in idle outside a shift", function()
+	local GameConfig = requireModule(Shared.Config.GameConfig)
+	local NoiseConfig = requireModule(Shared.Config.NoiseConfig)
+	T.eq(GameConfig.CartCapacity, 5)
+	T.ok(GameConfig.StarterCart)
+	T.eq(NoiseConfig.Impulses.CartBumpMin, 1)
+	for name, value in NoiseConfig.Impulses do
+		T.ok(value <= NoiseConfig.Impulses.CartBumpMin, name .. " is louder than a cart crash")
+	end
+	T.eq(S.GameManager:CanDropIn(1), false, "no shift running -> nothing to drop into")
+	local MapLayout = requireModule(Shared.Config.MapLayout)
+	T.ok(MapLayout.inExit(MapLayout.ExitCenter), "exit center inside the safe zone")
+	T.ok(MapLayout.inCheckout(R.Vector3.new(0, 3, 370)), "checkout lanes right next to the exit")
+	local sign = R.workspace:FindFirstChild("SafeZoneBillboard", true)
+	T.ok(sign ~= nil, "SAFE ZONE billboard built")
+end)
+
 -- monster hearing behaviour --------------------------------------------
 local Difficulty = requireModule(Shared.Config.DifficultyConfig)
 local fakePlayer = setmetatable({ Name = "Tester", Parent = true }, { __index = function() return nil end })
@@ -402,13 +458,30 @@ end)
 T.test("a sprint 60 studs away is enough to hunt you", function()
 	local p = spawnMonster()
 	hear(p, R.Vector3.new(60, 0, 0), 0.68, "Movement", fakePlayer)
-	T.ok(S.MonsterAI:GetState() == "LISTENING" or S.MonsterAI:GetState() == "CHASE")
+	local st = S.MonsterAI:GetState()
+	T.ok(st == "INVESTIGATE" or st == "LISTENING" or st == "CHASE", st)
 	hear(p, R.Vector3.new(58, 0, 0), 0.68, "Movement", fakePlayer)
 	T.eq(S.MonsterAI:GetState(), "CHASE")
 end)
 T.test("environment noises cause investigation but never a chase", function()
 	local p = spawnMonster()
 	for _ = 1, 5 do hear(p, R.Vector3.new(90, 0, 0), 0.85, "Event", nil) end
+	-- a very loud sound: it RUSHES there (investigate at a run), but no chase
+	T.eq(S.MonsterAI:GetState(), "INVESTIGATE")
+end)
+T.test("loud sound = it runs there faster than a walking player; quiet = listens first", function()
+	local GameConfig = requireModule(Shared.Config.GameConfig)
+	local MonsterConfig = requireModule(Shared.Config.MonsterConfig)
+	local p = spawnMonster()
+	hear(p, R.Vector3.new(70, 0, 0), 1, "Event", nil) -- e.g. a cart crash far away
+	T.eq(S.MonsterAI:GetState(), "INVESTIGATE")
+	local hum = R.workspace:FindFirstChild("Monster"):FindFirstChildWhichIsA("Model"):FindFirstChildOfClass("Humanoid")
+	T.ok(hum.WalkSpeed >= MonsterConfig.speedFor("RUSH", 1, 0.5), "rush speed " .. hum.WalkSpeed)
+	T.ok(MonsterConfig.speedFor("RUSH", 1, 1) > GameConfig.Movement.Run, "rush outruns a running player")
+	T.ok(MonsterConfig.speedFor("PATROL", 1, 1) > GameConfig.Movement.Walk, "patrol is faster than walking")
+	T.ok(MonsterConfig.speedFor("CHASE", 1, 1) < GameConfig.Movement.Sprint, "a sprint can still escape a chase on day 1")
+	local q = spawnMonster()
+	hear(q, R.Vector3.new(20, 0, 0), 0.24, "Movement", fakePlayer)
 	T.eq(S.MonsterAI:GetState(), "LISTENING")
 end)
 T.test("thrown items lure but don't make it hunt the thrower", function()

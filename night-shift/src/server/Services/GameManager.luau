@@ -1,5 +1,6 @@
 --!strict
--- GameManager: owns the match lifecycle (one match per server at a time).
+-- GameManager: owns the match lifecycle (one match per server; published
+-- games give every crew its own reserved server, see LobbyManager).
 --   StartMatch -> day 1..5 (RoundManager) -> results between days ->
 --   Victory / Defeat screen -> rewards + DataStore -> back to the lobby
 --   (single-place) or teleport back to the lobby place (multi-place).
@@ -102,15 +103,56 @@ function GameManager:SendToLobby(player: Player)
 	player.CameraMode = Enum.CameraMode.Classic
 	if S.Mode == "GamePlace" then
 		-- no lobby in the game place: teleport home
-		if GameConfig.LobbyPlaceId ~= 0 then
+		if lobbyPlaceId() ~= 0 then
 			pcall(function()
-				TeleportService:TeleportAsync(GameConfig.LobbyPlaceId, { player })
+				TeleportService:TeleportAsync(lobbyPlaceId(), { player })
 			end)
 		end
 		return
 	end
 	local spawns = S.LobbyLayout.spawns
 	S.CharacterService:Spawn(player, spawns[math.random(1, #spawns)])
+end
+
+-- the place the crew goes back to: a separate lobby place, or the public
+-- servers of this same place (when this server was reserved for one crew)
+local function lobbyPlaceId(): number
+	if GameConfig.LobbyPlaceId ~= 0 then
+		return GameConfig.LobbyPlaceId
+	end
+	return if GameConfig.ReserveSamePlace then game.PlaceId else 0
+end
+GameManager.LobbyPlaceId = lobbyPlaceId
+
+-- single-server drop-in: a crew can join a running shift instead of waiting
+function GameManager:CanDropIn(count: number): boolean
+	return match ~= nil and not match.ending and #self:GetMatchPlayers() + count <= GameConfig.MaxPlayersPerRoom
+end
+
+function GameManager:AddDropIn(player: Player): boolean
+	local current = match
+	if not current or current.ending or not player.Parent or table.find(current.players, player) then
+		return false
+	end
+	if not S.DataManager:IsReady(player) or #self:GetMatchPlayers() >= GameConfig.MaxPlayersPerRoom then
+		return false
+	end
+	table.insert(current.players, player)
+	current.stats[player] = { products = 0, hits = 0, accidents = 0 }
+	S.HealthManager:Setup(player, current.difficulty.lives)
+	player:SetAttribute("InMatch", true)
+	S.DataManager:AddStat(player, "gamesPlayed", 1)
+	S.MovementManager:ResetStamina(player)
+	if MatchState.get("Phase") == "Day" then
+		self:RespawnInStore(player)
+		S.FlashlightManager:Reset(player)
+		if S.CartManager.GiveStarterCart then
+			S.CartManager:GiveStarterCart(player)
+		end
+	end
+	updateCounts()
+	Net.fireClients("Notify", self:GetMatchPlayers(), player.DisplayName .. " joined the shift", "info", 3)
+	return true
 end
 
 function GameManager:RespawnInStore(player: Player)
@@ -356,8 +398,8 @@ function GameManager:StartMatch(players: { Player }, difficultyId: string, modeI
 	MatchState.set("Difficulty", difficulty.id)
 	for _, player in valid do
 		current.stats[player] = { products = 0, hits = 0, accidents = 0 }
+		S.HealthManager:Setup(player, difficulty.lives) -- Alive BEFORE InMatch: clients never see "in match + dead"
 		player:SetAttribute("InMatch", true)
-		S.HealthManager:Setup(player, difficulty.lives)
 		S.DataManager:AddStat(player, "gamesPlayed", 1)
 	end
 	updateCounts()
@@ -385,6 +427,7 @@ function GameManager:EndMatch()
 	S.ProductManager:EndDay()
 	S.CartManager:Clear()
 	S.FlashlightManager:ClearBatteries()
+	S.PickupService:Clear()
 	MatchState.reset()
 	local players = {}
 	for _, player in current.players do
@@ -394,9 +437,9 @@ function GameManager:EndMatch()
 			S.HealthManager:Clear(player)
 		end
 	end
-	if S.Mode == "GamePlace" and GameConfig.LobbyPlaceId ~= 0 and #players > 0 then
+	if S.Mode == "GamePlace" and lobbyPlaceId() ~= 0 and #players > 0 then
 		local ok, err = pcall(function()
-			TeleportService:TeleportAsync(GameConfig.LobbyPlaceId, players)
+			TeleportService:TeleportAsync(lobbyPlaceId(), players)
 		end)
 		if not ok then
 			warn("[GameManager] teleport back failed: " .. tostring(err))

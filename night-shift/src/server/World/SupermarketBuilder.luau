@@ -519,6 +519,43 @@ function SupermarketBuilder.build(): Layout
 	-- light accent: the way out glows faintly green
 	Builder.pointLight(clockScreen, 16, 0.9, Color3.fromRGB(120, 255, 150), false)
 
+	-- SAFE ZONE by the exit: floor marking + a sign readable from the store
+	do
+		local zone = MapLayout.ExitZone
+		local cx, cz = (zone.min.X + zone.max.X) / 2, (zone.min.Y + zone.max.Y) / 2
+		local sx, sz = zone.max.X - zone.min.X, zone.max.Y - zone.min.Y
+		local mat = Builder.decor({ Name = "SafeZoneFloor", Size = Vector3.new(sx, 0.05, sz), Position = Vector3.new(cx, 0.13, cz), Color = Color3.fromRGB(40, 120, 70), Material = Enum.Material.SmoothPlastic, Transparency = 0.55, Parent = decor })
+		-- hazard-tape border
+		for _, edge in { { Vector3.new(sx, 0.06, 1), Vector3.new(cx, 0.15, zone.min.Y) }, { Vector3.new(1, 0.06, sz), Vector3.new(zone.min.X, 0.15, cz) }, { Vector3.new(1, 0.06, sz), Vector3.new(zone.max.X, 0.15, cz) } } do
+			Builder.decor({ Name = "SafeZoneEdge", Size = edge[1], Position = edge[2], Color = Color3.fromRGB(90, 230, 130), Material = Enum.Material.Neon, Parent = decor })
+		end
+		local post = Builder.decor({ Name = "SafeZoneSign", Size = Vector3.new(1, 1, 1), Position = Vector3.new(cx, 16, zone.min.Y + 2), Transparency = 1, Parent = decor })
+		local billboard = Instance.new("BillboardGui")
+		billboard.Name = "SafeZoneBillboard"
+		billboard.Size = UDim2.fromScale(24, 6)
+		billboard.LightInfluence = 0
+		billboard.AlwaysOnTop = false
+		billboard.MaxDistance = 400
+		billboard.Parent = post
+		local label = Instance.new("TextLabel")
+		label.Name = "Label"
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundColor3 = Color3.fromRGB(15, 45, 25)
+		label.BackgroundTransparency = 0.25
+		label.TextColor3 = Color3.fromRGB(140, 255, 170)
+		label.Font = Enum.Font.GothamBlack
+		label.TextScaled = true
+		label.Text = "SAFE ZONE"
+		label.Parent = billboard
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = Color3.fromRGB(90, 230, 130)
+		stroke.Thickness = 2
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Parent = label
+		Builder.tag(post, "SafeZoneSign")
+		Builder.pointLight(mat, 40, 0.6, Color3.fromRGB(110, 255, 150), false)
+	end
+
 	-- player spawns (front of the entrance)
 	for i = 1, 4 do
 		table.insert(layout.playerSpawns, CFrame.lookAt(Vector3.new(-24 + i * 9.6, 3.5, 450), Vector3.new(-24 + i * 9.6, 3.5, 0)))

@@ -22,6 +22,7 @@ export type SoundDef = {
 	rollOffMin: number?,
 	effects: { string }?, -- names from AudioConfig.EffectPresets
 	group: string?, -- SoundGroup: SFX (default) | Monster | Ambient | UI | Music
+	layers: { string }?, -- other keys played at the same moment (one sound made of several)
 }
 
 local AudioConfig = {}
@@ -60,6 +61,7 @@ AudioConfig.EffectPresets = {
 	Echo = { className = "EchoSoundEffect", properties = { Delay = 0.35, Feedback = 0.45, DryLevel = 0, WetLevel = -8 } },
 	Chorus = { className = "ChorusSoundEffect", properties = { Depth = 0.45, Mix = 0.6, Rate = 0.4 } },
 	Tremolo = { className = "TremoloSoundEffect", properties = { Depth = 0.9, Duty = 0.5, Frequency = 6 } },
+	Vibrato = { className = "TremoloSoundEffect", properties = { Depth = 0.55, Duty = 0.5, Frequency = 13 } }, -- fast, throat-like wobble
 }
 
 AudioConfig.Sounds = {
@@ -98,7 +100,11 @@ AudioConfig.Sounds = {
 	MonsterStep = { id = BUILTIN.Land, volume = 1.4, speed = 0.45, speedVariance = 0.08, rollOff = 130, rollOffMin = 12, effects = { "PitchDeep" }, group = "Monster" },
 	MonsterClick = { id = BUILTIN.Snap, volume = 1.4, speed = 0.55, speedVariance = 0.2, rollOff = 150, rollOffMin = 10, effects = { "Echo" }, group = "Monster" },
 	MonsterGrowl = { id = BUILTIN.Groan, volume = 1.6, speed = 0.32, speedVariance = 0.05, rollOff = 170, rollOffMin = 12, effects = { "HeavyGrit", "Cavern" }, group = "Monster" },
-	MonsterScreech = { id = BUILTIN.Groan, volume = 2.2, speed = 0.75, rollOff = 320, rollOffMin = 20, effects = { "HeavyGrit", "Chorus", "Cavern" }, group = "Monster" },
+	-- the scream: a high, torn shriek (several layers played together - see `layers`)
+	MonsterScreech = { id = BUILTIN.Groan, volume = 2.4, speed = 1.65, rollOff = 360, rollOffMin = 24, effects = { "Grit", "Vibrato", "BigRoom" }, group = "Monster", layers = { "ScreechTear", "ScreechThroat" } },
+	ScreechTear = { id = BUILTIN.Glass, volume = 1.3, speed = 0.5, rollOff = 360, rollOffMin = 24, effects = { "Grit", "Echo" }, group = "Monster" },
+	ScreechThroat = { id = BUILTIN.Groan, volume = 1.5, speed = 1.2, rollOff = 300, rollOffMin = 20, effects = { "HeavyGrit", "Chorus" }, group = "Monster" },
+	JumpscareHit = { id = BUILTIN.Explosion, volume = 1.4, speed = 0.9, effects = { "Grit" } },
 	MonsterAttack = { id = BUILTIN.Explosion, volume = 1.6, speed = 0.55, rollOff = 120, effects = { "Grit" }, group = "Monster" },
 	MonsterSniff = { id = BUILTIN.Swoosh, volume = 1.2, speed = 0.4, rollOff = 80, rollOffMin = 8, effects = { "Grit" }, group = "Monster" },
 	MonsterBreath = { id = BUILTIN.Swim, volume = 0.9, speed = 0.35, looped = true, rollOff = 60, rollOffMin = 6, effects = { "PitchDeep", "Grit" }, group = "Monster" },

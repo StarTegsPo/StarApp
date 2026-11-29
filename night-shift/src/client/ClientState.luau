@@ -32,6 +32,8 @@ local store: { [string]: any } = {
 		monsterVolume = 1,
 		captions = false,
 		productHighlights = true,
+		jumpscares = true,
+		language = "auto",
 	},
 	lobby = nil,
 	screen = "Menu", -- Menu | Lobby | Game | Spectate
@@ -97,6 +99,13 @@ end
 
 function ClientState.isAlive(): boolean
 	return ClientState.Player:GetAttribute("Alive") == true
+end
+
+-- Out of the shift for good: dead with no lives left. Only then the
+-- spectator camera / "watch your crew" exist (never while still playing).
+function ClientState.isOut(): boolean
+	local p = ClientState.Player
+	return p:GetAttribute("Alive") == false and (p:GetAttribute("Lives") or 0) <= 0
 end
 
 return ClientState

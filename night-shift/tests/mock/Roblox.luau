@@ -331,6 +331,7 @@ M.game = game
 M.workspace = workspace
 rawset(game, "BindToClose", function() end)
 rawset(workspace, "Raycast", function() return nil end)
+rawset(workspace, "GetServerTimeNow", function() return os.clock() end)
 rawset(game:GetService("Players"), "GetPlayers", function() return {} end)
 rawset(game:GetService("Players"), "LocalPlayer", nil)
 rawset(game:GetService("HttpService"), "JSONEncode", function(_, v) return "<json>" end)

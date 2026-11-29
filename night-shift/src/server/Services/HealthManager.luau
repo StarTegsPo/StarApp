@@ -94,7 +94,23 @@ function HealthManager:Damage(player: Player, source: string, fromPosition: Vect
 		self:Kill(player, if source == "Monster" then "Caught by The Stocker" else source, fromPosition)
 		Net.fireClients("Notify", others, player.DisplayName .. " didn't make it...", "danger", 4)
 	else
-		Net.fireClients("Notify", others, player.DisplayName .. " was attacked! (" .. lives .. " lives left)", "warning", 3)
+		Net.fireClients("Notify", others, player.DisplayName .. " was caught! (" .. lives .. " lives left)", "warning", 3)
+		if GameConfig.RespawnOnHit and source == "Monster" then
+			-- caught but not dead: black-out, wake up at the entrance, cart comes along
+			Net.fireClient("Transition", player, "CAUGHT", string.format("Back at the entrance · %d lives left", lives), GameConfig.RespawnDelay + 0.6)
+			S.MonsterAI:ForgetPlayer(player)
+			task.delay(GameConfig.RespawnDelay, function()
+				if player.Parent and player:GetAttribute("Alive") and S.GameManager:IsInMatch(player) then
+					S.HidingManager:ForceExit(player, "reset")
+					S.GameManager:RespawnInStore(player)
+					S.FlashlightManager:Reset(player)
+					S.MovementManager:ResetStamina(player)
+					invulnerableUntil[player] = os.clock() + GameConfig.InvulnerableAfterHit
+					task.wait(0.3)
+					S.CartManager:ReturnOwnedCart(player)
+				end
+			end)
+		end
 	end
 	if source == "Monster" then
 		S.GameManager:RecordStat(player, "hits", 1)
@@ -106,8 +122,8 @@ function HealthManager:Kill(player: Player, cause: string?, fromPosition: Vector
 	if not player:GetAttribute("Alive") then
 		return -- already dead: never run the death sequence twice
 	end
-	player:SetAttribute("Alive", false)
 	player:SetAttribute("Lives", 0)
+	player:SetAttribute("Alive", false)
 	player:SetAttribute("Spectating", true)
 	S.DataManager:AddStat(player, "deaths", 1)
 	S.HidingManager:ForceExit(player, "death")

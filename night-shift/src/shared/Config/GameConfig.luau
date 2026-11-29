@@ -19,6 +19,12 @@ GameConfig.GameName = "NIGHT SHIFT"
 GameConfig.LobbyPlaceId = 0
 GameConfig.GamePlaceId = 0
 GameConfig.UseTeleport = true
+-- With both ids at 0 a PUBLISHED game still runs one shift per crew: every room
+-- is teleported into its own reserved server of THIS place, so crews never wait
+-- for each other. Only in Studio (one local server) crews share the store:
+-- a new crew drops into the running shift if there is room, otherwise queues.
+GameConfig.ReserveSamePlace = true
+GameConfig.AllowDropIn = true
 
 GameConfig.MaxPlayersPerRoom = 4
 GameConfig.MinPlayersToStart = 1
@@ -79,6 +85,7 @@ GameConfig.Modes = {
 GameConfig.ModeOrder = { "Chapter1", "Endless" }
 GameConfig.DefaultMode = "Chapter1"
 GameConfig.EvacuationSeconds = 5 -- everyone alive must stay in the exit zone this long
+GameConfig.MonsterWholeShift = true -- the creature roams from the end of Preparation, not only after the blackout
 GameConfig.HuntGraceSeconds = 6 -- blackout: seconds before the creature starts listening
 
 function GameConfig.mode(id: string?): any
@@ -96,7 +103,9 @@ GameConfig.FrenzyHearingMultiplier = 1.5
 -- Health
 ----------------------------------------------------------------------
 GameConfig.StartingLives = 5
-GameConfig.InvulnerableAfterHit = 3.5 -- seconds
+GameConfig.InvulnerableAfterHit = 5 -- seconds (covers the respawn at the entrance)
+GameConfig.RespawnOnHit = true -- caught with lives left: back to the entrance, one life less
+GameConfig.RespawnDelay = 1.6
 
 ----------------------------------------------------------------------
 -- Products / carts
@@ -105,7 +114,8 @@ GameConfig.CarryCapacity = 3 -- items a player can hold without a cart
 GameConfig.PickupRange = 11
 GameConfig.CartAutoLoadRange = 14 -- picked items go straight into a cart this close
 GameConfig.CartLoadRange = 10
-GameConfig.CartCapacity = 30
+GameConfig.CartCapacity = 5 -- then roll it through the checkout by the exit
+GameConfig.StarterCart = true -- every crew member starts the shift pushing a cart
 GameConfig.ExtraProductRatio = 0.6 -- extra copies of needed products spawned (more choice)
 GameConfig.DecoyProducts = 25 -- products that are NOT on the list (cannot be taken)
 GameConfig.BatteriesPerDay = 5
@@ -147,10 +157,20 @@ GameConfig.Hiding = {
 ----------------------------------------------------------------------
 -- Flashlight
 ----------------------------------------------------------------------
+-- Spicy chips: a rare snack on the shelves. Eating one = a burst of speed.
+GameConfig.SpicyChips = {
+	PerShift = 4,
+	Duration = 20, -- seconds
+	RunSpeedMultiplier = 1.22, -- run + sprint
+	StaminaRegenMultiplier = 2.5,
+	RefillStamina = true,
+}
+
 GameConfig.Flashlight = {
 	DrainPerSecond = 0.85, -- % per second while on
 	RechargePerSecond = 0.25, -- % per second while off
 	BatteryPickupAmount = 55,
+	ShelfBatteries = 10, -- extra batteries placed ON THE SHELVES each shift (x difficulty battery multiplier)
 	Range = 55,
 	Angle = 55,
 	Brightness = 2.6,

@@ -140,9 +140,9 @@ local function refreshForMatchState()
 		MainMenu.hide()
 		LobbyUI.hide()
 		lobbyHint.Visible = false
-		local alive = ClientState.isAlive()
-		GameHUD.setVisible(alive)
-		ClientState.set("screen", if alive then "Game" else "Spectate")
+		local out = ClientState.isOut()
+		GameHUD.setVisible(not out)
+		ClientState.set("screen", if out then "Spectate" else "Game")
 	else
 		GameHUD.setVisible(false)
 		GameHUD.setSpectating(nil)
@@ -339,7 +339,7 @@ function UIController:Start()
 			ShopUI.setProfile(value)
 		end
 	end)
-	for _, attribute in { "InMatch", "Alive" } do
+	for _, attribute in { "InMatch", "Alive", "Lives" } do
 		player:GetAttributeChangedSignal(attribute):Connect(refreshForMatchState)
 	end
 	ClientState.MatchChanged:Connect(function(attribute, value)

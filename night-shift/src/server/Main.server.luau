@@ -44,10 +44,16 @@ collide("Player", "Player", false) -- crowded aisles: crew members don't block e
 -- mode
 ----------------------------------------------------------------------
 local mode = "Single"
+local studio = game:GetService("RunService"):IsStudio()
+-- a reserved server (made by our lobby) has a PrivateServerId but no owner;
+-- VIP servers bought by players have an owner and work as normal lobbies
+local reservedServer = game.PrivateServerId ~= "" and game.PrivateServerOwnerId == 0
 if GameConfig.UseTeleport and GameConfig.GamePlaceId ~= 0 and game.PlaceId == GameConfig.GamePlaceId then
 	mode = "GamePlace"
 elseif GameConfig.UseTeleport and GameConfig.GamePlaceId ~= 0 then
 	mode = "LobbyPlace"
+elseif GameConfig.UseTeleport and GameConfig.ReserveSamePlace and not studio and game.PlaceId ~= 0 and reservedServer then
+	mode = "GamePlace" -- this server was reserved for one crew
 end
 ReplicatedStorage:SetAttribute("ServerMode", mode)
 
@@ -115,6 +121,7 @@ local ORDER = {
 	"HealthManager",
 	"MovementManager",
 	"FlashlightManager",
+	"PickupService",
 	"HidingManager",
 	"CartManager",
 	"ProductManager",

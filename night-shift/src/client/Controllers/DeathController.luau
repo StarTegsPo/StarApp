@@ -28,6 +28,94 @@ local function findMonsterHead(): BasePart?
 	return if head and head:IsA("BasePart") then head else nil
 end
 
+-- SCREAMER: the creature's real face (a clone of the live model in a
+-- ViewportFrame) slams into the whole screen with a scream and red flashes.
+local function jumpscare(duration: number)
+	local folder = workspace:FindFirstChild("Monster")
+	local model = folder and folder:FindFirstChildWhichIsA("Model")
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "Jumpscare"
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 200
+	gui.ResetOnSpawn = false
+	local black = Instance.new("Frame")
+	black.Size = UDim2.fromScale(1, 1)
+	black.BackgroundColor3 = Color3.new(0, 0, 0)
+	black.BorderSizePixel = 0
+	black.Parent = gui
+	local viewport = Instance.new("ViewportFrame")
+	viewport.Size = UDim2.fromScale(1.3, 1.3)
+	viewport.Position = UDim2.fromScale(0.5, 0.5)
+	viewport.AnchorPoint = Vector2.new(0.5, 0.5)
+	viewport.BackgroundTransparency = 1
+	viewport.Ambient = Color3.fromRGB(150, 60, 55)
+	viewport.LightColor = Color3.fromRGB(255, 120, 100)
+	viewport.LightDirection = Vector3.new(0, -0.4, -1)
+	viewport.Parent = black
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 55
+	cam.Parent = viewport
+	viewport.CurrentCamera = cam
+	local face: BasePart? = nil
+	if model then
+		local ok, copy = pcall(function()
+			local wasArchivable = model.Archivable
+			model.Archivable = true
+			local c = model:Clone()
+			model.Archivable = wasArchivable
+			return c
+		end)
+		if ok and copy then
+			for _, d in copy:GetDescendants() do
+				if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Sound") then
+					d:Destroy()
+				end
+			end
+			copy.Parent = viewport
+			local h = copy:FindFirstChild("Head", true)
+			face = if h and h:IsA("BasePart") then h else nil
+		end
+	end
+	local flash = Instance.new("Frame")
+	flash.Size = UDim2.fromScale(1, 1)
+	flash.BackgroundColor3 = Color3.fromRGB(200, 0, 0)
+	flash.BackgroundTransparency = 0.6
+	flash.BorderSizePixel = 0
+	flash.ZIndex = 3
+	flash.Parent = black
+	if not face then
+		-- no model to show: a hard red/black strobe with the creature's name
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Text = "IT HEARD YOU"
+		label.TextScaled = true
+		label.Font = Enum.Font.GothamBlack
+		label.TextColor3 = Color3.fromRGB(255, 40, 40)
+		label.ZIndex = 4
+		label.Parent = black
+	end
+	gui.Parent = player:WaitForChild("PlayerGui")
+	-- full-volume scream, 2D (it is right in your face)
+	AudioPlayer.play("MonsterScreech", nil, 1.6)
+	AudioPlayer.play("JumpscareHit", nil, 1.4)
+	local started = os.clock()
+	while os.clock() - started < duration do
+		local t = os.clock() - started
+		local lunge = math.clamp(t / 0.18, 0, 1) -- it lunges at the camera in 0.18 s
+		if face then
+			local f = face.CFrame
+			local distance = 6 - 4.2 * lunge
+			local jitter = Vector3.new(math.noise(t * 40, 1), math.noise(t * 40, 2), 0) * 0.25
+			cam.CFrame = CFrame.lookAt((f * CFrame.new(0, -0.4, -distance)).Position + jitter, f.Position + Vector3.new(0, -0.3, 0))
+		end
+		viewport.Position = UDim2.new(0.5, math.random(-14, 14), 0.5, math.random(-14, 14))
+		flash.BackgroundTransparency = if math.floor(t * 14) % 2 == 0 then 0.45 else 0.9
+		RunService.RenderStepped:Wait()
+	end
+	gui:Destroy()
+end
+
 local function survivors(): number
 	local count = 0
 	for _, other in Players:GetPlayers() do
@@ -72,12 +160,17 @@ function DeathController:Play(info: any)
 				connection:Disconnect()
 			end
 		end)
-		AudioPlayer.play("MonsterScreech", nil, 0.7)
-		AudioPlayer.play("DamageLocal", nil, 1.2)
-		task.wait(2.4)
+		AudioPlayer.play("MonsterGrowl", nil, 0.8)
+		task.wait(1.1)
 	else
-		task.wait(1)
+		task.wait(0.3)
 	end
+	-- the screamer (can be turned off in Settings: "Jumpscares")
+	local settings = ClientState.get("settings")
+	if not (type(settings) == "table" and settings.jumpscares == false) then
+		jumpscare(1.3)
+	end
+	AudioPlayer.play("DamageLocal", nil, 1.2)
 	S.UIController.Transition.blink(0.9)
 	task.wait(0.6)
 	tint:Destroy()

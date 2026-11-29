@@ -37,6 +37,8 @@ export type Settings = {
 	monsterVolume: number,
 	captions: boolean,
 	productHighlights: boolean,
+	jumpscares: boolean,
+	language: string, -- "auto" | "en" | "ru"
 }
 
 local DEFAULT_SETTINGS: Settings = {
@@ -53,6 +55,8 @@ local DEFAULT_SETTINGS: Settings = {
 	monsterVolume = 1,
 	captions = false,
 	productHighlights = true,
+	jumpscares = true,
+	language = "auto",
 }
 
 local function defaultProfile()
@@ -491,6 +495,8 @@ function DataManager:SetSettings(player: Player, incoming: any)
 		monsterVolume = clamp(incoming.monsterVolume, 0.3, 1, current.monsterVolume or 1),
 		captions = if type(incoming.captions) == "boolean" then incoming.captions else (current.captions == true),
 		productHighlights = if type(incoming.productHighlights) == "boolean" then incoming.productHighlights else (current.productHighlights ~= false),
+		jumpscares = if type(incoming.jumpscares) == "boolean" then incoming.jumpscares else (current.jumpscares ~= false),
+		language = if incoming.language == "auto" or incoming.language == "en" or incoming.language == "ru" then incoming.language else (current.language or "auto"),
 	}
 	profile.settings = nextSettings
 	markDirty(player)

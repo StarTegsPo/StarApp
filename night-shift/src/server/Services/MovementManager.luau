@@ -29,6 +29,13 @@ local function get(player: Player): MoveState
 	return st
 end
 
+function MovementManager:RefillStamina(player: Player)
+	local st = get(player)
+	st.stamina = M.StaminaMax
+	st.exhausted = false
+	player:SetAttribute("Stamina", M.StaminaMax)
+end
+
 function MovementManager:ResetStamina(player: Player)
 	local st = get(player)
 	st.stamina = M.StaminaMax
@@ -37,7 +44,33 @@ function MovementManager:ResetStamina(player: Player)
 	st.runSince = nil
 	player:SetAttribute("Stamina", M.StaminaMax)
 	player:SetAttribute("MoveMode", "Walk")
+	player:SetAttribute("BoostUntil", nil)
 end
+
+-- No climbing on shelves / fridges / counters: every floor in the store is at
+-- y ~= 0, so a character STANDING (not mid-jump) clearly higher than that is
+-- on top of furniture and is put back where it last stood on the floor.
+local STAND_Y = 4.6 -- root height of a character on the floor is ~3.1
+local lastGround: { [Player]: CFrame } = {}
+local function preventClimbing(player: Player, humanoid: Humanoid, root: BasePart)
+	if player:GetAttribute("Hidden") or not player:GetAttribute("Alive") then
+		lastGround[player] = nil
+		return
+	end
+	local onSomething = humanoid.FloorMaterial ~= Enum.Material.Air
+	if onSomething and root.Position.Y > STAND_Y then
+		local back = lastGround[player]
+		if back then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.CFrame = back
+			S.CartManager:ReleaseByPlayer(player)
+			Net.fireClient("Notify", player, "You can't climb the shelves.", "info", 2)
+		end
+	elseif onSomething and root.Position.Y < STAND_Y - 1 then
+		lastGround[player] = root.CFrame
+	end
+end
+MovementManager.STAND_Y = STAND_Y
 
 local accumulator = 0
 local function step(dt: number)
@@ -57,23 +90,30 @@ local function step(dt: number)
 			local v = root.AssemblyLinearVelocity
 			moving = Vector3.new(v.X, 0, v.Z).Magnitude > 2
 		end
+		if inMatch and root then
+			preventClimbing(player, humanoid, root)
+		end
 		if not inMatch then
 			-- lobby: relaxed movement, no stamina
 			speed = if st.mode == "Run" then 20 elseif st.mode == "Sneak" then M.Sneak else 14
 		elseif player:GetAttribute("Hidden") or not player:GetAttribute("Alive") then
 			speed = 0
 		else
+			-- spicy chips: faster run / sprint, stamina comes back much faster
+			local boosted = S.PickupService:IsBoosted(player)
+			local runBoost = if boosted then GameConfig.SpicyChips.RunSpeedMultiplier else 1
+			local regenBoost = if boosted then GameConfig.SpicyChips.StaminaRegenMultiplier else 1
 			if st.mode == "Sneak" then
 				speed = M.Sneak
 				st.runSince = nil
 			elseif st.mode == "Run" and not st.exhausted and moving then
 				st.runSince = st.runSince or t
 				if t - (st.runSince :: number) >= M.SprintAfter then
-					speed = M.Sprint
+					speed = M.Sprint * runBoost
 					moveMode = "Sprint"
 					st.stamina -= M.SprintDrain * dt * S.ClassService:Mod(player, "staminaDrain", 1)
 				else
-					speed = M.Run
+					speed = M.Run * runBoost
 					st.stamina -= M.RunDrain * dt * S.ClassService:Mod(player, "staminaDrain", 1)
 				end
 				if st.stamina <= 0 then
@@ -90,7 +130,7 @@ local function step(dt: number)
 				end
 			end
 			if moveMode ~= "Sprint" and (st.mode ~= "Run" or st.exhausted or not moving) then
-				st.stamina = math.min(M.StaminaMax, st.stamina + M.StaminaRegen * dt * (if st.mode == "Sneak" then 1.3 else 1) * S.ClassService:Mod(player, "staminaRegen", 1) * S.UpgradeService:Mod("staminaRegen", 1))
+				st.stamina = math.min(M.StaminaMax, st.stamina + M.StaminaRegen * dt * (if st.mode == "Sneak" then 1.3 else 1) * S.ClassService:Mod(player, "staminaRegen", 1) * S.UpgradeService:Mod("staminaRegen", 1) * regenBoost)
 			end
 			if st.exhausted and st.stamina >= M.ExhaustedThreshold then
 				st.exhausted = false
@@ -135,6 +175,7 @@ function MovementManager:Start()
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		states[player] = nil
+		lastGround[player] = nil
 	end)
 	RunService.Heartbeat:Connect(function(dt)
 		accumulator += dt

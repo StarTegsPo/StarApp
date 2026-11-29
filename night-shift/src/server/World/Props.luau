@@ -120,17 +120,40 @@ function Props.shelf(parent: Instance, cf: CFrame, length: number, dept: string,
 					local h = math.min(rng:NextNumber(style.facingHeight.Min, style.facingHeight.Max), levelGap)
 					local depthUsed = rng:NextNumber(1.1, 1.6)
 					local fill = span - rng:NextNumber(0.15, 0.6)
+					local stockColor = goodsColor(if dept == "Household" then "Household" else dept)
+					local stockWidth = math.max(0.5, fill)
 					Builder.decor({
 						Name = "Stock",
-						Size = Vector3.new(depthUsed, h, math.max(0.5, fill)),
+						Size = Vector3.new(depthUsed, h, stockWidth),
 						CFrame = local_(cf, side * (0.25 + depthUsed / 2), y + h / 2, cursor + span / 2),
-						Color = goodsColor(if dept == "Household" then "Household" else dept),
+						Color = stockColor,
 						Material = style.stockMaterial,
 						Transparency = if style.stockMaterial == Enum.Material.Glass then 0.35 else 0,
 						Parent = model,
 					})
+					-- printed label band across the front: reads as packaging, not a block
+					if h > 0.55 and rng:NextNumber() < 0.65 then
+						Builder.decor({
+							Name = "Label",
+							Size = Vector3.new(0.04, h * rng:NextNumber(0.25, 0.4), stockWidth * 0.96),
+							CFrame = local_(cf, side * (0.25 + depthUsed + 0.02), y + h * rng:NextNumber(0.45, 0.6), cursor + span / 2),
+							Color = stockColor:Lerp(Color3.new(1, 1, 1), rng:NextNumber(0.45, 0.75)),
+							Material = Enum.Material.SmoothPlastic,
+							Parent = model,
+						})
+					end
 				end
 				cursor += span
+			end
+			-- a knocked-over item lying on its side at the shelf edge
+			if rng:NextNumber() < 0.22 then
+				Builder.decor({
+					Name = "TippedItem",
+					Size = Vector3.new(rng:NextNumber(0.5, 0.9), rng:NextNumber(0.9, 1.4), rng:NextNumber(0.4, 0.7)),
+					CFrame = local_(cf, side * 1.9, y + 0.3, rng:NextNumber(-length / 2 + 1, length / 2 - 1)) * CFrame.Angles(0, rng:NextNumber(0, 6.28), math.rad(90)),
+					Color = goodsColor(dept),
+					Parent = model,
+				})
 			end
 			-- spawn points on the front lip of the three lower levels
 			if spawn and li <= 3 then
@@ -139,6 +162,17 @@ function Props.shelf(parent: Instance, cf: CFrame, length: number, dept: string,
 					local z = -length / 2 + (sIndex - 0.5) * (length / slots) + rng:NextNumber(-1.2, 1.2)
 					spawn(dept, local_(cf, side * 2.05, y, z) * CFrame.Angles(0, if side > 0 then math.pi / 2 else -math.pi / 2, 0))
 				end
+			end
+		end
+	end
+	-- mess in front of the shelf: smeared spills and fallen goods on the floor
+	for _, side in { -1, 1 } do
+		if rng:NextNumber() < 0.3 then
+			local z = rng:NextNumber(-length / 2 + 2, length / 2 - 2)
+			local spillColor = goodsColor(dept):Lerp(Color3.fromRGB(40, 25, 20), 0.5)
+			Builder.decor({ Name = "Smear", Size = Vector3.new(rng:NextNumber(1.6, 3), 0.04, rng:NextNumber(2.5, 5)), CFrame = local_(cf, side * (depth / 2 + 1.6), 0.1, z) * CFrame.Angles(0, rng:NextNumber(0, 6.28), 0), Color = spillColor, Material = Enum.Material.Glass, Transparency = 0.35, Parent = model })
+			for _ = 1, rng:NextInteger(1, 3) do
+				Builder.decor({ Name = "FallenItem", Size = Vector3.new(rng:NextNumber(0.5, 1), rng:NextNumber(0.4, 1.1), rng:NextNumber(0.4, 0.8)), CFrame = local_(cf, side * (depth / 2 + rng:NextNumber(0.6, 2.6)), 0.35, z + rng:NextNumber(-2, 2)) * CFrame.Angles(rng:NextNumber(0, 1.6), rng:NextNumber(0, 6.28), rng:NextNumber(0, 1.6)), Color = goodsColor(dept), Parent = model })
 			end
 		end
 	end

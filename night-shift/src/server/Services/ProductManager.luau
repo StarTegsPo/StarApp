@@ -282,7 +282,7 @@ local function createProduct(product: ProductConfig.Product, cf: CFrame, needed:
 		prompt.ObjectText = product.displayName
 		prompt.HoldDuration = 0.3
 		prompt.MaxActivationDistance = 8
-		prompt.RequiresLineOfSight = false
+		prompt.RequiresLineOfSight = true -- never offered through a shelf (server re-checks)
 		prompt.KeyboardKeyCode = Enum.KeyCode.E
 		prompt.Style = Enum.ProximityPromptStyle.Custom
 		prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
@@ -292,6 +292,31 @@ local function createProduct(product: ProductConfig.Product, cf: CFrame, needed:
 		end)
 	end
 	return record
+end
+
+-- A free shelf spot for something that is not a product (batteries, snacks).
+-- Uses the same spot registry, so it never overlaps a product.
+function ProductManager:TakeShelfSpot(): Attachment?
+	local root = workspace:FindFirstChild("ProductSpawns")
+	if not root then
+		return nil
+	end
+	local departments = {}
+	for _, child in root:GetChildren() do
+		if child.Name ~= "Any" then
+			table.insert(departments, child.Name)
+		end
+	end
+	for _ = 1, 12 do
+		if #departments == 0 then
+			return nil
+		end
+		local dept = departments[rng:NextInteger(1, #departments)]
+		if freeCount(dept) > 0 then
+			return takeSpawn(dept, false)
+		end
+	end
+	return nil
 end
 
 function ProductManager:Clear()
@@ -456,6 +481,32 @@ local function animateTo(model: Model, goal: () -> Vector3?, onDone: () -> ())
 	end)
 end
 
+-- Is the product really within reach, not behind a shelf / wall? A ray from
+-- the player's head to the product may only stop right at the product (it
+-- may graze the shelf board the product stands on).
+local losParams = RaycastParams.new()
+losParams.FilterType = Enum.RaycastFilterType.Exclude
+local function canReach(player: Player, root: BasePart, handle: BasePart): boolean
+	local ignore: { Instance } = {}
+	for _, other in Players:GetPlayers() do
+		if other.Character then
+			table.insert(ignore, other.Character)
+		end
+	end
+	for _, name in { "ActiveProducts", "Carts", "Monster", "Batteries", "Pickups" } do
+		local f = workspace:FindFirstChild(name)
+		if f then
+			table.insert(ignore, f)
+		end
+	end
+	losParams.FilterDescendantsInstances = ignore
+	local eye = root.Position + Vector3.new(0, 1.6, 0)
+	local direction = handle.Position - eye
+	local hit = workspace:Raycast(eye, direction, losParams)
+	return hit == nil or (hit.Position - handle.Position).Magnitude <= 1.8
+end
+ProductManager.CanReach = canReach
+
 function ProductManager:TryPickup(player: Player, uid: string)
 	local record = records[uid]
 	if not record or record.state ~= "Available" or not record.needed then
@@ -475,6 +526,10 @@ function ProductManager:TryPickup(player: Player, uid: string)
 	end
 	if (root.Position - handle.Position).Magnitude > GameConfig.PickupRange then
 		return -- too far (exploit or lag)
+	end
+	if not canReach(player, root, handle) then
+		Net.fireClient("Notify", player, "You can't reach it through the shelf - walk around.", "info", 2)
+		return
 	end
 	if self:RemainingNeed(record.id) <= 0 then
 		Net.fireClient("Notify", player, "The team already has enough " .. record.id, "info", 2)

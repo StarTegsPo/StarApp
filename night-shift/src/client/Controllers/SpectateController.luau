@@ -56,7 +56,7 @@ function SpectateController:Cycle(direction: number)
 end
 
 local function refresh()
-	local shouldSpectate = ClientState.inMatch() and not ClientState.isAlive()
+	local shouldSpectate = ClientState.inMatch() and ClientState.isOut()
 	if shouldSpectate and not active then
 		active = true
 		index = 1
@@ -83,6 +83,7 @@ end
 
 function SpectateController:Start()
 	player:GetAttributeChangedSignal("Alive"):Connect(refresh)
+	player:GetAttributeChangedSignal("Lives"):Connect(refresh)
 	player:GetAttributeChangedSignal("InMatch"):Connect(refresh)
 	-- keep following if the watched player dies / leaves
 	local accumulator = 0
