@@ -85,6 +85,7 @@ local function blockedAt(position, radius, minY, maxY)
 end
 
 local partCount = #R.allParts
+do local n = 0 for _, d in storeRoot:GetDescendants() do if d.Name == "Stock" then n += 1 end end print("  stock blocks: " .. n) end
 print(string.format("\n  world: %d parts total, %d solid obstacles, %d waypoints, %d product spawns, %d hide spots, %d doors", partCount, #solids, #layout.waypoints, layout.spawnCount, #layout.hideSpots, #layout.doors))
 
 T.test("shelf-like furniture is tagged NoClimb, small props are not", function()
@@ -125,8 +126,25 @@ T.test("rooms have identity details, ambience sources and one material style", f
 	T.eq(plain, 0, "shelf frames are metal")
 end)
 
-T.test("part budget is reasonable (< 13000)", function()
-	T.ok(partCount < 13000, "parts: " .. partCount)
+T.test("fun props: placed, and none of them blocks a waypoint or the safe zone", function()
+	local CS = R.game:GetService("CollectionService")
+	local props = CS:GetTagged("FunProp")
+	T.ok(#props >= 60, "fun props: " .. #props)
+	for _, wp in layout.waypoints do
+		for _, p in props do
+			if p.CanCollide then
+				local half = p.Size / 2 + R.Vector3.new(2.5, 0, 2.5)
+				local d = wp.position - p.Position
+				T.ok(not (math.abs(d.X) < half.X and math.abs(d.Z) < half.Z), p.Name .. " sits on a creature waypoint")
+			end
+		end
+	end
+end)
+
+-- shelves are stocked with individual products (anchored decor: no
+-- collision, no queries, no shadows - cheap to render)
+T.test("part budget is reasonable (< 16000)", function()
+	T.ok(partCount < 16000, "parts: " .. partCount)
 end)
 
 -- every glowing lamp emits light now; the client enables only the lights

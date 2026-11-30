@@ -30,12 +30,12 @@ MonsterConfig.Speed = {
 	PATROL = { base = 13.5, perDay = 0.5 }, -- faster than a walking player (12)
 	LISTENING = { base = 0, perDay = 0 },
 	INVESTIGATE = { base = 15, perDay = 0.8 },
-	RUSH = { base = 21, perDay = 0.7 }, -- running to a very loud sound (INVESTIGATE at a sprint)
+	RUSH = { base = 18, perDay = 0.5 }, -- running to a very loud sound (INVESTIGATE at a sprint)
 	SEARCHING = { base = 10, perDay = 0.5 },
-	-- faster than a SPRINTING player with a cart (22 x 0.95 = 20.9): a chase is
-	-- lost by breaking the sound trail (hiding, sneaking round a corner), by
-	-- spicy chips (25.5) or the safe zone - not by simply outrunning it
-	CHASE = { base = 22.5, perDay = 0.7 },
+	-- player with the cart: walk 11.4 / run 16.2 / sprint 20.9 / chips 25.5
+	-- the chase sits between RUN and SPRINT: walking or jogging away fails,
+	-- a sprint (limited by stamina) opens a gap - then hide or break the trail
+	CHASE = { base = 18, perDay = 0.5 },
 	ATTACK = { base = 4, perDay = 0 },
 	RETURN = { base = 14, perDay = 0.5 },
 }
@@ -104,7 +104,7 @@ MonsterConfig.Timing = {
 	SearchPointCount = { 3, 5 },
 	SearchRadius = 26,
 	ChaseLoseTargetAfter = 5.5, -- seconds without hearing the target
-	AttackWindup = 0.5,
+	AttackWindup = 0.6, -- a last chance to dodge
 	AttackRecover = 1.1,
 	RetreatAfterAttack = 4,
 	PathRecomputeChase = 0.6,

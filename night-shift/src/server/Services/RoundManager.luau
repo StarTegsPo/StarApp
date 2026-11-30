@@ -214,6 +214,14 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 	-- ACTIVE SHIFT ------------------------------------------------------
 	dayRunning = true
 	MatchState.set("Phase", "Day")
+	-- make sure every crew member HOLDS their cart now that the shift is live
+	if GameConfig.StarterCart then
+		for _, player in players do
+			if player.Parent and player:GetAttribute("Alive") then
+				S.CartManager:GiveStarterCart(player)
+			end
+		end
+	end
 	S.EventManager:Broadcast("DayStart", { day = dayIndex })
 	local started = os.clock()
 	local stageStarted = started

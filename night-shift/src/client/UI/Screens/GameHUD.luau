@@ -151,7 +151,9 @@ function GameHUD.build(parent: Frame)
 	listStatus = Components.label({ Text = "", Font = F.Bold, TextSize = 13, TextColor3 = C.Green, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3, Parent = listFrame })
 	-- phones: the list is collapsed to its header + progress so it never runs
 	-- into the touch buttons; tap it to see the items for a few seconds
-	local listToggle = create("TextButton", { Name = "ListToggle", Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 5, Parent = listFrame })
+	-- (the tap target sits on the HEADER label: a child of the list frame
+	-- itself would be laid out by its UIListLayout and blow the card up)
+	local listToggle = create("TextButton", { Name = "ListToggle", Text = "", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 10), ZIndex = 5, Parent = listHeader })
 	listToggle.Activated:Connect(function()
 		if compactList then
 			listExpandToken += 1
@@ -188,13 +190,10 @@ function GameHUD.build(parent: Frame)
 
 	-- CART (no hand inventory: what is in YOUR cart, 5 slots) -------------
 	local hands = create("Frame", { Name = "CartSlots", Size = UDim2.fromOffset(GameConfig.CartCapacity * 52, 46), Position = UDim2.new(0.5, 0, 1, -98), AnchorPoint = Vector2.new(0.5, 1), BackgroundTransparency = 1, Parent = root })
-	Components.list(6, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Center).Parent = hands
-	cartCountLabel = Components.label({ Name = "CartCount", Text = "CART 0 / 5", Font = F.Bold, TextSize = 12, TextColor3 = C.TextDim, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 16), Position = UDim2.new(0, 0, 0, -20), Parent = hands })
-	for i = 1, GameConfig.CartCapacity do
-		local slot = card({ Size = UDim2.fromOffset(46, 46), LayoutOrder = i, Parent = hands })
-		Components.label({ Name = "Text", Text = "", Font = F.Bold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = slot })
-		handSlots[i] = slot
-	end
+	hands.Size = UDim2.fromOffset(150, 26)
+	cartCountLabel = Components.label({ Name = "CartCount", Text = "CART 0 / 5", Font = F.Bold, TextSize = 14, TextColor3 = C.TextDim, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = C.Background, BackgroundTransparency = 0.35, Size = UDim2.fromScale(1, 1), Parent = hands })
+	Components.corner(6).Parent = cartCountLabel :: any
+	-- (no inventory squares: only the cart counter text)
 
 	-- LIVES / STAMINA / BATTERY ------------------------------------------
 	livesFrame = card({ Name = "LivesCard", Size = UDim2.fromOffset(250, 104), Position = UDim2.new(0, 24, 1, -24), AnchorPoint = Vector2.new(0, 1), Parent = root })

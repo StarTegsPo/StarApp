@@ -256,11 +256,8 @@ local function addCart(model: Instance)
 				table.insert(wheels, d)
 			end
 		end
-		local roll = AudioPlayer.create("CartRoll", base)
-		if roll then
-			roll.Volume = 0
-			roll:Play()
-		end
+		-- no rolling squeak: a cart is only heard when it crashes into something
+		local roll: Sound? = nil
 		table.insert(carts, { model = model, base = base, wheels = wheels, roll = roll, angle = 0 })
 	end)
 end

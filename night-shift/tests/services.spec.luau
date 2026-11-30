@@ -429,7 +429,7 @@ T.test("spicy chips boost: timed, refills stamina, cleared on reset", function()
 	S.MovementManager:ResetStamina(p)
 	T.eq(S.PickupService:IsBoosted(p), false, "boost cleared on a new shift / respawn")
 	local GameConfig = requireModule(Shared.Config.GameConfig)
-	T.ok(GameConfig.Movement.Sprint * GameConfig.SpicyChips.RunSpeedMultiplier > requireModule(Shared.Config.MonsterConfig).speedFor("CHASE", 5, 1), "boosted sprint escapes even a day-5 chase")
+	T.ok(GameConfig.Movement.Sprint * GameConfig.SpicyChips.RunSpeedMultiplier * GameConfig.Movement.PushMultiplier > requireModule(Shared.Config.MonsterConfig).speedFor("CHASE", 5, 1), "boosted sprint escapes even a day-5 chase")
 end)
 T.test("cart rules: 5 products, a crash is the loudest noise; safe zone + drop-in idle outside a shift", function()
 	local GameConfig = requireModule(Shared.Config.GameConfig)
@@ -636,11 +636,15 @@ T.test("loud sound = it runs there faster than a walking player; quiet = listens
 	T.eq(S.MonsterAI:GetState(), "INVESTIGATE")
 	local hum = R.workspace:FindFirstChild("Monster"):FindFirstChildWhichIsA("Model"):FindFirstChildOfClass("Humanoid")
 	T.ok(hum.WalkSpeed >= MonsterConfig.speedFor("RUSH", 1, 0.5), "rush speed " .. hum.WalkSpeed)
-	T.ok(MonsterConfig.speedFor("RUSH", 1, 1) > GameConfig.Movement.Run, "rush outruns a running player")
+	T.ok(MonsterConfig.speedFor("RUSH", 1, 1) > GameConfig.Movement.Run * GameConfig.Movement.PushMultiplier, "rush outruns a running player with a cart")
 	T.ok(MonsterConfig.speedFor("PATROL", 1, 1) > GameConfig.Movement.Walk, "patrol is faster than walking")
-	local cartSprint = GameConfig.Movement.Sprint * GameConfig.Movement.PushMultiplier
-	T.ok(MonsterConfig.speedFor("CHASE", 1, 1) > cartSprint, "it catches a sprinting player with a cart")
-	T.ok(cartSprint * GameConfig.SpicyChips.RunSpeedMultiplier > MonsterConfig.speedFor("CHASE", 3, 1), "spicy chips still let you break away (Chapter 1)")
+	local push = GameConfig.Movement.PushMultiplier
+	local cartSprint, cartRun = GameConfig.Movement.Sprint * push, GameConfig.Movement.Run * push
+	for d = 1, 3 do
+		local chase = MonsterConfig.speedFor("CHASE", d, 1)
+		T.ok(chase < cartSprint, "Chapter 1 day " .. d .. ": a sprint with the cart outruns the chase")
+		T.ok(chase > cartRun, "day " .. d .. ": running (not sprinting) gets caught")
+	end
 	local q = spawnMonster()
 	hear(q, R.Vector3.new(20, 0, 0), 0.24, "Movement", fakePlayer)
 	T.eq(S.MonsterAI:GetState(), "LISTENING")

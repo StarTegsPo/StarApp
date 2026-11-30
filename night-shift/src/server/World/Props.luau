@@ -39,6 +39,9 @@ local DEPT_COLORS: { [string]: { Color3 } } = {
 }
 Props.DepartmentColors = DEPT_COLORS
 
+-- what the shelf stock of a department looks like
+local STOCK_KIND: { [string]: string } = { Canned = "can", Drinks = "bottle", Snacks = "bag", Bakery = "loaf", Grains = "box", Household = "box" }
+
 -- Spawn sink: Props report product spawn points through this callback.
 export type SpawnSink = (department: string, worldCFrame: CFrame) -> ()
 
@@ -117,28 +120,55 @@ function Props.shelf(parent: Instance, cf: CFrame, length: number, dept: string,
 			local levelGap = if style.levels[li + 1] then style.levels[li + 1] - y - 0.35 else height - y - 0.3
 			for g = 1, style.facings do
 				local span = usable * weights[g] / total
-				if rng:NextNumber() > style.emptyChance then
+				if rng:NextNumber() > style.emptyChance * 0.5 then
+					-- a FACING: a row of individual products of one kind (cans,
+					-- bottles, boxes, bags, loaves) standing at the front of the
+					-- shelf, leaving the very front lip free for the list items
 					local h = math.min(rng:NextNumber(style.facingHeight.Min, style.facingHeight.Max), levelGap)
-					local depthUsed = rng:NextNumber(1.1, 1.6)
-					local fill = span - rng:NextNumber(0.15, 0.6)
-					local stockColor = goodsColor(if dept == "Household" then "Household" else dept)
-					local stockWidth = math.max(0.5, fill)
-					Builder.decor({
-						Name = "Stock",
-						Size = Vector3.new(depthUsed, h, stockWidth),
-						CFrame = local_(cf, side * (0.25 + depthUsed / 2), y + h / 2, cursor + span / 2),
-						Color = stockColor,
-						Material = style.stockMaterial,
-						Transparency = if style.stockMaterial == Enum.Material.Glass then 0.35 else 0,
-						Parent = model,
-					})
-					-- printed label band across the front: reads as packaging, not a block
-					if h > 0.55 and rng:NextNumber() < 0.65 then
+					local fill = span - rng:NextNumber(0.1, 0.35)
+					local baseColor = goodsColor(if dept == "Household" then "Household" else dept)
+					local kind = STOCK_KIND[dept] or "box"
+					local itemW = if kind == "can" then 0.72 elseif kind == "bottle" then 0.52 elseif kind == "loaf" then 1.05 elseif kind == "bag" then 0.85 else rng:NextNumber(0.75, 1.05)
+					local count = math.clamp(math.floor(fill / (itemW + 0.06)), 1, if li <= 2 then 3 else 2)
+					local step = fill / count
+					itemW = math.min(step - 0.06, itemW * (if kind == "can" or kind == "bottle" then 1.3 else 2.2))
+					local front = 1.65 -- distance of the facing front from the shelf centre
+					for k = 1, count do
+						local z = cursor + (span - fill) / 2 + (k - 0.5) * step
+						local color = baseColor:Lerp(Color3.new(1, 1, 1), rng:NextNumber(0, 0.08))
+						if kind == "can" or kind == "bottle" then
+							local d = itemW
+							local item = Builder.decor({
+								Name = "Stock",
+								Shape = Enum.PartType.Cylinder,
+								Size = Vector3.new(h, d, d),
+								CFrame = local_(cf, side * (front - d / 2), y + h / 2, z) * CFrame.Angles(0, 0, math.rad(90)),
+								Color = color,
+								Material = if kind == "can" then Enum.Material.Foil else Enum.Material.Glass,
+								Transparency = if kind == "bottle" then 0.2 else 0,
+								Parent = model,
+							})
+							local _ = item
+						else
+							local depth = if kind == "bag" then 0.55 else 1.3
+							local tilt = if kind == "bag" then rng:NextNumber(-0.25, -0.1) else 0
+							Builder.decor({
+								Name = "Stock",
+								Size = Vector3.new(depth, if kind == "loaf" then math.min(h, 0.7) else h, itemW),
+								CFrame = local_(cf, side * (front - depth / 2), y + (if kind == "loaf" then math.min(h, 0.7) else h) / 2, z) * CFrame.Angles(0, 0, side * tilt),
+								Color = color,
+								Material = style.stockMaterial,
+								Parent = model,
+							})
+						end
+					end
+					-- one printed band across the box faces of a facing
+					if kind == "box" and h > 0.55 then
 						Builder.decor({
 							Name = "Label",
-							Size = Vector3.new(0.04, h * rng:NextNumber(0.25, 0.4), stockWidth * 0.96),
-							CFrame = local_(cf, side * (0.25 + depthUsed + 0.02), y + h * rng:NextNumber(0.45, 0.6), cursor + span / 2),
-							Color = stockColor:Lerp(Color3.new(1, 1, 1), rng:NextNumber(0.45, 0.75)),
+							Size = Vector3.new(0.04, h * rng:NextNumber(0.25, 0.4), fill * 0.98),
+							CFrame = local_(cf, side * (front + 0.02), y + h * rng:NextNumber(0.45, 0.6), cursor + span / 2),
+							Color = baseColor:Lerp(Color3.new(1, 1, 1), rng:NextNumber(0.45, 0.75)),
 							Material = Enum.Material.SmoothPlastic,
 							Parent = model,
 						})

@@ -5,7 +5,7 @@
 
 local GameConfig = {}
 
-GameConfig.Version = "6.0.0"
+GameConfig.Version = "6.0.1"
 GameConfig.GameName = "NIGHT SHIFT"
 
 ----------------------------------------------------------------------

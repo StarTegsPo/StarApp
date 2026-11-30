@@ -20,6 +20,7 @@ local ProductConfig = require(Shared.Config.ProductConfig)
 local Net = require(Shared.Util.Net)
 local AudioPlayer = require(Shared.Util.AudioPlayer)
 local Props = require(script.Parent.Parent.World.Props)
+local ProductModels = require(script.Parent.Parent.World.ProductModels)
 local Builder = require(script.Parent.Parent.World.Builder)
 local MapLayout = require(Shared.Config.MapLayout)
 
@@ -120,7 +121,9 @@ function CartManager:ReleaseByPlayer(player: Player)
 	end
 end
 
-function CartManager:Push(player: Player, cart: CartState)
+-- force: the server hands the cart over (starter cart, respawn) - allowed
+-- outside the active phase (e.g. during the shift intro)
+function CartManager:Push(player: Player, cart: CartState, force: boolean?)
 	if cart.pusher == player then
 		return -- it stays in your hands
 	end
@@ -133,11 +136,14 @@ function CartManager:Push(player: Player, cart: CartState)
 		Net.fireClient("Notify", player, "That's a teammate's cart.", "info", 2)
 		return
 	end
-	if not S.GameManager:IsPlayerActive(player) or player:GetAttribute("Hidden") then
+	if player:GetAttribute("Hidden") or not player:GetAttribute("Alive") then
+		return
+	end
+	if not force and not S.GameManager:IsPlayerActive(player) then
 		return
 	end
 	local root = S.CharacterService:GetRoot(player)
-	if not root or (root.Position - cart.base.Position).Magnitude > 10 then
+	if not root or (not force and (root.Position - cart.base.Position).Magnitude > 10) then
 		return
 	end
 	self:ReleaseByPlayer(player)
@@ -312,32 +318,37 @@ function CartManager:AddItem(model: Model, productId: string): boolean
 	table.insert(cart.contents, productId)
 	model:SetAttribute("Items", #cart.contents)
 	CartManager:UpdateWeight(cart)
-	-- small visual stand-in welded into the basket
 	local product = ProductConfig.get(productId)
 	local contentsFolder = model:FindFirstChild("Contents")
 	if product and contentsFolder then
 		local n = #cart.contents
 		local slot = Props.CartSlots[((n - 1) % #Props.CartSlots) + 1]
-		local size = Vector3.new(math.min(product.size.X, 0.95), math.min(product.size.Y, 1.1), math.min(product.size.Z, 0.95))
-		local cf = cart.base.CFrame * CFrame.new(0, -0.75, 0) * slot * CFrame.new(0, size.Y / 2 - 0.55, 0) * CFrame.Angles(0, rng:NextNumber(-0.4, 0.4), 0)
-		local item = Builder.part({
-			Name = productId,
-			Size = size,
-			CFrame = cf,
-			Color = product.color,
-			Anchored = false,
-			CanCollide = false,
-			CanQuery = false,
-			CanTouch = false,
-			Massless = true,
-			CastShadow = false,
-			Parent = contentsFolder,
-		})
-		item.CollisionGroup = "Cart"
-		local weld = Instance.new("WeldConstraint")
-		weld.Part0 = cart.base
-		weld.Part1 = item
-		weld.Parent = item
+		-- the REAL product model (same look as on the shelf), welded into the basket
+		local slotCF = cart.base.CFrame * CFrame.new(0, -0.75, 0) * slot * CFrame.new(0, -0.55, 0) * CFrame.Angles(0, rng:NextNumber(-0.4, 0.4), 0)
+		local ok, item = pcall(function()
+			return ProductModels.build(product, slotCF, nil)
+		end)
+		if ok and item then
+			item.Name = productId
+			for _, d in item:GetDescendants() do
+				if d:IsA("BasePart") then
+					d.Anchored = false
+					d.CanCollide = false
+					d.CanQuery = false
+					d.CanTouch = false
+					d.Massless = true
+					d.CastShadow = false
+					d.CollisionGroup = "Cart"
+					local weld = Instance.new("WeldConstraint")
+					weld.Part0 = cart.base
+					weld.Part1 = d
+					weld.Parent = d
+				elseif d:IsA("ProximityPrompt") then
+					d:Destroy()
+				end
+			end
+			item.Parent = contentsFolder
+		end
 	end
 	updatePrompts(cart)
 	updateOwnerCount(cart)
@@ -495,6 +506,23 @@ function CartManager:GiveStarterCart(player: Player): Model?
 	if pushing[player] or not folder then
 		return if pushing[player] then pushing[player].model else nil
 	end
+	for _, existing in carts do
+		if existing.model:GetAttribute("Owner") == player.UserId and existing.base.Parent then
+			if existing.pusher then
+				return nil -- a teammate holds it
+			end
+			-- never a second cart: bring the existing one (with its products)
+			local root = S.CharacterService:GetRoot(player)
+			if root then
+				local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+				look = if look.Magnitude > 0.1 then look.Unit else Vector3.new(0, 0, -1)
+				local at = root.Position + look * 4
+				existing.model:PivotTo(CFrame.lookAt(Vector3.new(at.X, 0.1, at.Z), Vector3.new(at.X, 0.1, at.Z) + look))
+			end
+			self:Push(player, existing, true)
+			return existing.model
+		end
+	end
 	local root = S.CharacterService:GetRoot(player)
 	if not root then
 		return nil
@@ -506,7 +534,7 @@ function CartManager:GiveStarterCart(player: Player): Model?
 	local cart = createCart(#carts + 1, cf)
 	cart.model:SetAttribute("Owner", player.UserId)
 	table.insert(carts, cart)
-	self:Push(player, cart)
+	self:Push(player, cart, true)
 	return cart.model
 end
 
@@ -564,7 +592,7 @@ function CartManager:RegrabIfNear(player: Player, range: number)
 	end
 	for _, cart in carts do
 		if cart.model:GetAttribute("Owner") == player.UserId and not cart.pusher and (cart.base.Position - root.Position).Magnitude <= range then
-			self:Push(player, cart)
+			self:Push(player, cart, true)
 			return
 		end
 	end
@@ -591,7 +619,7 @@ function CartManager:ReturnOwnedCart(player: Player): Model?
 			cart.base.AssemblyAngularVelocity = Vector3.zero
 			cart.model:PivotTo(CFrame.lookAt(Vector3.new(at.X, 0.1, at.Z), Vector3.new(at.X, 0.1, at.Z) + look))
 			cart.lastValid = nil
-			self:Push(player, cart)
+			self:Push(player, cart, true)
 			return cart.model
 		end
 	end
@@ -743,13 +771,10 @@ local function step(dt: number)
 				end
 			end
 		end
-		if speed > 3 and noiseOwner then
+		-- rolling makes NO noise: only a crash (above) is heard. The loudness
+		-- of rolling stays configurable (NoiseConfig.Impulses.CartRolling = 0).
+		if NoiseConfig.Impulses.CartRolling > 0 and speed > 3 and noiseOwner then
 			S.NoiseManager:AddContinuous(noiseOwner, NoiseConfig.Impulses.CartRolling * (1 + load * 0.6) * math.clamp(speed / 18, 0, 1.4) * S.ClassService:Mod(noiseOwner, "cartNoise", 1) * S.UpgradeService:Mod("cartNoise", 1))
-		elseif speed > 6 then
-			-- an unattended rolling cart is noise without an owner
-			if rng:NextNumber() < dt * 2 then
-				S.NoiseManager:Emit(base.Position, NoiseConfig.Impulses.CartRolling * math.clamp(speed / 18, 0, 1.4), nil, "Event")
-			end
 		end
 		cart.prevSpeed = speed
 	end

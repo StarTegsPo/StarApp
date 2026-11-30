@@ -166,7 +166,7 @@ local function checkMatch(r: Report, repair: boolean)
 	if MatchState.get("Phase") == "Day" and GameConfig.StarterCart then
 		for _, p in players do
 			local count = owners[p.UserId] or 0
-			if p:GetAttribute("Alive") and not p:GetAttribute("Hidden") and count == 0 then
+			if p:GetAttribute("Alive") and not p:GetAttribute("Hidden") and (count == 0 or p:GetAttribute("Pushing") ~= true) then
 				warning(r, p.Name .. " has no cart")
 				if repair then
 					tryRepair(r, "cart:" .. p.UserId, p.Name .. " has no cart", function()
