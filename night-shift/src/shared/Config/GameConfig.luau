@@ -25,6 +25,9 @@ GameConfig.UseTeleport = true
 -- a new crew drops into the running shift if there is room, otherwise queues.
 GameConfig.ReserveSamePlace = true
 GameConfig.AllowDropIn = true
+-- reconnecting: a player who DISCONNECTED (not left) gets their place in the
+-- running shift back (lives, stats, cart) if they return within this window
+GameConfig.RejoinWindow = 120
 
 GameConfig.MaxPlayersPerRoom = 4
 GameConfig.MinPlayersToStart = 1
@@ -226,6 +229,8 @@ GameConfig.RateLimits = {
 	RedeemCode = { rate = 0.4, burst = 3 },
 	ShopAction = { rate = 2, burst = 5 },
 	AdminAction = { rate = 3, burst = 8 },
+	Diagnostics = { rate = 1, burst = 3 },
+	Rejoin = { rate = 0.2, burst = 2 },
 	SelectClass = { rate = 1, burst = 4 },
 	VoteUpgrade = { rate = 2, burst = 5 },
 	SaveSettings = { rate = 0.5, burst = 3 },

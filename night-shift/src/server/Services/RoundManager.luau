@@ -177,6 +177,7 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 	MatchState.set("EvacOutside", 0)
 	evacuationProgress = 0
 	S.HealthManager:ResetDayCounters()
+	S.DiagnosticsService:ResetShift()
 	S.NoiseManager:ResetPeaks()
 	S.HidingManager:ExitAll()
 	S.HazardManager:ResetForDay()

@@ -27,6 +27,7 @@ Net.Events = {
 	"SaveSettings", -- (settings table)
 	"LeaveMatch",
 	"ClientReady",
+	"Rejoin", -- back into the crew's reserved shift server (after a disconnect)
 	-- server -> client
 	"LobbyUpdate", -- (snapshot)
 	"Notify", -- (text, kind, duration)
@@ -48,6 +49,7 @@ Net.Functions = {
 	"RedeemCode", -- (code) -> { ok, message }
 	"ShopAction", -- ("Buy" | "Equip", itemId) -> { ok, message }
 	"AdminAction", -- ("List" | "Give" | "Take", userId?, amount?) -> { ok, message, players? }  (admins only)
+	"Diagnostics", -- () -> report  (admins / Studio only: developer diagnostics overlay)
 }
 
 local limiters: { [string]: any } = {}
@@ -128,6 +130,10 @@ function Net.forget(player: Player)
 	end
 end
 
+-- diagnostics: failed server handlers since start (DiagnosticsService)
+Net.Errors = 0
+Net.LastError = ""
+
 -- Server: connect a handler for a client->server event.
 function Net.on(name: string, handler: (Player, ...any) -> ())
 	local limiter = limiterFor(name)
@@ -137,6 +143,8 @@ function Net.on(name: string, handler: (Player, ...any) -> ())
 		end
 		local ok, err = pcall(handler, player, ...)
 		if not ok then
+			Net.Errors += 1
+			Net.LastError = name .. ": " .. tostring(err)
 			warn(string.format("[Net] %s handler failed for %s: %s", name, player.Name, tostring(err)))
 		end
 	end)
@@ -151,6 +159,8 @@ function Net.handle(name: string, handler: (Player, ...any) -> any)
 		end
 		local ok, result = pcall(handler, player, ...)
 		if not ok then
+			Net.Errors += 1
+			Net.LastError = name .. ": " .. tostring(result)
 			warn(string.format("[Net] %s invoke failed for %s: %s", name, player.Name, tostring(result)))
 			return nil
 		end

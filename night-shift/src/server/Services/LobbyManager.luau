@@ -41,6 +41,34 @@ local function gamePlaceId(): number
 	return if GameConfig.ReserveSamePlace then game.PlaceId else 0
 end
 
+-- rejoin store (MemoryStore: shared by all lobby servers, expires by itself)
+local MemoryStoreService = game:GetService("MemoryStoreService")
+local REJOIN_SECONDS = 600
+local rejoinMap: any = nil
+local function getRejoinMap(): any
+	if rejoinMap == nil then
+		local ok, map = pcall(function()
+			return MemoryStoreService:GetSortedMap("NightShiftRejoin")
+		end)
+		rejoinMap = if ok then map else false
+	end
+	return if rejoinMap then rejoinMap else nil
+end
+local function rememberShift(members: { Player }, code: string)
+	local map = getRejoinMap()
+	if not map then
+		return
+	end
+	for _, member in members do
+		task.spawn(function()
+			pcall(function()
+				map:SetAsync(tostring(member.UserId), code, REJOIN_SECONDS)
+			end)
+		end)
+	end
+end
+local pendingRejoin: { [Player]: string } = {}
+
 local function teleportEnabled(): boolean
 	return GameConfig.UseTeleport and gamePlaceId() ~= 0 and not RunService:IsStudio()
 end
@@ -154,11 +182,18 @@ local function launch(room: RoomLogic.Room)
 		local options = Instance.new("TeleportOptions")
 		options.ShouldReserveServer = true
 		options:SetTeleportData({ difficulty = room.difficulty, mode = room.mode, expected = expected, roomCode = room.code })
+		local result: any = nil
 		local ok, err = pcall(function()
-			TeleportService:TeleportAsync(gamePlaceId(), members, options)
+			result = TeleportService:TeleportAsync(gamePlaceId(), members, options)
 		end)
 		if ok then
 			registry:dissolve(room)
+			-- remember the crew's reserved server for a while: a member who
+			-- disconnects can come back to the SAME shift from the lobby
+			local code = result and result.ReservedServerAccessCode
+			if type(code) == "string" and code ~= "" then
+				rememberShift(members, code)
+			end
 		else
 			warn("[LobbyManager] teleport failed: " .. tostring(err))
 			registry:setStatus(room, "Open")
@@ -460,6 +495,57 @@ function LobbyManager:Init(services)
 end
 
 function LobbyManager:Start()
+	-- reconnect offer: was this player in a shift that is still running?
+	if teleportEnabled() then
+		local function check(player: Player)
+			local map = getRejoinMap()
+			if not map then
+				return
+			end
+			local ok, code = pcall(function()
+				return map:GetAsync(tostring(player.UserId))
+			end)
+			if ok and type(code) == "string" and player.Parent then
+				pendingRejoin[player] = code
+				player:SetAttribute("RejoinAvailable", true)
+				notify(player, "Your crew is still on shift - press REJOIN SHIFT to go back.", "info")
+			end
+		end
+		Players.PlayerAdded:Connect(function(player)
+			task.spawn(check, player)
+		end)
+		for _, player in Players:GetPlayers() do
+			task.spawn(check, player)
+		end
+		Players.PlayerRemoving:Connect(function(player)
+			pendingRejoin[player] = nil
+		end)
+		Net.on("Rejoin", function(player)
+			local code = pendingRejoin[player]
+			if not code then
+				return
+			end
+			pendingRejoin[player] = nil
+			player:SetAttribute("RejoinAvailable", nil)
+			local options = Instance.new("TeleportOptions")
+			options.ReservedServerAccessCode = code
+			Net.fireClient("Transition", player, "CLOCKING IN", "Back to your crew...", 6)
+			local ok, err = pcall(function()
+				TeleportService:TeleportAsync(gamePlaceId(), { player }, options)
+			end)
+			if not ok then
+				warn("[LobbyManager] rejoin teleport failed: " .. tostring(err))
+				Net.fireClient("Transition", player, "", "", 0)
+				notify(player, "That shift has already ended.", "info")
+			end
+			local map = getRejoinMap()
+			if map then
+				pcall(function()
+					map:RemoveAsync(tostring(player.UserId))
+				end)
+			end
+		end)
+	end
 	Net.on("Lobby", function(player, action, payload)
 		if type(action) ~= "string" or not handlers[action] then
 			return

@@ -452,6 +452,25 @@ function ProductManager:VerifySpawned(): { string }
 	return problems
 end
 
+-- During a shift: is every listed product still obtainable? (on a shelf, in a
+-- cart, flying into a cart, or already scanned). Used by DiagnosticsService.
+function ProductManager:VerifyObtainable(): { string }
+	local problems = {}
+	local available: { [string]: number } = {}
+	for _, record in records do
+		if record.needed and record.state == "Available" then
+			available[record.id] = (available[record.id] or 0) + 1
+		end
+	end
+	for _, entry in required do
+		local missing = self:RemainingNeed(entry.id) - (available[entry.id] or 0)
+		if missing > 0 then
+			table.insert(problems, string.format("%s: %d copies missing from the store", entry.id, missing))
+		end
+	end
+	return problems
+end
+
 function ProductManager:EndDay()
 	self:Clear()
 	carried = {}
@@ -678,6 +697,24 @@ function ProductManager:DropAll(player: Player)
 	end
 	carried[player] = {}
 	publish()
+end
+
+-- A listed product that left a cart without being scanned goes back on a
+-- free shelf spot (never duplicated: the cart count is decreased first).
+function ProductManager:ReturnToShelf(id: string): boolean
+	local product = ProductConfig.get(id)
+	if not product or (carted[id] or 0) <= 0 then
+		return false
+	end
+	carted[id] -= 1
+	local attachment = takeSpawn(product.department, true) or takeSpawn("Any", false)
+	if attachment then
+		createProduct(product, attachment.WorldCFrame, true)
+	else
+		warn("[ProductManager] no free shelf spot to return " .. id)
+	end
+	publish()
+	return attachment ~= nil
 end
 
 function ProductManager:OnCartContentsLost(contents: { string })

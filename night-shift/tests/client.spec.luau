@@ -26,7 +26,7 @@ camera.ViewportSize = R.Vector2.new(1366, 768)
 camera.CFrame = R.CFrame.new(0, 10, 0)
 rawset(R.workspace, "CurrentCamera", camera)
 
-local ORDER = { "SettingsController", "LocaleController", "UIController", "NoiseController", "InteractionController", "CameraController", "PlayerAnimator", "AudioController", "AmbienceController", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController", "DeathController" }
+local ORDER = { "SettingsController", "LocaleController", "UIController", "NoiseController", "InteractionController", "CameraController", "PlayerAnimator", "AudioController", "AmbienceController", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController", "DeathController", "DiagnosticsController" }
 local C = {}
 T.test("client controllers load", function()
 	for _, name in ORDER do

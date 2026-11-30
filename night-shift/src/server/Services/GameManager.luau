@@ -35,6 +35,11 @@ type Match = {
 local match: Match? = nil
 local matchCounter = 0
 
+-- reconnect support: state of players who dropped out of the running shift.
+-- Only in memory of THIS server (a crashed server can't be restored).
+type Departed = { matchId: number, lives: number, maxLives: number, alive: boolean, stats: any, time: number }
+local departed: { [number]: Departed } = {}
+
 ----------------------------------------------------------------------
 -- queries
 ----------------------------------------------------------------------
@@ -155,6 +160,47 @@ function GameManager:AddDropIn(player: Player): boolean
 	return true
 end
 
+function GameManager:CanRejoin(player: Player): boolean
+	local entry = departed[player.UserId]
+	return entry ~= nil and match ~= nil and not match.ending and entry.matchId == match.id and os.clock() - entry.time <= GameConfig.RejoinWindow
+end
+
+-- Restores a reconnecting player ONCE: same lives, same stats (rewards are
+-- paid from them at the end, so nothing is paid twice), same cart.
+function GameManager:Rejoin(player: Player): boolean
+	if not self:CanRejoin(player) then
+		departed[player.UserId] = nil
+		return false
+	end
+	local entry = departed[player.UserId] :: Departed
+	departed[player.UserId] = nil
+	local current = match :: Match
+	if table.find(current.players, player) then
+		return false
+	end
+	table.insert(current.players, player)
+	current.stats[player] = entry.stats or { products = 0, hits = 0, accidents = 0 }
+	S.HealthManager:Setup(player, entry.maxLives)
+	player:SetAttribute("Lives", entry.lives)
+	if not entry.alive or entry.lives <= 0 then
+		player:SetAttribute("Lives", 0)
+		player:SetAttribute("Alive", false)
+		player:SetAttribute("Spectating", true)
+	end
+	player:SetAttribute("InMatch", true)
+	S.MovementManager:ResetStamina(player)
+	if entry.alive and MatchState.get("Phase") == "Day" then
+		self:RespawnInStore(player)
+		S.FlashlightManager:Reset(player)
+		task.delay(0.4, function()
+			S.CartManager:ReturnOwnedCart(player) -- the cart they left, with its products
+		end)
+	end
+	updateCounts()
+	Net.fireClients("Notify", self:GetMatchPlayers(), player.DisplayName .. " reconnected to the shift", "info", 3)
+	return true
+end
+
 function GameManager:RespawnInStore(player: Player)
 	local spawns = S.Layout.playerSpawns
 	S.CharacterService:Spawn(player, spawns[math.random(1, #spawns)])
@@ -176,6 +222,19 @@ function GameManager:RemovePlayer(player: Player, sendToLobby: boolean)
 	local index = table.find(match.players, player)
 	if not index then
 		return
+	end
+	if not sendToLobby and not match.ending then
+		-- a disconnect (not a deliberate leave): keep the seat for a while
+		departed[player.UserId] = {
+			matchId = match.id,
+			lives = player:GetAttribute("Lives") or 0,
+			maxLives = player:GetAttribute("MaxLives") or match.difficulty.lives,
+			alive = player:GetAttribute("Alive") == true,
+			stats = match.stats[player],
+			time = os.clock(),
+		}
+	else
+		departed[player.UserId] = nil
 	end
 	S.CartManager:ReleaseByPlayer(player)
 	S.HidingManager:ForceExit(player, "reset")
@@ -360,6 +419,17 @@ function GameManager:StartMatch(players: { Player }, difficultyId: string, modeI
 		warn("[GameManager] refusing to start a match: server is not healthy")
 		return false
 	end
+	-- central safety check: never start a shift in a broken state
+	local check = S.DiagnosticsService:PreMatch(modeId)
+	if not check.ok then
+		for _, player in players do
+			if player.Parent then
+				Net.fireClient("Notify", player, "The store failed its safety check - the shift was not started. (" .. tostring(check.critical[1]) .. ")", "danger", 8)
+			end
+		end
+		return false
+	end
+	departed = {}
 	local valid = {}
 	for _, player in players do
 		if player.Parent and not table.find(valid, player) then
@@ -481,6 +551,9 @@ local function runGamePlace()
 				modeId = teleportData.mode
 			end
 		end
+		if match and departed[player.UserId] then
+			return -- reconnecting crew member: handled by the PlayerAdded rejoin
+		end
 		if match then
 			-- latecomer: this crew is already on shift
 			Net.fireClient("Notify", player, "This shift already started. Sending you back...", "info", 4)
@@ -520,6 +593,17 @@ function GameManager:Start()
 	Players.PlayerRemoving:Connect(function(player)
 		if self:IsInMatch(player) then
 			self:RemovePlayer(player, false)
+		end
+	end)
+	-- reconnect: back into the running shift once the profile is loaded
+	Players.PlayerAdded:Connect(function(player)
+		if departed[player.UserId] then
+			task.spawn(function()
+				S.DataManager:AwaitProfileReady(player, 30)
+				if player.Parent and self:CanRejoin(player) then
+					self:Rejoin(player)
+				end
+			end)
 		end
 	end)
 	if S.Mode == "GamePlace" then

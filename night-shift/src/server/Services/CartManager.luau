@@ -510,6 +510,49 @@ function CartManager:GiveStarterCart(player: Player): Model?
 	return cart.model
 end
 
+-- Safety net (DiagnosticsService): a player owning several carts keeps the
+-- one in hands (or the fullest) - the others' products move into it first.
+function CartManager:RemoveDuplicateCarts(player: Player): number
+	local owned = {}
+	for _, cart in carts do
+		if cart.model:GetAttribute("Owner") == player.UserId then
+			table.insert(owned, cart)
+		end
+	end
+	if #owned <= 1 then
+		return 0
+	end
+	table.sort(owned, function(a, b)
+		if (a.pusher == player) ~= (b.pusher == player) then
+			return a.pusher == player
+		end
+		return #a.contents > #b.contents
+	end)
+	local keep = owned[1]
+	local removed = 0
+	for i = 2, #owned do
+		local extra = owned[i]
+		for _, id in extra.contents do
+			if #keep.contents < GameConfig.CartCapacity then
+				self:AddItem(keep.model, id)
+			else
+				S.ProductManager:ReturnToShelf(id) -- never lose a listed product
+			end
+		end
+		extra.contents = {}
+		if extra.pusher then
+			self:Release(extra)
+		end
+		extra.model:Destroy()
+		local index = table.find(carts, extra)
+		if index then
+			table.remove(carts, index)
+		end
+		removed += 1
+	end
+	return removed
+end
+
 -- Grab your own cart again when it stands close by (after hiding).
 function CartManager:RegrabIfNear(player: Player, range: number)
 	if pushing[player] or not S.GameManager:IsPlayerActive(player) or player:GetAttribute("Hidden") then

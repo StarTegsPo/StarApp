@@ -20,6 +20,7 @@ local ORDER = {
 	"SpectateController",
 	"EffectsController",
 	"DeathController",
+	"DiagnosticsController",
 }
 
 -- re-initialisation guard (e.g. the script being cloned twice by a plugin)

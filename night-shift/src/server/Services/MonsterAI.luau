@@ -48,6 +48,10 @@ local root: BasePart? = nil
 local head: BasePart? = nil
 local active = false
 local thinkConnection: RBXScriptConnection? = nil
+local lifeToken = 0 -- ends the per-spawn background loops
+local progressPos = Vector3.zero -- diagnostics: real progress over the map
+local progressTime = 0
+local MOVING_STATES = { PATROL = true, INVESTIGATE = true, SEARCHING = true, CHASE = true, RETURN = true, LOSING_TARGET = true }
 
 local state = ST.Patrol
 local day = 1
@@ -1066,6 +1070,10 @@ local function think()
 		end
 	end
 	sectorVisited[sectorOf(root.Position)] = now() -- patrol tour bookkeeping
+	if (root.Position - progressPos).Magnitude > 4 or not MOVING_STATES[state] then
+		progressPos = root.Position
+		progressTime = now()
+	end
 	-- watchdog: no state may last forever (dead ends, unreachable goals)
 	local limit = B.MaxStateTime[state]
 	if limit and now() - stateSince > limit and state ~= ST.Patrol then
@@ -1207,6 +1215,8 @@ function MonsterAI:Spawn(dayNumber: number, difficultyPreset: any, avoidPosition
 	nextIdleListen = now() + rng:NextNumber(T.IdleListenEvery[1], T.IdleListenEvery[2])
 	lastPosition = (root :: BasePart).Position
 	lastProgressPos = lastPosition
+	progressPos = lastPosition
+	progressTime = now()
 	lastProgressTime = now()
 	active = true
 	local accumulator = 0
@@ -1220,17 +1230,23 @@ function MonsterAI:Spawn(dayNumber: number, difficultyPreset: any, avoidPosition
 			end
 		end
 	end)
-	-- refresh raycast ignore list periodically (characters respawn)
+	-- refresh raycast ignore list periodically (characters respawn). One loop
+	-- per spawn: the life token ends it even if Despawn+Spawn happen within 3 s
+	lifeToken += 1
+	local myLife = lifeToken
 	task.spawn(function()
-		while active do
+		while active and lifeToken == myLife do
 			task.wait(3)
-			refreshIgnoreList()
+			if active and lifeToken == myLife then
+				refreshIgnoreList()
+			end
 		end
 	end)
 end
 
 function MonsterAI:Despawn()
 	active = false
+	lifeToken += 1
 	pathToken += 1
 	if thinkConnection then
 		thinkConnection:Disconnect()
@@ -1281,6 +1297,7 @@ function MonsterAI:Debug(): any
 		firstSearchSpot = if search and search.hideSpots[1] then search.hideSpots[1] else nil,
 		sensitivity = sensitivity(),
 		chasing = chase ~= nil,
+		stuckFor = if active then now() - progressTime else 0,
 		target = if target then target.position else nil,
 		position = if root then root.Position else nil,
 		sectorsVisited = (function()
@@ -1291,6 +1308,33 @@ function MonsterAI:Debug(): any
 			return n
 		end)(),
 	}
+end
+
+-- safe recovery: stuck for a long time -> put it on the nearest free patrol
+-- waypoint (away from players) and restart the tour
+function MonsterAI:Unstick(): boolean
+	if not active or not root or not monster then
+		return false
+	end
+	local avoid = nil
+	for _, p in S.GameManager:GetAlivePlayers() do
+		local r = S.CharacterService:GetRoot(p)
+		if r then
+			avoid = r.Position
+		end
+	end
+	local wp = nearestWaypoint(root.Position, avoid, if avoid then 50 else 0)
+	if not wp then
+		return false
+	end
+	stopMoving()
+	search, target, pendingInvestigate, listen, losing, suspect, chase = nil, nil, nil, nil, nil, nil, nil
+	;(monster :: Model):PivotTo(CFrame.new(wp + Vector3.new(0, 4, 0)))
+	progressPos = wp
+	progressTime = now()
+	patrolGoal = nil
+	setState(ST.Patrol)
+	return true
 end
 
 -- tests / diagnostics: the next patrol goal it would pick (marks it visited

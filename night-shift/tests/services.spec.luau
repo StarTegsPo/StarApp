@@ -14,7 +14,7 @@ local Services = Server:FindFirstChild("Services")
 local layout = requireModule(World:FindFirstChild("SupermarketBuilder")).build()
 local lobbyLayout = requireModule(World:FindFirstChild("LobbyBuilder")).build()
 
-local ORDER = { "CharacterService", "DataManager", "PromoService", "ShopService", "ClassService", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "PickupService", "AdminService", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "UpgradeService", "RoundManager", "GameManager", "LobbyManager" }
+local ORDER = { "CharacterService", "DataManager", "PromoService", "ShopService", "ClassService", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "PickupService", "AdminService", "DiagnosticsService", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "UpgradeService", "RoundManager", "GameManager", "LobbyManager" }
 local S = { Layout = layout, LobbyLayout = lobbyLayout, Mode = "Single" }
 T.test("world validator accepts the generated store", function()
 	local ok, problems = requireModule(World:FindFirstChild("WorldValidator")).validate(layout)
@@ -494,6 +494,49 @@ T.test("admin panel: only admins, give and take tokens, never below zero", funct
 	T.eq(S.DataManager:Get(other).tokens, 0, "never negative")
 	T.eq(S.AdminService:Action(admin, "Give", -22, -5).ok, false, "negative amounts refused")
 	T.eq(S.AdminService:Action(admin, "Give", -99, 5).ok, false, "offline target refused")
+end)
+
+T.test("diagnostics: healthy store passes, a missing key object blocks the shift", function()
+	local ok = S.DiagnosticsService:PreMatch("Chapter1")
+	T.ok(ok.ok, table.concat(ok.critical, "; "))
+	local breaker = layout.breaker
+	layout.breaker = nil
+	local bad = S.DiagnosticsService:PreMatch("Chapter1")
+	layout.breaker = breaker
+	T.eq(bad.ok, false, "missing breaker is critical")
+	T.ok(string.find(bad.critical[1], "breaker") ~= nil, bad.critical[1] or "")
+	local spots = layout.spawnCount
+	layout.spawnCount = 10
+	T.eq(S.DiagnosticsService:PreMatch("Chapter1").ok, false, "not enough product spots for the quota")
+	layout.spawnCount = spots
+	local live = S.DiagnosticsService:Run(false)
+	T.ok(live.info.version ~= nil and live.info.netErrors ~= nil, "report has info")
+end)
+T.test("no duplicates: extra carts merge into one, products returned to a shelf exactly once", function()
+	local Players = R.game:GetService("Players")
+	local p = R.Instance.new("Player")
+	p.Name = "DupTester"
+	p.UserId = -41
+	p.Parent = Players
+	S.ProductManager:StartDay(8, false)
+	S.CartManager:SpawnForDay(2)
+	local carts = R.workspace:FindFirstChild("Carts"):GetChildren()
+	carts[1]:SetAttribute("Owner", -41)
+	carts[2]:SetAttribute("Owner", -41)
+	S.CartManager:AddItem(carts[2], "Milk")
+	S.ProductManager:RegisterCarted("Milk")
+	local before = #R.workspace:FindFirstChild("Carts"):GetChildren()
+	T.eq(S.CartManager:RemoveDuplicateCarts(p), 1)
+	T.eq(#R.workspace:FindFirstChild("Carts"):GetChildren(), before - 1, "one cart removed")
+	local total = 0
+	for _, c in R.workspace:FindFirstChild("Carts"):GetChildren() do
+		total += c:GetAttribute("Items") or 0
+	end
+	T.eq(total, 1, "the product moved, not duplicated")
+	-- returning a product that is not in any cart does nothing
+	T.eq(S.ProductManager:ReturnToShelf("Bananas"), false)
+	S.CartManager:Clear()
+	S.ProductManager:EndDay()
 end)
 
 -- monster hearing behaviour --------------------------------------------

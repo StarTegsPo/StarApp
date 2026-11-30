@@ -7,6 +7,7 @@ local UIConfig = require(Shared.Config.UIConfig)
 local GameConfig = require(Shared.Config.GameConfig)
 local Format = require(Shared.Util.Format)
 local Components = require(script.Parent.Parent.Components)
+local Net = require(Shared.Util.Net)
 
 local C = UIConfig.Colors
 local F = UIConfig.Fonts
@@ -119,6 +120,15 @@ function MainMenu.build(parent: Frame, callbacks: Callbacks)
 		Components.hide(howTo, true)
 		Components.show(credits)
 	end })
+	-- reconnect: back to the crew's running shift (offered by the server)
+	local rejoinButton = Components.button({ text = "REJOIN SHIFT", style = "primary", size = UDim2.fromOffset(300, 46), layoutOrder = 0, parent = buttons, onClick = function()
+		Net.fire("Rejoin")
+	end })
+	local function refreshRejoin()
+		rejoinButton.Visible = game:GetService("Players").LocalPlayer:GetAttribute("RejoinAvailable") == true
+	end
+	refreshRejoin()
+	game:GetService("Players").LocalPlayer:GetAttributeChangedSignal("RejoinAvailable"):Connect(refreshRejoin)
 	-- admin panel: only for admins (attribute set by the server, re-checked there)
 	local adminButton = Components.button({ text = "ADMIN", style = "danger", size = UDim2.fromOffset(300, 40), layoutOrder = 7, parent = buttons, onClick = function()
 		Components.hide(howTo, true)

@@ -123,6 +123,7 @@ local ORDER = {
 	"FlashlightManager",
 	"PickupService",
 	"AdminService",
+	"DiagnosticsService",
 	"HidingManager",
 	"CartManager",
 	"ProductManager",
