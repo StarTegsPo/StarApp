@@ -30,6 +30,42 @@ local lastCaption: { [string]: number } = {}
 
 type Layer = { sound: Sound, base: number, target: number }
 local layers: { [string]: Layer } = {}
+local trackLayers: { [string]: Layer } = {} -- uploaded per-state music (AudioConfig.Music)
+local musicState = "Lobby"
+
+-- MUSIC STATE MACHINE (pure, unit-tested): one state at a time, decided from
+-- the match stage, the creature's state and how close it is.
+function AudioController.MusicState(ctx: { inMatch: boolean, results: boolean, stage: string, danger: number, monsterState: string }): string
+	if ctx.results then
+		return "Results"
+	elseif not ctx.inMatch then
+		return "Lobby"
+	elseif (ctx.monsterState == "CHASE" or ctx.monsterState == "ATTACK" or ctx.monsterState == "GRAB") and ctx.danger > 0.15 then
+		return "Chase"
+	elseif ctx.stage == "Escape" then
+		return "Escape"
+	elseif ctx.danger > 0.45 then
+		return "MonsterNearby"
+	elseif ctx.stage == "Tension" or ctx.stage == "Hunt" or ctx.danger > 0.2 then
+		return "Suspense"
+	elseif ctx.stage == "Preparation" then
+		return "Preparation"
+	end
+	return "Shopping"
+end
+
+-- procedural bed mix per state (0..1 of each layer's base volume); quiet
+-- enough that footsteps and the creature stay audible
+AudioController.MusicMix = {
+	Lobby = { Lobby = 1 },
+	Results = { Lobby = 0.6 },
+	Preparation = { Ambient = 0.7 },
+	Shopping = { Ambient = 1 },
+	Suspense = { Ambient = 0.6, Tension = 0.55 },
+	MonsterNearby = { Ambient = 0.3, Tension = 1 },
+	Chase = { Tension = 0.45, Chase = 1 },
+	Escape = { Tension = 0.7, Chase = 0.45 },
+}
 local nextHeartbeat = 0
 local danger = 0
 local currentZone = ""
@@ -66,10 +102,20 @@ local function buildLayers()
 	local music = AudioConfig.Music
 	local procedural = AudioConfig.ProceduralLayers
 	-- uploaded tracks take priority over procedural layers
-	layers.Lobby = makeLayer("Lobby", if music.Lobby.id ~= "" then music.Lobby else procedural.LobbyDrone, true) :: Layer
-	layers.Ambient = makeLayer("Ambient", if music.Ambient.id ~= "" then music.Ambient else procedural.StoreHum, true) :: Layer
-	layers.Tension = makeLayer("Tension", if music.Tension.id ~= "" then music.Tension else { id = procedural.TensionDrone.id, volume = 0.4, speed = procedural.TensionDrone.speed, effects = procedural.TensionDrone.effects }, true) :: Layer
-	layers.Chase = makeLayer("Chase", if music.Chase.id ~= "" then music.Chase else { id = procedural.ChaseNoise.id, volume = 0.35, speed = procedural.ChaseNoise.speed, effects = procedural.ChaseNoise.effects }, true) :: Layer
+	-- procedural beds (always available) ...
+	layers.Lobby = makeLayer("Lobby", procedural.LobbyDrone, true) :: Layer
+	layers.Ambient = makeLayer("Ambient", procedural.StoreHum, true) :: Layer
+	layers.Tension = makeLayer("Tension", { id = procedural.TensionDrone.id, volume = 0.4, speed = procedural.TensionDrone.speed, effects = procedural.TensionDrone.effects }, true) :: Layer
+	layers.Chase = makeLayer("Chase", { id = procedural.ChaseNoise.id, volume = 0.35, speed = procedural.ChaseNoise.speed, effects = procedural.ChaseNoise.effects }, true) :: Layer
+	-- ... plus one uploaded track per music state, when an id is configured
+	for stateName, def in music do
+		if def.id ~= "" then
+			local layer = makeLayer("Track_" .. stateName, { id = def.id, volume = def.volume }, true)
+			if layer then
+				trackLayers[stateName] = layer
+			end
+		end
+	end
 	layers.Buzz = makeLayer("Buzz", AudioConfig.Sounds.LightBuzz, false) :: Layer
 	for ambience, key in ZONE_LAYERS do
 		local def = (AudioConfig.ProceduralLayers :: any)[key]
@@ -145,6 +191,7 @@ local STATE_WEIGHT = {
 	IDLE = 0.04,
 	RECOVER = 0.3,
 	LOSING_TARGET = 0.25,
+	SUSPICIOUS = 0.1,
 	GRAB = 0.6,
 	PATROL = 0,
 	LISTENING = 0.08,
@@ -182,21 +229,27 @@ local function step(dt: number)
 	ClientState.setQuiet("danger", danger)
 	local inMatch = ClientState.inMatch()
 	local menuOrLobby = not inMatch
-	if layers.Lobby then
-		layers.Lobby.target = if menuOrLobby then 1 else 0
+	local _ = menuOrLobby
+	musicState = AudioController.MusicState({
+		inMatch = inMatch,
+		results = S ~= nil and S.UIController ~= nil and S.UIController:IsResultsVisible(),
+		stage = ClientState.match("Stage") or "",
+		danger = danger,
+		monsterState = state,
+	})
+	ClientState.setQuiet("musicState", musicState)
+	-- an uploaded track for this state replaces the procedural beds (which
+	-- drop to a quiet bed under it); every other track fades out
+	local track = trackLayers[musicState]
+	for name, layer in trackLayers do
+		layer.target = if name == musicState then 1 else 0
 	end
-	if layers.Ambient then
-		layers.Ambient.target = if inMatch then 1 - danger * 0.5 else 0
-	end
-	-- music follows the shift: calm while shopping, a slow build in Tension,
-	-- the hunt layer after the blackout, danger on top of everything
-	local stageName = ClientState.match("Stage") or ""
-	local stageFloor = if stageName == "Tension" then 0.35 elseif stageName == "Hunt" or stageName == "Escape" then 0.55 else 0
-	if layers.Tension then
-		layers.Tension.target = if inMatch then math.clamp(math.max(stageFloor, danger * 1.6), 0, 1) else 0
-	end
-	if layers.Chase then
-		layers.Chase.target = if inMatch and (state == "CHASE" or state == "ATTACK") then math.clamp(danger * 2, 0.2, 1) else 0
+	local mix = AudioController.MusicMix[musicState] or {}
+	for _, name in { "Lobby", "Ambient", "Tension", "Chase" } do
+		local layer = layers[name]
+		if layer then
+			layer.target = (mix[name] or 0) * (if track then 0.25 else 1)
+		end
 	end
 	if layers.Buzz then
 		layers.Buzz.target = if inMatch and ClientState.match("PowerOn") ~= false then 0.6 else 0
@@ -233,9 +286,12 @@ local function step(dt: number)
 			end
 		end
 	end
-	for _, layer in layers do
-		local goal = layer.base * layer.target
-		layer.sound.Volume += (goal - layer.sound.Volume) * math.clamp(dt * 1.5, 0, 1)
+	-- smooth crossfades (no cuts); one Sound per layer, never restarted
+	for _, group in { layers, trackLayers } do
+		for _, layer in group do
+			local goal = layer.base * layer.target
+			layer.sound.Volume += (goal - layer.sound.Volume) * math.clamp(dt * 1.2, 0, 1)
+		end
 	end
 	if layers.Tension then
 		layers.Tension.sound.PlaybackSpeed = AudioConfig.ProceduralLayers.TensionDrone.speed * (1 + danger * 0.6)

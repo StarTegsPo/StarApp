@@ -16,6 +16,7 @@ MonsterConfig.States = {
 	Return = "RETURN",
 	Recover = "RECOVER",
 	LosingTarget = "LOSING_TARGET",
+	Suspicious = "SUSPICIOUS", -- heard something faint: turns, creeps a few steps, listens
 	Grab = "GRAB", -- holds a victim it just killed (death cinematic)
 }
 
@@ -24,13 +25,17 @@ MonsterConfig.Speed = {
 	IDLE = { base = 0, perDay = 0 },
 	RECOVER = { base = 0, perDay = 0 },
 	LOSING_TARGET = { base = 12, perDay = 0.6 },
+	SUSPICIOUS = { base = 7, perDay = 0.3 },
 	GRAB = { base = 0, perDay = 0 },
 	PATROL = { base = 13.5, perDay = 0.5 }, -- faster than a walking player (12)
 	LISTENING = { base = 0, perDay = 0 },
 	INVESTIGATE = { base = 15, perDay = 0.8 },
-	RUSH = { base = 19, perDay = 0.9 }, -- running to a very loud sound (INVESTIGATE at a sprint)
+	RUSH = { base = 21, perDay = 0.7 }, -- running to a very loud sound (INVESTIGATE at a sprint)
 	SEARCHING = { base = 10, perDay = 0.5 },
-	CHASE = { base = 18.5, perDay = 1.1 }, -- day1 18.5 < player sprint 22 ; day5 22.9
+	-- faster than a SPRINTING player with a cart (22 x 0.95 = 20.9): a chase is
+	-- lost by breaking the sound trail (hiding, sneaking round a corner), by
+	-- spicy chips (25.5) or the safe zone - not by simply outrunning it
+	CHASE = { base = 22.5, perDay = 0.7 },
 	ATTACK = { base = 4, perDay = 0 },
 	RETURN = { base = 14, perDay = 0.5 },
 }
@@ -45,7 +50,7 @@ MonsterConfig.Hearing = {
 	ChaseFocusBonus = 1.45, -- while chasing, target's sounds are heard better
 	PowerOutageBonus = 1.2,
 	-- its own movement masks what it hears: move while it moves, freeze while it is still
-	SelfNoise = { LOSING_TARGET = 1.2, IDLE = 1.3, LISTENING = 1.0, PATROL = 1.0, SEARCHING = 1.0, INVESTIGATE = 0.92, RETURN = 0.95, CHASE = 0.85, ATTACK = 0.6, RECOVER = 1.1 },
+	SelfNoise = { SUSPICIOUS = 1.25, LOSING_TARGET = 1.2, IDLE = 1.3, LISTENING = 1.0, PATROL = 1.0, SEARCHING = 1.0, INVESTIGATE = 0.92, RETURN = 0.95, CHASE = 0.85, ATTACK = 0.6, RECOVER = 1.1 },
 	SuspiciousHideStrength = 0.04, -- hearing someone enter a hiding spot this loud marks it
 	SuspicionMemory = 75, -- seconds a hiding spot stays suspicious
 }
@@ -57,6 +62,14 @@ MonsterConfig.Heat = {
 	MinHeat = 0.15,
 }
 
+-- Patrol "tour": the store is split into sectors; it always heads for a
+-- sector it has not visited for a long time, so it covers the whole map
+MonsterConfig.Patrol = {
+	SectorSize = 130, -- studs
+	OldestBias = 0.75, -- chance to pick the most neglected sector (else a random older one)
+	MinDistance = 60,
+}
+
 MonsterConfig.Behaviour = {
 	IdleChance = 0.08, -- chance to stop at a patrol point (it keeps moving)
 	IdleDuration = { 1.5, 3 },
@@ -66,11 +79,15 @@ MonsterConfig.Behaviour = {
 	TrailLead = 22, -- how far it guesses ahead along the last heard direction
 	LosingDuration = { 1.6, 2.6 }, -- slows down, sweeps the head, walks to its guess
 	-- watchdog: a state lasting longer than this is a bug / dead end -> RETURN
-	MaxStateTime = { LISTENING = 16, INVESTIGATE = 30, SEARCHING = 32, CHASE = 45, ATTACK = 4, RECOVER = 4, RETURN = 40, LOSING_TARGET = 6, IDLE = 12, GRAB = 5 },
+	MaxStateTime = { SUSPICIOUS = 10, LISTENING = 16, INVESTIGATE = 30, SEARCHING = 32, CHASE = 45, ATTACK = 4, RECOVER = 4, RETURN = 40, LOSING_TARGET = 6, IDLE = 12, GRAB = 5 },
 }
 
 MonsterConfig.Awareness = {
 	InvestigateThreshold = 0.07, -- strength that makes it turn toward a sound
+	SuspiciousMax = 0.11, -- weaker than this (but heard): SUSPICIOUS instead of a full investigation
+	LocalizationError = 0.12, -- it guesses WHERE a sound came from: error = distance x this (x1.6 through walls)
+	ChaseLocalizationError = 0.05,
+	RoomTransfer = 0.72, -- a sound from another room / area reaches it weaker
 	ChaseThreshold = 0.95, -- accumulated threat from one player to start a chase
 	ChaseThresholdPerDay = -0.07,
 	InstantChaseStrength = 0.55, -- a single sound this strong starts a chase immediately
@@ -128,6 +145,7 @@ MonsterConfig.Signals = {
 	INVESTIGATE = { threat = 2, sound = "MonsterGrowl", glow = 1.1, color = Color3.fromRGB(255, 110, 50) },
 	SEARCHING = { threat = 2, sound = "MonsterSniff", glow = 1, color = Color3.fromRGB(255, 120, 60) },
 	LOSING_TARGET = { threat = 2, sound = "MonsterClick", glow = 1, color = Color3.fromRGB(255, 120, 60) },
+	SUSPICIOUS = { threat = 1, sound = "MonsterSniff", glow = 0.8, color = Color3.fromRGB(255, 160, 80) },
 	CHASE = { threat = 3, sound = "MonsterScreech", glow = 1.8, color = Color3.fromRGB(255, 40, 35) },
 	ATTACK = { threat = 3, glow = 2.2, color = Color3.fromRGB(255, 30, 30) }, -- attack sound plays at windup start
 	GRAB = { threat = 3, glow = 2.2, color = Color3.fromRGB(255, 30, 30) },
@@ -137,10 +155,25 @@ MonsterConfig.Signals = {
 -- Optional custom animation IDs (Roblox animation assets you own).
 -- When empty, the procedural client-side animator is used.
 MonsterConfig.Animations = {
-	Walk = "",
-	Run = "",
-	Attack = "",
+	-- one slot per behaviour; fill with "rbxassetid://<id>" of animations you
+	-- OWN (R15-like rig of The Stocker). Empty = the procedural animator.
+	Walk = "", -- calm patrol
+	FastWalk = "", -- investigate / return
+	Run = "", -- chase / rush
+	Turn = "",
+	Stop = "",
 	Listen = "",
+	Search = "",
+	Suspicious = "",
+	Detect = "", -- the moment it locks onto a target (scream)
+	Attack = "",
+	Recover = "",
+}
+-- which slot each AI state plays
+MonsterConfig.AnimationForState = {
+	IDLE = "Stop", PATROL = "Walk", RETURN = "FastWalk", LISTENING = "Listen", SUSPICIOUS = "Suspicious",
+	INVESTIGATE = "FastWalk", SEARCHING = "Search", LOSING_TARGET = "Search", CHASE = "Run",
+	ATTACK = "Attack", GRAB = "Attack", RECOVER = "Recover",
 }
 
 function MonsterConfig.speedFor(state: string, day: number, multiplier: number): number

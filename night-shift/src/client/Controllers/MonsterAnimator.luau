@@ -12,6 +12,11 @@
 --   ATTACK      rears up, arms raise high and slam down
 --   RECOVER     hunched, shaking the head, breathing hard
 --   RETURN      calm walk, ears folding back
+--   SUSPICIOUS  low, neck stretched toward a faint sound, ears wide
+--   (CHASE start) DETECT: rears up, arms spread, jaw wide - the scream
+--   + leaning into turns and a lurch when it stops suddenly
+-- With ids in MonsterConfig.Animations the real AnimationTracks are played
+-- instead (cross-faded per state, speed-matched).
 -- The head tracks FocusPoint (the position of the sound it heard - never a player).
 
 local RunService = game:GetService("RunService")
@@ -31,6 +36,12 @@ type Rig = {
 	pose: Pose,
 	headYaw: number,
 	glow: PointLight?,
+	yaw: number, -- for turn leaning
+	turnLean: number,
+	prevSpeed: number,
+	stopLurch: number,
+	tracks: { [string]: AnimationTrack }?, -- real animations, when configured
+	playing: string?,
 }
 
 local rigs: { Rig } = {}
@@ -48,6 +59,7 @@ local TARGETS: { [string]: Pose } = {
 	RECOVER = { lean = 0.55, reach = 0, jaw = 0.4, ears = 0.4, crane = -0.2, breath = 1 },
 	RETURN = { lean = 0.1, reach = 0, jaw = 0.05, ears = 0.15, crane = 0, breath = 0.5 },
 	LOSING_TARGET = { lean = 0.3, reach = 0.4, jaw = 0.3, ears = 1, crane = 0.7, breath = 0.6 },
+	SUSPICIOUS = { lean = 0.35, reach = 0.2, jaw = 0.2, ears = 1, crane = 0.9, breath = 0.2 },
 	GRAB = { lean = 0.8, reach = 1.2, jaw = 1, ears = 0, crane = 0.9, breath = 0 },
 }
 
@@ -76,7 +88,44 @@ local function register(model: Model)
 		pose = table.clone(TARGETS.PATROL),
 		headYaw = 0,
 		glow = model:FindFirstChild("MouthGlow", true) :: PointLight?,
+		yaw = 0,
+		turnLean = 0,
+		prevSpeed = 0,
+		stopLurch = 0,
+		tracks = nil,
+		playing = nil,
 	})
+	-- real animations (MonsterConfig.Animations) take over from the
+	-- procedural poses as soon as at least one id is configured
+	local configured = false
+	for _, id in MonsterConfig.Animations do
+		if id ~= "" then
+			configured = true
+		end
+	end
+	if configured then
+		local humanoid = model:FindFirstChildOfClass("Humanoid")
+		local animator = humanoid and (humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator", humanoid))
+		if animator then
+			local tracks = {}
+			for slot, id in MonsterConfig.Animations do
+				if id ~= "" then
+					local animation = Instance.new("Animation")
+					animation.AnimationId = id
+					local ok, track = pcall(function()
+						return (animator :: Animator):LoadAnimation(animation)
+					end)
+					if ok and track then
+						track.Looped = slot ~= "Attack" and slot ~= "Detect" and slot ~= "Stop" and slot ~= "Turn"
+						tracks[slot] = track
+					else
+						warn("[MonsterAnimator] could not load animation " .. slot .. " (" .. id .. ")")
+					end
+				end
+			end
+			rigs[#rigs].tracks = tracks
+		end
+	end
 end
 
 local function pose(rig: Rig, name: string, cf: CFrame)
@@ -87,8 +136,45 @@ local function pose(rig: Rig, name: string, cf: CFrame)
 	end
 end
 
+-- real AnimationTracks: cross-fade to the slot of the current state
+local function animateTracks(rig: Rig, state: string)
+	local tracks = rig.tracks :: { [string]: AnimationTrack }
+	local slot = MonsterConfig.AnimationForState[state] or "Walk"
+	if not tracks[slot] then
+		slot = "Walk"
+	end
+	if rig.playing ~= slot then
+		if rig.playing and tracks[rig.playing] then
+			tracks[rig.playing]:Stop(0.3)
+		end
+		if tracks[slot] then
+			tracks[slot]:Play(0.3)
+		end
+		rig.playing = slot
+	end
+	-- walk / run tracks follow the real speed so feet don't skate
+	local v = rig.root.AssemblyLinearVelocity
+	local speed = Vector3.new(v.X, 0, v.Z).Magnitude
+	local track = tracks[slot]
+	if track and (slot == "Walk" or slot == "FastWalk" or slot == "Run") then
+		track:AdjustSpeed(math.clamp(speed / (if slot == "Run" then 20 else 12), 0.4, 1.6))
+	end
+end
+
 local function animate(rig: Rig, dt: number)
 	local state = rig.model:GetAttribute("State") or "PATROL"
+	if rig.tracks and next(rig.tracks) ~= nil then
+		if state ~= rig.state then
+			rig.state = state
+			rig.stateTime = os.clock()
+		end
+		animateTracks(rig, state)
+		local signal = MonsterConfig.Signals[state]
+		if signal and rig.glow then
+			rig.glow.Brightness += (signal.glow - rig.glow.Brightness) * math.clamp(dt * 4, 0, 1)
+		end
+		return
+	end
 	if state ~= rig.state then
 		rig.state = state
 		rig.stateTime = os.clock()
@@ -124,6 +210,19 @@ local function animate(rig: Rig, dt: number)
 		(pz :: any)[key] += (value - (pz :: any)[key]) * k
 	end
 
+	-- turning: the body leans into the turn; stopping: a lurch forward
+	local _, yaw, _ = rig.root.CFrame:ToOrientation()
+	local yawRate = math.atan2(math.sin(yaw - rig.yaw), math.cos(yaw - rig.yaw)) / math.max(dt, 1 / 240)
+	rig.yaw = yaw
+	rig.turnLean += (math.clamp(yawRate * 0.06, -0.35, 0.35) - rig.turnLean) * math.clamp(dt * 6, 0, 1)
+	if rig.prevSpeed - speed > 6 then
+		rig.stopLurch = 1
+	end
+	rig.prevSpeed = speed
+	rig.stopLurch = math.max(0, rig.stopLurch - dt * 2.5)
+	-- DETECT: the first moment of a chase - it rears up and screams
+	local detect = if state == "CHASE" and since < 0.7 then math.sin(math.clamp(since / 0.7, 0, 1) * math.pi) else 0
+
 	-- breathing: chest expands, shoulders rise
 	local breathRate = if state == "RECOVER" then 3.2 else 1.3
 	local breath = math.sin(t * breathRate) * 0.06 * pz.breath
@@ -131,7 +230,7 @@ local function animate(rig: Rig, dt: number)
 	-- spine / torso
 	local sway = math.sin(p * 0.5) * 0.12 * moving
 	local rear = if state == "ATTACK" and since < 0.45 then -rad(25) * (since / 0.45) elseif state == "ATTACK" and since < 0.7 then -rad(25) + rad(45) * ((since - 0.45) / 0.25) else 0
-	pose(rig, "Waist", CFrame.Angles(rad(-12) * pz.lean + rear, 0, sway))
+	pose(rig, "Waist", CFrame.Angles(rad(-12) * pz.lean + rear + rad(18) * detect - rad(10) * rig.stopLurch, 0, sway - rig.turnLean))
 	pose(rig, "Spine", CFrame.Angles(rad(-14) * pz.lean + breath + math.sin(p * 2) * 0.04 * moving, sway * 0.5, 0))
 
 	-- head: track the focus point (the SOUND it heard), plus state flavour
@@ -163,8 +262,8 @@ local function animate(rig: Rig, dt: number)
 		headPitch = rad(18) * pz.lean
 	end
 	pose(rig, "Neck", CFrame.Angles(rad(-20) * pz.crane, headYaw * 0.4, 0))
-	pose(rig, "Skull", CFrame.Angles(headPitch + rad(15) * pz.crane, headYaw * 0.6, headRoll))
-	pose(rig, "JawJoint", CFrame.Angles(rad(35) * pz.jaw + math.sin(t * 20) * 0.04 * pz.jaw, 0, 0))
+	pose(rig, "Skull", CFrame.Angles(headPitch + rad(15) * pz.crane - rad(35) * detect, headYaw * 0.6, headRoll))
+	pose(rig, "JawJoint", CFrame.Angles(rad(35) * math.max(pz.jaw, detect) + math.sin(t * 20) * 0.04 * pz.jaw, 0, 0))
 	-- ears flare open when it focuses on sounds, fold back when it runs
 	local flutter = math.sin(t * 11) * 0.06 * pz.ears
 	pose(rig, "LeftEarJoint", CFrame.Angles(0, -rad(55) * pz.ears - flutter, 0))
@@ -188,7 +287,7 @@ local function animate(rig: Rig, dt: number)
 		local prefix = if side < 0 then "Left" else "Right"
 		local s = if side < 0 then swing else swing2
 		local feel = if state == "SEARCHING" then math.sin(t * 3 + side) * 0.35 else 0
-		pose(rig, prefix .. "Shoulder", CFrame.Angles(s * armSwing + reachPitch + attackPitch + feel + dangle, 0, side * (rad(8) + pz.reach * rad(10) + breath)))
+		pose(rig, prefix .. "Shoulder", CFrame.Angles(s * armSwing + reachPitch + attackPitch + feel + dangle - rad(40) * detect, 0, side * (rad(8) + pz.reach * rad(10) + breath + rad(35) * detect)))
 		pose(rig, prefix .. "Elbow", CFrame.Angles(rad(-25) - pz.reach * rad(20) - math.max(0, -s) * 0.4 * moving, 0, 0))
 		pose(rig, prefix .. "Wrist", CFrame.Angles(math.sin(t * 6 + side) * 0.12, 0, 0))
 	end

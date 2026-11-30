@@ -508,6 +508,49 @@ local function hear(pos, offset, loudness, kind, source)
 	S.NoiseManager.Heard:Fire({ position = pos + offset, loudness = loudness, source = source, kind = kind, time = os.clock() })
 end
 
+T.test("patrol tour: it visits most sectors of the store and avoids the safe zone", function()
+	local MonsterConfig = requireModule(Shared.Config.MonsterConfig)
+	local MapLayout = requireModule(Shared.Config.MapLayout)
+	S.MonsterAI:Spawn(1, requireModule(Shared.Config.DifficultyConfig).get("Normal"), {})
+	local sectors, goals = {}, {}
+	local size = MonsterConfig.Patrol.SectorSize
+	for _, wp in layout.waypoints do
+		sectors[string.format("%d:%d", math.floor(wp.position.X / size), math.floor(wp.position.Z / size))] = true
+	end
+	local total = 0
+	for _ in sectors do total += 1 end
+	local seen, nearExit = {}, 0
+	for _ = 1, 60 do
+		local goal = S.MonsterAI:DebugPatrolGoal()
+		local key = string.format("%d:%d", math.floor(goal.X / size), math.floor(goal.Z / size))
+		seen[key] = true
+		if MapLayout.inExit(goal) then nearExit += 1 end
+		table.insert(goals, goal)
+	end
+	local covered = 0
+	for _ in seen do covered += 1 end
+	T.ok(covered >= math.floor(total * 0.6), string.format("covered %d of %d sectors", covered, total))
+	T.eq(nearExit, 0, "never patrols into the safe zone")
+	S.MonsterAI:Despawn()
+end)
+T.test("faint sound = SUSPICIOUS, a second sound = investigate; it never gets the exact position", function()
+	local p = spawnMonster()
+	hear(p, R.Vector3.new(32, 0, 0), 0.24, "Movement", fakePlayer) -- walking, 32 studs away: faint
+	T.eq(S.MonsterAI:GetState(), "SUSPICIOUS")
+	hear(p, R.Vector3.new(30, 0, 0), 0.24, "Movement", fakePlayer)
+	T.eq(S.MonsterAI:GetState(), "INVESTIGATE")
+	-- the investigated point is a GUESS near the sound, not the sound itself
+	local errors = 0
+	for _ = 1, 10 do
+		local q = spawnMonster()
+		hear(q, R.Vector3.new(120, 0, 0), 1, "Event", nil)
+		local guess = S.MonsterAI:Debug().target
+		if guess and (guess - (q + R.Vector3.new(120, 0, 0))).Magnitude > 0.01 then errors += 1 end
+	end
+	T.ok(errors >= 8, "localization error applied: " .. errors .. "/10")
+	S.MonsterAI:Despawn()
+end)
+
 T.test("monster ignores a sneaking player 30 studs away", function()
 	local p = spawnMonster()
 	for _ = 1, 10 do hear(p, R.Vector3.new(30, 0, 0), 0.09, "Movement", fakePlayer) end
@@ -552,7 +595,9 @@ T.test("loud sound = it runs there faster than a walking player; quiet = listens
 	T.ok(hum.WalkSpeed >= MonsterConfig.speedFor("RUSH", 1, 0.5), "rush speed " .. hum.WalkSpeed)
 	T.ok(MonsterConfig.speedFor("RUSH", 1, 1) > GameConfig.Movement.Run, "rush outruns a running player")
 	T.ok(MonsterConfig.speedFor("PATROL", 1, 1) > GameConfig.Movement.Walk, "patrol is faster than walking")
-	T.ok(MonsterConfig.speedFor("CHASE", 1, 1) < GameConfig.Movement.Sprint, "a sprint can still escape a chase on day 1")
+	local cartSprint = GameConfig.Movement.Sprint * GameConfig.Movement.PushMultiplier
+	T.ok(MonsterConfig.speedFor("CHASE", 1, 1) > cartSprint, "it catches a sprinting player with a cart")
+	T.ok(cartSprint * GameConfig.SpicyChips.RunSpeedMultiplier > MonsterConfig.speedFor("CHASE", 3, 1), "spicy chips still let you break away (Chapter 1)")
 	local q = spawnMonster()
 	hear(q, R.Vector3.new(20, 0, 0), 0.24, "Movement", fakePlayer)
 	T.eq(S.MonsterAI:GetState(), "LISTENING")

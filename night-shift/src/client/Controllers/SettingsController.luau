@@ -38,23 +38,26 @@ end
 
 function SettingsController:Apply()
 	local settings = self:Get()
+	-- Master scales every group; Music can be switched off on its own
+	local master = settings.masterVolume or 1
 	local music = SoundService:FindFirstChild("Music")
 	if music and music:IsA("SoundGroup") then
-		music.Volume = settings.musicVolume
+		music.Volume = if settings.musicEnabled == false then 0 else settings.musicVolume * master
 	end
 	local sfx = SoundService:FindFirstChild("SFX")
 	if sfx and sfx:IsA("SoundGroup") then
-		sfx.Volume = settings.sfxVolume
+		sfx.Volume = settings.sfxVolume * master
 	end
+	-- Ambient and Monster are independent of SFX (each has its own slider)
 	for name, value in { Ambient = settings.ambientVolume, Monster = settings.monsterVolume } do
 		local group = SoundService:FindFirstChild(name)
 		if group and group:IsA("SoundGroup") then
-			group.Volume = value * math.max(0.15, settings.sfxVolume)
+			group.Volume = value * master
 		end
 	end
 	local ui = SoundService:FindFirstChild("UI")
 	if ui and ui:IsA("SoundGroup") then
-		ui.Volume = math.max(0.2, settings.sfxVolume)
+		ui.Volume = math.max(0.2, settings.sfxVolume) * master
 	end
 	pcall(function()
 		UserInputService.MouseDeltaSensitivity = settings.sensitivity

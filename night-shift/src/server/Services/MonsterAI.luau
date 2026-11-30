@@ -74,6 +74,9 @@ local stateSince = 0
 local grabUntil = 0
 local losing: { guess: Vector3, untilTime: number }? = nil
 local recoverUntil = 0
+local suspect: { position: Vector3, untilTime: number, stepsUntil: number }? = nil
+local sectorVisited: { [string]: number } = {} -- patrol tour: last time it was in each sector
+local lastKnown: { [Player]: { position: Vector3, time: number } } = {} -- last HEARD position per player
 local fallbackUsed = false
 local lastAttackPosition: Vector3? = nil
 local attackCooldownUntil = 0
@@ -133,6 +136,11 @@ local function refreshActiveWaypoints()
 end
 local function activeWaypoints(): { any }
 	return activeWaypointList
+end
+
+local P = MonsterConfig.Patrol
+local function sectorOf(position: Vector3): string
+	return string.format("%d:%d", math.floor(position.X / P.SectorSize), math.floor(position.Z / P.SectorSize))
 end
 
 local function flat(v: Vector3): Vector3
@@ -253,7 +261,7 @@ local function setState(newState: string)
 	if humanoid then
 		humanoid.WalkSpeed = MonsterConfig.speedFor(if newState == ST.Investigate and target and target.rush then "RUSH" else newState, day, speedMultiplier())
 		-- the AI turns the body itself while standing still (listening / attacking)
-		humanoid.AutoRotate = not (newState == ST.Listening or newState == ST.Attack or newState == ST.Idle or newState == ST.Recover or newState == ST.Grab)
+		humanoid.AutoRotate = not (newState == ST.Suspicious or newState == ST.Listening or newState == ST.Attack or newState == ST.Idle or newState == ST.Recover or newState == ST.Grab)
 		if newState ~= ST.LosingTarget then
 			losing = nil
 		end
@@ -316,7 +324,7 @@ local function computePath(goal: Vector3)
 end
 
 -- Moves toward goal. Returns "moving" | "arrived" | "failed"
-local function moveTo(goal: Vector3, recompute: number, arriveDistance: number?): string
+local function moveTo(goal: Vector3, recompute: number, arriveDistance: number?, goalShift: number?): string
 	if not root or not humanoid then
 		return "failed"
 	end
@@ -324,7 +332,8 @@ local function moveTo(goal: Vector3, recompute: number, arriveDistance: number?)
 	if horizontalDistance(root.Position, goal) <= reach and math.abs(root.Position.Y - goal.Y) < 10 then
 		return "arrived"
 	end
-	local goalChanged = pathGoal == nil or (pathGoal :: Vector3 - goal).Magnitude > 5
+	-- a new path only when the goal really moved: no zig-zag on every footstep
+	local goalChanged = pathGoal == nil or (pathGoal :: Vector3 - goal).Magnitude > (goalShift or 5)
 	if goalChanged then
 		pathGoal = goal
 		pathFailed = false
@@ -449,15 +458,34 @@ local function pickPatrolGoal(): Vector3
 			end
 		end
 	end
-	-- otherwise roam the whole store: usually a far waypoint (it covers the
-	-- map instead of circling one area), sometimes a nearer one
+	-- otherwise the TOUR: head for the sector of the store it has not seen for
+	-- the longest time (every department, the back rooms, the cold wing...)
 	local list = activeWaypoints()
-	local far = rng:NextNumber() < 0.6
-	for _ = 1, 30 do
-		local wp = list[rng:NextInteger(1, #list)].position
-		local d = (wp - position).Magnitude
-		if (far and d > 140) or (not far and d > 50 and d < 320) then
-			return wp
+	local bySector: { [string]: { Vector3 } } = {}
+	local sectors = {}
+	for _, wp in list do
+		local key = sectorOf(wp.position)
+		if not bySector[key] then
+			bySector[key] = {}
+			table.insert(sectors, key)
+		end
+		table.insert(bySector[key], wp.position)
+	end
+	local here = sectorOf(position)
+	table.sort(sectors, function(a, b)
+		return (sectorVisited[a] or -math.huge) < (sectorVisited[b] or -math.huge)
+	end)
+	local pickIndex = if rng:NextNumber() < P.OldestBias then 1 else rng:NextInteger(1, math.max(1, math.floor(#sectors / 3)))
+	for offset = 0, #sectors - 1 do
+		local key = sectors[((pickIndex - 1 + offset) % #sectors) + 1]
+		if key ~= here then
+			local options = bySector[key]
+			for _ = 1, 6 do
+				local wp = options[rng:NextInteger(1, #options)]
+				if (wp - position).Magnitude >= P.MinDistance then
+					return wp
+				end
+			end
 		end
 	end
 	return list[rng:NextInteger(1, #list)].position
@@ -562,9 +590,15 @@ local function onNoise(event: any)
 		return -- what happens in the SAFE ZONE stays there: no hearing, no memory, no heat
 	end
 	local distance = (event.position - head.Position).Magnitude
+	-- a sound from another room / area reaches it weaker (walls, doors)
+	local roomFactor = 1
+	local zoneHere, zoneThere = MapLayout.zoneAt(head.Position), MapLayout.zoneAt(event.position)
+	if zoneHere and zoneThere and zoneHere.id ~= zoneThere.id then
+		roomFactor = A.RoomTransfer
+	end
 	local params = {
 		maxRadius = MonsterConfig.Hearing.MaxRadius,
-		sensitivity = sensitivity(),
+		sensitivity = sensitivity() * roomFactor,
 		occluded = false,
 		occlusionMultiplier = MonsterConfig.Hearing.OcclusionMultiplier,
 	}
@@ -579,7 +613,16 @@ local function onNoise(event: any)
 	if strength < MonsterConfig.Hearing.MinStrength then
 		return
 	end
+	-- it only GUESSES where the sound came from: the farther (and through
+	-- walls), the bigger the error. It never learns a player's exact position.
+	local errorScale = distance * (if chase and event.source == chase.player then A.ChaseLocalizationError else A.LocalizationError) * (if params.occluded then 1.6 else 1)
+	local angle = rng:NextNumber(0, math.pi * 2)
+	local heardAt = event.position + Vector3.new(math.cos(angle), 0, math.sin(angle)) * rng:NextNumber(0, errorScale)
+	event = { position = heardAt, loudness = event.loudness, source = event.source, kind = event.kind, time = event.time }
 	remember(event.position, strength)
+	if event.source then
+		lastKnown[event.source :: Player] = { position = event.position, time = t }
+	end
 	if event.kind == "Hide" and strength >= MonsterConfig.Hearing.SuspiciousHideStrength then
 		for _, spot in S.HidingManager:SpotsNear(event.position, 6) do
 			suspicious[spot] = t
@@ -619,6 +662,21 @@ local function onNoise(event: any)
 		return
 	end
 
+	-- faint but real: SUSPICIOUS (turn, creep a few steps, listen) - only
+	-- from calm states, so it never interrupts a hunt
+	if strength >= A.InvestigateThreshold and strength < A.SuspiciousMax and (state == ST.Patrol or state == ST.Idle or state == ST.Return) then
+		suspect = { position = event.position, untilTime = t + rng:NextNumber(4, 6), stepsUntil = t + rng:NextNumber(1.2, 2) }
+		setFocus(event.position)
+		stopMoving()
+		setState(ST.Suspicious)
+		return
+	end
+	if state == ST.Suspicious and strength >= A.InvestigateThreshold then
+		-- a second sound while suspicious: now it goes to check
+		suspect = nil
+		startInvestigate({ position = event.position, strength = strength, time = t, source = source, rush = strength >= A.RushStrength })
+		return
+	end
 	if strength >= A.InvestigateThreshold then
 		local candidate: Target = { position = event.position, strength = strength, time = t, source = source }
 		setFocus(event.position)
@@ -681,6 +739,30 @@ end
 ----------------------------------------------------------------------
 -- state updates
 ----------------------------------------------------------------------
+local function updateSuspicious()
+	if not suspect or not root then
+		setState(ST.Patrol)
+		return
+	end
+	local t = now()
+	if t >= suspect.untilTime then
+		suspect = nil
+		setState(ST.Patrol) -- nothing more: back to the tour
+		return
+	end
+	-- first turn toward the sound, then creep a few steps, then freeze
+	local look = flat(suspect.position - root.Position)
+	if t < suspect.stepsUntil then
+		if look.Magnitude > 1 then
+			root.CFrame = root.CFrame:Lerp(CFrame.lookAt(root.Position, root.Position + look), 0.15)
+		end
+	elseif t < suspect.stepsUntil + 1.8 then
+		moveTo(suspect.position, T.PathRecomputeDefault, 6)
+	else
+		stopMoving()
+	end
+end
+
 local function updatePatrol()
 	if now() >= nextIdleListen then
 		nextIdleListen = now() + rng:NextNumber(T.IdleListenEvery[1], T.IdleListenEvery[2])
@@ -878,7 +960,7 @@ local function updateChase()
 		loseTarget(chase.lastHeard)
 		return
 	end
-	local status = moveTo(chase.lastHeard, T.PathRecomputeChase, 3)
+	local status = moveTo(chase.lastHeard, T.PathRecomputeChase, 3, 9)
 	if status == "arrived" then
 		-- reached the last sound: if nothing new for a moment, start searching
 		if now() - chase.lastHeardTime > 1.4 then
@@ -983,6 +1065,7 @@ local function think()
 			return
 		end
 	end
+	sectorVisited[sectorOf(root.Position)] = now() -- patrol tour bookkeeping
 	-- watchdog: no state may last forever (dead ends, unreachable goals)
 	local limit = B.MaxStateTime[state]
 	if limit and now() - stateSince > limit and state ~= ST.Patrol then
@@ -1009,6 +1092,8 @@ local function think()
 		updateRecover()
 	elseif state == ST.Patrol then
 		updatePatrol()
+	elseif state == ST.Suspicious then
+		updateSuspicious()
 	elseif state == ST.Listening then
 		updateListening()
 	elseif state == ST.Investigate then
@@ -1110,6 +1195,9 @@ function MonsterAI:Spawn(dayNumber: number, difficultyPreset: any, avoidPosition
 	heat = {}
 	suspicious = {}
 	trail = {}
+	suspect = nil
+	sectorVisited = {}
+	lastKnown = {}
 	target, pendingInvestigate, chase, search, attack, listen = nil, nil, nil, nil, nil, nil
 	patrolGoal, returnGoal = nil, nil
 	state = ""
@@ -1193,7 +1281,27 @@ function MonsterAI:Debug(): any
 		firstSearchSpot = if search and search.hideSpots[1] then search.hideSpots[1] else nil,
 		sensitivity = sensitivity(),
 		chasing = chase ~= nil,
+		target = if target then target.position else nil,
+		position = if root then root.Position else nil,
+		sectorsVisited = (function()
+			local n = 0
+			for _ in sectorVisited do
+				n += 1
+			end
+			return n
+		end)(),
 	}
+end
+
+-- tests / diagnostics: the next patrol goal it would pick (marks it visited
+-- like arriving there would, so repeated calls walk the tour)
+function MonsterAI:DebugPatrolGoal(): Vector3
+	local goal = pickPatrolGoal()
+	sectorVisited[sectorOf(goal)] = now()
+	if root then
+		root.CFrame = CFrame.new(goal + Vector3.new(0, 5, 0))
+	end
+	return goal
 end
 
 function MonsterAI:ForceState(name: string)
@@ -1218,6 +1326,7 @@ end
 
 -- Forget a player entirely (disconnect, death)
 function MonsterAI:ForgetPlayer(player: Player)
+	lastKnown[player] = nil
 	threat[player] = nil
 	if chase and chase.player == player then
 		local last = chase.lastHeard

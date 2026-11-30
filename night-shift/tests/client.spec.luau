@@ -26,7 +26,7 @@ camera.ViewportSize = R.Vector2.new(1366, 768)
 camera.CFrame = R.CFrame.new(0, 10, 0)
 rawset(R.workspace, "CurrentCamera", camera)
 
-local ORDER = { "SettingsController", "LocaleController", "UIController", "NoiseController", "InteractionController", "CameraController", "PlayerAnimator", "AudioController", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController", "DeathController" }
+local ORDER = { "SettingsController", "LocaleController", "UIController", "NoiseController", "InteractionController", "CameraController", "PlayerAnimator", "AudioController", "AmbienceController", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController", "DeathController" }
 local C = {}
 T.test("client controllers load", function()
 	for _, name in ORDER do
@@ -184,6 +184,35 @@ T.test("language switch: Russian everywhere in the UI, English restored", functi
 	T.eq(probe.Text, "SHIFT 1 / 3", "English restored")
 	T.ok(findText(playerGui, "PLAY") ~= nil, "menu back in English")
 	probe:Destroy()
+end)
+
+T.test("music state machine: one state at a time, sensible priorities", function()
+	local A = C.AudioController
+	local base = { inMatch = true, results = false, stage = "Shopping", danger = 0, monsterState = "PATROL" }
+	local function with(t) local c = table.clone(base) for k, v in t do c[k] = v end return A.MusicState(c) end
+	T.eq(with({ inMatch = false }), "Lobby")
+	T.eq(with({ results = true }), "Results")
+	T.eq(with({ stage = "Preparation" }), "Preparation")
+	T.eq(with({}), "Shopping")
+	T.eq(with({ stage = "Hunt" }), "Suspense")
+	T.eq(with({ danger = 0.6 }), "MonsterNearby")
+	T.eq(with({ danger = 0.3, monsterState = "CHASE" }), "Chase")
+	T.eq(with({ stage = "Escape" }), "Escape")
+	T.eq(with({ stage = "Escape", danger = 0.5, monsterState = "CHASE" }), "Chase", "a chase beats everything")
+	for _, state in { "Lobby", "Preparation", "Shopping", "Suspense", "MonsterNearby", "Chase", "Escape", "Results" } do
+		T.ok(A.MusicMix[state] ~= nil, state .. " has a mix")
+	end
+end)
+T.test("ambience pool: only the nearest sources in range play", function()
+	local Amb = C.AmbienceController
+	local list = {}
+	for i = 1, 20 do
+		table.insert(list, { position = R.Vector3.new(i * 10, 0, 0), range = 60 })
+	end
+	local picked = Amb.rank(list, R.Vector3.new(0, 0, 0), 8)
+	T.eq(#picked, 6, "only sources within range (10..60 studs)")
+	T.eq(picked[1], 1, "nearest first")
+	T.eq(#Amb.rank(list, R.Vector3.new(100, 0, 0), 4), 4, "pool size respected")
 end)
 
 local failures = T.summary()

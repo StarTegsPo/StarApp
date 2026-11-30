@@ -27,7 +27,7 @@ local HOW_TO = {
 	{ "THE JOB", "Every shift you start with a cart (it holds 5 products). Find the products on the list - they are outlined and marked - and scan them at the checkout by the exit. When the list is complete, the whole crew gathers in the SAFE ZONE by the exit." },
 	{ "THE STOCKER", "Something lives in the store. It is blind - but it hears EVERYTHING. Footsteps, carts, dropped items, doors. The louder you are, the farther it hears you." },
 	{ "NOISE", "Watch the NOISE meter. Sneak (C / Ctrl) to stay silent, walk normally, run (Shift) only when you must. Sprinting is fast but deafening." },
-	{ "CARTS", "Products you take go straight into your cart. Release it with Q, grab it again with E. A cart that crashes into anything is the LOUDEST sound in the store - it will come running." },
+	{ "CARTS", "Products you take go straight into your cart. You never let go of it (after hiding, Q takes it back). A cart that crashes into anything is the LOUDEST sound in the store - it will come running." },
 	{ "SURVIVE", "You have 5 lives: when it catches you, you wake up at the entrance with one life less. The SAFE ZONE by the exit always protects you. Hide in lockers, stalls and box forts. Batteries and spicy chips (faster run) lie on the shelves." },
 	{ "DAYS", "Each shift needs more products, the creature gets faster and its hearing sharper. It is faster than you walking - only running gets you away. When the lights go out, it hunts." },
 }
@@ -141,7 +141,7 @@ function MainMenu.build(parent: Frame, callbacks: Callbacks)
 	for i, entry in HOW_TO do
 		section(howToScroll, entry[1], entry[2], i)
 	end
-	section(howToScroll, "CONTROLS (PC)", "WASD move · Shift run · C/Ctrl sneak · E take / interact · Q let go of / take back your cart · F flashlight · P settings · Q/E switch player while spectating", 20)
+	section(howToScroll, "CONTROLS (PC)", "WASD move · Shift run · C/Ctrl sneak · E take / interact · Q take your cart back (after hiding) · F flashlight · P settings · Q/E switch player while spectating", 20)
 	section(howToScroll, "CONTROLS (MOBILE)", "Thumbstick to move · on-screen buttons for RUN, SNEAK, LIGHT and CART · tap prompts to interact · gear button = settings", 21)
 
 	local _creditsPanel, creditsScroll = modal("Credits", "CREDITS")

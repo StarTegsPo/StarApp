@@ -220,7 +220,7 @@ local function buildMobile()
 	end)
 	local function refresh()
 		local hidden = player:GetAttribute("Hidden") == true
-		cart.Visible = player:GetAttribute("Pushing") == true
+		cart.Visible = player:GetAttribute("Pushing") ~= true and ClientState.inMatch() -- only to take your cart BACK
 		exit.Visible = hidden
 		breath.Visible = hidden
 		run.Visible = not hidden

@@ -104,6 +104,27 @@ T.test("shelf-like furniture is tagged NoClimb, small props are not", function()
 	end
 end)
 
+T.test("rooms have identity details, ambience sources and one material style", function()
+	local CS = R.game:GetService("CollectionService")
+	local emitters = CS:GetTagged("AmbientEmitter")
+	local kinds = {}
+	for _, e in emitters do kinds[e:GetAttribute("Sound")] = true end
+	T.ok(#emitters >= 15, "ambience sources: " .. #emitters)
+	for _, need in { "FridgeHum", "VentHum", "ElectricHum", "Machinery", "WarehouseWind", "ServerFans" } do
+		T.ok(kinds[need], need .. " source placed")
+	end
+	for _, e in emitters do
+		T.ok(e.CanCollide == false, "emitters never block movement")
+	end
+	local plain = 0
+	for _, d in storeRoot:GetDescendants() do
+		if d.Name == "Kick" or d.Name == "Post" then -- (bakery shelf boards are wood on purpose)
+			if d.Material.Name ~= "Metal" then plain += 1 end
+		end
+	end
+	T.eq(plain, 0, "shelf frames are metal")
+end)
+
 T.test("part budget is reasonable (< 13000)", function()
 	T.ok(partCount < 13000, "parts: " .. partCount)
 end)

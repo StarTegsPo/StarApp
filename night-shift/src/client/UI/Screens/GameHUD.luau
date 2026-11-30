@@ -491,7 +491,7 @@ function GameHUD.updateHints()
 	else
 		table.insert(lines, "<b>[C]</b> sneak   <b>[Shift]</b> run   <b>[F]</b> flashlight")
 		if player:GetAttribute("Pushing") then
-			table.insert(lines, "<b>[Q]</b> let go of the cart  ·  don't crash it - it's LOUD")
+			table.insert(lines, "don't crash your cart - it's LOUD")
 		else
 			table.insert(lines, "<b>[Q]</b> take your cart back")
 		end

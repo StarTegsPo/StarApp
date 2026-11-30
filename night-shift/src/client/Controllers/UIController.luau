@@ -122,6 +122,10 @@ function UIController:TogglePause()
 	end)
 end
 
+function UIController:IsResultsVisible(): boolean
+	return ResultsUI.isVisible()
+end
+
 function UIController:ShowDeathScreen(info: any, survivors: number)
 	PauseMenu.hide()
 	DeathScreen.show(info, survivors)

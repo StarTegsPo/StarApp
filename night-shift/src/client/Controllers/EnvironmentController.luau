@@ -381,6 +381,29 @@ function EnvironmentController:Start()
 			flickerCenter = Vector3.zero
 			flickerRadius = 2000
 			flickerUntil = os.clock() + 1.2
+		elseif name == "PowerRestored" then
+			-- the tubes stutter back on one after another, sparks at the breaker
+			flickerCenter = Vector3.zero
+			flickerRadius = 2000
+			flickerUntil = os.clock() + 1.6
+			local quality = S.SettingsController:QualityProfile()
+			local marker = workspace:FindFirstChild("BreakerTaskMarker", true)
+			local breaker = marker and marker.Parent
+			if quality.particles and breaker and breaker:IsA("BasePart") then
+				local sparks = Instance.new("ParticleEmitter")
+				sparks.Rate = 0
+				sparks.Lifetime = NumberRange.new(0.3, 0.7)
+				sparks.Speed = NumberRange.new(8, 16)
+				sparks.SpreadAngle = Vector2.new(60, 60)
+				sparks.Acceleration = Vector3.new(0, -40, 0)
+				sparks.Size = NumberSequence.new(0.15, 0)
+				sparks.Color = ColorSequence.new(Color3.fromRGB(255, 220, 120))
+				sparks.LightEmission = 1
+				sparks.EmissionDirection = Enum.NormalId.Back
+				sparks.Parent = breaker
+				sparks:Emit(28)
+				game:GetService("Debris"):AddItem(sparks, 2)
+			end
 		end
 	end)
 	local accumulator = 0

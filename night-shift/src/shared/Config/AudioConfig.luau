@@ -110,6 +110,14 @@ AudioConfig.Sounds = {
 	MonsterBreath = { id = BUILTIN.Swim, volume = 0.9, speed = 0.35, looped = true, rollOff = 60, rollOffMin = 6, effects = { "PitchDeep", "Grit" }, group = "Monster" },
 
 	-- World / events
+	-- spatial ambience sources (AmbienceController plays the nearest few)
+	FridgeHum = { id = BUILTIN.Swim, volume = 0.35, speed = 0.22, looped = true, rollOff = 30, rollOffMin = 4, effects = { "PitchDeep", "Muffle" }, group = "Ambient" },
+	VentHum = { id = BUILTIN.Splash, volume = 0.25, speed = 0.14, looped = true, rollOff = 45, rollOffMin = 6, effects = { "Muffle", "BigRoom" }, group = "Ambient" },
+	ElectricHum = { id = BUILTIN.Swim, volume = 0.3, speed = 3.6, looped = true, rollOff = 40, rollOffMin = 4, effects = { "Tinny", "Tremolo" }, group = "Ambient" },
+	ServerFans = { id = BUILTIN.Swim, volume = 0.35, speed = 1.8, looped = true, rollOff = 40, rollOffMin = 6, effects = { "Muffle" }, group = "Ambient" },
+	Machinery = { id = BUILTIN.Fall, volume = 0.35, speed = 0.3, looped = true, rollOff = 70, rollOffMin = 8, effects = { "PitchDeep", "Grit", "Muffle" }, group = "Ambient" },
+	WarehouseWind = { id = BUILTIN.Fall, volume = 0.3, speed = 0.15, looped = true, rollOff = 120, rollOffMin = 20, effects = { "PitchDeep", "Cavern", "Muffle" }, group = "Ambient" },
+	DistantClank = { id = BUILTIN.Land, volume = 0.5, speed = 0.4, speedVariance = 0.1, rollOff = 160, rollOffMin = 20, effects = { "Cavern", "Muffle" }, group = "Ambient" },
 	LightBuzz = { id = BUILTIN.Swim, volume = 0.15, speed = 4, looped = true, rollOff = 35, effects = { "Tinny", "Tremolo" }, group = "Ambient" },
 	PAJingle = { id = BUILTIN.Victory, volume = 0.45, speed = 0.55, looped = true, effects = { "Tinny", "Chorus", "BigRoom" }, group = "Ambient" },
 	PhantomSteps = { id = BUILTIN.Footstep, volume = 0.7, speed = 0.8, rollOff = 90, effects = { "Muffle", "BigRoom" }, group = "Ambient" },
@@ -131,11 +139,17 @@ AudioConfig.Sounds = {
 } :: { [string]: SoundDef }
 
 -- Optional uploaded music. Leave id empty to use procedural layers.
+-- One (optional) uploaded track per music state. While an id is empty the
+-- procedural layers below carry that state (AudioController.MusicMix).
 AudioConfig.Music = {
 	Lobby = { id = "", volume = 0.35 },
-	Ambient = { id = "", volume = 0.3 },
-	Tension = { id = "", volume = 0.35 },
+	Preparation = { id = "", volume = 0.3 },
+	Shopping = { id = "", volume = 0.3 },
+	Suspense = { id = "", volume = 0.35 },
+	MonsterNearby = { id = "", volume = 0.4 },
 	Chase = { id = "", volume = 0.45 },
+	Escape = { id = "", volume = 0.45 },
+	Results = { id = "", volume = 0.35 },
 }
 
 -- Procedural music layers built from built-in sounds (looped + heavily processed)

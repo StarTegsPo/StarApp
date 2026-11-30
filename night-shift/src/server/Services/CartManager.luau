@@ -122,11 +122,15 @@ end
 
 function CartManager:Push(player: Player, cart: CartState)
 	if cart.pusher == player then
-		self:Release(cart)
-		return
+		return -- it stays in your hands
 	end
 	if cart.pusher then
 		Net.fireClient("Notify", player, cart.pusher.DisplayName .. " is pushing this cart", "info", 2)
+		return
+	end
+	local owner = cart.model:GetAttribute("Owner")
+	if typeof(owner) == "number" and owner ~= player.UserId and Players:GetPlayerByUserId(owner) then
+		Net.fireClient("Notify", player, "That's a teammate's cart.", "info", 2)
 		return
 	end
 	if not S.GameManager:IsPlayerActive(player) or player:GetAttribute("Hidden") then
@@ -722,15 +726,10 @@ function CartManager:Start()
 	f.Parent = workspace
 	folder = f
 	Net.on("CartAction", function(player, action)
-		if action == "Release" then
-			self:ReleaseByPlayer(player)
-		elseif action == "Toggle" then
-			-- mobile CART button / Q: let go, or take your own cart back
-			if pushing[player] then
-				self:ReleaseByPlayer(player)
-			else
-				self:RegrabIfNear(player, 12)
-			end
+		-- the cart can't be thrown away: the player only ever takes it BACK
+		-- (after hiding / being caught it waits where you left it)
+		if (action == "Toggle" or action == "Grab") and not pushing[player] then
+			self:RegrabIfNear(player, 12)
 		end
 	end)
 	Players.PlayerRemoving:Connect(function(player)

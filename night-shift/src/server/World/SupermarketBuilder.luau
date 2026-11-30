@@ -20,6 +20,8 @@
 
 local Builder = require(script.Parent.Builder)
 local Props = require(script.Parent.Props)
+local RoomDressing = require(script.Parent.RoomDressing)
+local MaterialPass = require(script.Parent.MaterialPass)
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local MapLayout = require(Shared.Config.MapLayout)
 local ProductConfig = require(Shared.Config.ProductConfig)
@@ -955,6 +957,19 @@ function SupermarketBuilder.build(): Layout
 		local marker = Builder.part({ Name = "CartSpawn" .. i, Size = Vector3.new(3, 0.1, 5), CFrame = cf, Transparency = 1, CanCollide = false, CanQuery = false, Parent = cartFolder })
 		marker.CastShadow = false
 	end
+	-- room identity + ambience sources, cold steam on the refrigeration,
+	-- then one material style over everything
+	RoomDressing.apply(root, H)
+	local cold = 0
+	for _, d in fixtures:GetChildren() do
+		if d:IsA("Model") and (string.sub(d.Name, 1, 7) == "Fridge_" or d.Name == "ChestFreezer") then
+			cold += 1
+			if cold % 2 == 1 then -- every other unit: enough steam, half the cost
+				RoomDressing.coldSteam(d)
+			end
+		end
+	end
+	MaterialPass.apply(root)
 	return layout
 end
 

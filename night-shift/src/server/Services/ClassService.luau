@@ -62,6 +62,7 @@ local STATE_TEXT = {
 	RECOVER = "is recovering",
 	RETURN = "is wandering off",
 	LOSING_TARGET = "lost its prey",
+	SUSPICIOUS = "heard something faint",
 }
 
 local function compass(delta: Vector3): string

@@ -60,6 +60,13 @@ local M: { [string]: Entry } = {
 	MonsterSniff = { kind = "sfx", purpose = "it is searching nearby", spec = "1 s wet sniffing", priority = 1, where = "MonsterAI (Signals.SEARCHING)" },
 	MonsterBreath = { kind = "loop", purpose = "proximity tell when it is very close", spec = "seamless 3 s ragged breathing loop", priority = 1, where = "MonsterAI" },
 	-- world / events
+	FridgeHum = { kind = "loop", purpose = "refrigeration hum near fridges / freezers", spec = "seamless 4-8 s compressor loop, low", priority = 2, where = "AmbienceController" },
+	VentHum = { kind = "loop", purpose = "air vents in the ceiling", spec = "seamless 6 s air-flow loop", priority = 3, where = "AmbienceController" },
+	ElectricHum = { kind = "loop", purpose = "electrical room / ovens: mains hum", spec = "seamless 3 s 50-60 Hz hum with crackle", priority = 2, where = "AmbienceController" },
+	ServerFans = { kind = "loop", purpose = "server room fans", spec = "seamless 5 s fan whir", priority = 3, where = "AmbienceController" },
+	Machinery = { kind = "loop", purpose = "generators / compactor", spec = "seamless 6 s low machine rumble", priority = 3, where = "AmbienceController" },
+	WarehouseWind = { kind = "loop", purpose = "big empty warehouse air", spec = "seamless 10 s low wind / roof creaks", priority = 3, where = "AmbienceController" },
+	DistantClank = { kind = "sfx", purpose = "random distant mechanical noise (atmosphere only)", spec = "1-2 s far metal clank with tail, 4 variations", priority = 3, where = "AmbienceController" },
 	LightBuzz = { kind = "loop", purpose = "fluorescent tube hum", spec = "seamless loop, 120 Hz hum", priority = 2, where = "AudioController" },
 	PAJingle = { kind = "loop", purpose = "store PA jingle during calm shopping", spec = "original 15-30 s chime melody, low-fi", priority = 2, where = "EventManager" },
 	PhantomSteps = { kind = "sfx", purpose = "tension-phase scare (no gameplay meaning)", spec = "distant footsteps, 2 s", priority = 2, where = "AudioController (EventManager.StartTensionCues)" },
@@ -81,10 +88,14 @@ local M: { [string]: Entry } = {
 
 -- music tracks (AudioConfig.Music) - procedural layers are used while empty
 local MUSIC: { [string]: Entry } = {
-	Lobby = { kind = "music", purpose = "parking-lot lobby", spec = "2-3 min seamless ambient loop, sparse", priority = 3, where = "AudioController" },
-	Ambient = { kind = "music", purpose = "calm shopping phase", spec = "2-3 min near-silent pad loop", priority = 2, where = "AudioController" },
-	Tension = { kind = "music", purpose = "tension phase / monster alert", spec = "1-2 min uneasy pulse loop", priority = 2, where = "AudioController" },
-	Chase = { kind = "music", purpose = "active chase", spec = "60 s driving percussion loop, loops cleanly", priority = 2, where = "AudioController" },
+	Lobby = { kind = "music", purpose = "parking-lot lobby / menus", spec = "2-3 min seamless ambient loop, sparse", priority = 3, where = "AudioController (Lobby)" },
+	Preparation = { kind = "music", purpose = "preparation: read the list", spec = "1-2 min quiet expectant loop", priority = 3, where = "AudioController (Preparation)" },
+	Shopping = { kind = "music", purpose = "calm shopping phase", spec = "2-3 min near-silent pad loop - must not cover footsteps", priority = 2, where = "AudioController (Shopping)" },
+	Suspense = { kind = "music", purpose = "tension / the creature is around", spec = "1-2 min uneasy pulse loop", priority = 2, where = "AudioController (Suspense)" },
+	MonsterNearby = { kind = "music", purpose = "the creature is close", spec = "60 s low drone + heartbeat-friendly, no drums", priority = 2, where = "AudioController (MonsterNearby)" },
+	Chase = { kind = "music", purpose = "active chase", spec = "60 s driving percussion loop, loops cleanly", priority = 1, where = "AudioController (Chase)" },
+	Escape = { kind = "music", purpose = "list complete: get to the safe zone", spec = "60 s urgent rising loop", priority = 2, where = "AudioController (Escape)" },
+	Results = { kind = "music", purpose = "results / upgrade vote", spec = "1-2 min calm relief loop", priority = 3, where = "AudioController (Results)" },
 }
 
 local Manifest = {}
