@@ -114,10 +114,16 @@ local function inSealedArea(position: Vector3): boolean
 	local zone = MapLayout.zoneAt(position)
 	return zone ~= nil and zone.id == "Warehouse"
 end
+-- the SAFE ZONE by the exit (plus a margin) is never part of its rounds
+local function nearSafeZone(position: Vector3, margin: number?): boolean
+	local z = MapLayout.ExitZone
+	local m = margin or 0
+	return position.X >= z.min.X - m and position.X <= z.max.X + m and position.Z >= z.min.Y - m and position.Z <= z.max.Y + m
+end
 local function refreshActiveWaypoints()
 	activeWaypointList = {}
 	for _, wp in S.Layout.waypoints do
-		if not inSealedArea(wp.position) then
+		if not inSealedArea(wp.position) and not nearSafeZone(wp.position, 25) then
 			table.insert(activeWaypointList, wp)
 		end
 	end
@@ -443,12 +449,14 @@ local function pickPatrolGoal(): Vector3
 			end
 		end
 	end
-	-- otherwise a random waypoint at a reasonable distance
+	-- otherwise roam the whole store: usually a far waypoint (it covers the
+	-- map instead of circling one area), sometimes a nearer one
 	local list = activeWaypoints()
-	for _ = 1, 25 do
+	local far = rng:NextNumber() < 0.6
+	for _ = 1, 30 do
 		local wp = list[rng:NextInteger(1, #list)].position
 		local d = (wp - position).Magnitude
-		if d > 50 and d < 320 then
+		if (far and d > 140) or (not far and d > 50 and d < 320) then
 			return wp
 		end
 	end
@@ -549,6 +557,9 @@ local function onNoise(event: any)
 	local t = now()
 	if t < graceUntil or state == ST.Attack or state == ST.Grab then
 		return
+	end
+	if nearSafeZone(event.position, 6) then
+		return -- what happens in the SAFE ZONE stays there: no hearing, no memory, no heat
 	end
 	local distance = (event.position - head.Position).Magnitude
 	local params = {

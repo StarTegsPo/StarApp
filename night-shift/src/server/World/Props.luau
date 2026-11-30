@@ -86,6 +86,7 @@ Props.ShelfStyles = SHELF_STYLES
 -- Double-sided gondola shelf. Length runs along local Z.
 function Props.shelf(parent: Instance, cf: CFrame, length: number, dept: string, spawn: SpawnSink?): Model
 	local model = Builder.model("Shelf_" .. dept, parent)
+	Builder.tag(model, "NoClimb") -- shelf-like furniture: players may not stand on it
 	local rng = Builder.random()
 	local style = SHELF_STYLES[dept] or SHELF_STYLES.Grains
 	local depth, height = 5, style.height
@@ -182,6 +183,7 @@ end
 -- Promotional end cap at the end of an aisle (faces cf.LookVector)
 function Props.endcap(parent: Instance, cf: CFrame, dept: string, label: string?): Model
 	local model = Builder.model("Endcap", parent)
+	Builder.tag(model, "NoClimb") -- shelf-like furniture: players may not stand on it
 	local rng = Builder.random()
 	Builder.part({ Name = "Base", Size = Vector3.new(4.6, 2.2, 2.4), CFrame = local_(cf, 0, 1.1, 0), Color = Color3.fromRGB(150, 30, 34), Parent = model })
 	for row = 0, 1 do
@@ -249,6 +251,7 @@ end
 ----------------------------------------------------------------------
 function Props.fridge(parent: Instance, cf: CFrame, width: number, dept: string, spawn: SpawnSink?, headerColor: Color3?): Model
 	local model = Builder.model("Fridge_" .. dept, parent)
+	Builder.tag(model, "NoClimb") -- shelf-like furniture: players may not stand on it
 	local depth, height = 4.5, 10
 	Builder.part({ Name = "Body", Size = Vector3.new(width, height, 0.6), CFrame = local_(cf, 0, height / 2, depth / 2 - 0.3), Color = C.FridgeBody, Parent = model })
 	Builder.part({ Name = "Top", Size = Vector3.new(width, 1.6, depth), CFrame = local_(cf, 0, height - 0.8, 0), Color = C.FridgeBody, Parent = model })
@@ -286,6 +289,7 @@ end
 ----------------------------------------------------------------------
 function Props.chestFreezer(parent: Instance, cf: CFrame, length: number, dept: string, spawn: SpawnSink?): Model
 	local model = Builder.model("ChestFreezer", parent)
+	Builder.tag(model, "NoClimb") -- shelf-like furniture: players may not stand on it
 	local width, height = 5, 3.2
 	Builder.part({ Name = "Body", Size = Vector3.new(width, height, length), CFrame = local_(cf, 0, height / 2, 0), Color = C.FridgeBody, Parent = model })
 	Builder.decor({ Name = "Trim", Size = Vector3.new(width + 0.1, 0.3, length + 0.1), CFrame = local_(cf, 0, 0.15, 0), Color = Color3.fromRGB(40, 90, 160), Parent = model })
@@ -306,6 +310,7 @@ end
 ----------------------------------------------------------------------
 function Props.produceStand(parent: Instance, cf: CFrame, spawn: SpawnSink?): Model
 	local model = Builder.model("ProduceStand", parent)
+	Builder.tag(model, "NoClimb") -- shelf-like furniture: players may not stand on it
 	local rng = Builder.random()
 	Builder.part({ Name = "Base", Size = Vector3.new(7, 2.6, 10), CFrame = local_(cf, 0, 1.3, 0), Color = C.Wood, Material = Enum.Material.WoodPlanks, Parent = model })
 	for _, side in { -1, 1 } do
@@ -327,6 +332,7 @@ end
 ----------------------------------------------------------------------
 function Props.register(parent: Instance, cf: CFrame, laneNumber: number): Model
 	local model = Builder.model("Checkout_" .. laneNumber, parent)
+	Builder.tag(model, "NoClimb") -- shelf-like furniture: players may not stand on it
 	Builder.part({ Name = "Counter", Size = Vector3.new(3.5, 3.4, 14), CFrame = local_(cf, 0, 1.7, 0), Color = C.Counter, Parent = model })
 	Builder.decor({ Name = "Belt", Size = Vector3.new(2.6, 0.1, 8), CFrame = local_(cf, 0, 3.45, -2.5), Color = C.Belt, Material = Enum.Material.Rubber, Parent = model })
 	Builder.decor({ Name = "Scanner", Size = Vector3.new(2.6, 0.15, 1.6), CFrame = local_(cf, 0, 3.47, 2.5), Color = Color3.fromRGB(30, 30, 35), Material = Enum.Material.Glass, Parent = model })
@@ -351,6 +357,7 @@ end
 ----------------------------------------------------------------------
 function Props.palletRack(parent: Instance, cf: CFrame, bays: number, spawn: SpawnSink?): Model
 	local model = Builder.model("PalletRack", parent)
+	Builder.tag(model, "NoClimb") -- shelf-like furniture: players may not stand on it
 	local rng = Builder.random()
 	local bayWidth, depth = 11, 6
 	local length = bays * bayWidth
@@ -615,6 +622,7 @@ end
 
 function Props.vending(parent: Instance, cf: CFrame, color: Color3): Model
 	local model = Builder.model("Vending", parent)
+	Builder.tag(model, "NoClimb") -- shelf-like furniture: players may not stand on it
 	Builder.part({ Name = "Body", Size = Vector3.new(4, 8, 3), CFrame = local_(cf, 0, 4, 0), Color = color, Parent = model })
 	local glass = Builder.decor({ Name = "Front", Size = Vector3.new(2.6, 5.5, 0.1), CFrame = local_(cf, -0.5, 4.8, -1.55), Color = Color3.fromRGB(180, 230, 255), Material = Enum.Material.Neon, Transparency = 0.55, Parent = model })
 	Builder.tag(glass, "FlickerNeon")

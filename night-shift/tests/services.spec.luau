@@ -56,7 +56,7 @@ T.test("ProductManager spawns needed + extra + decoys for every day", function()
 			T.ok(not model:GetAttribute("Needed"), "no needed products outside it")
 			decoys += 1
 		end
-		T.ok(needed >= cfg.quota, string.format("day %d: %d needed products for quota %d", day, needed, cfg.quota))
+		T.eq(needed, cfg.quota, string.format("day %d: exactly the listed amount of needed products (quota %d)", day, cfg.quota))
 		local problems = S.ProductManager:VerifySpawned()
 		T.eq(#problems, 0, "every required product was placed: " .. table.concat(problems, ", "))
 		T.ok(decoys > 0, "decoys spawned")

@@ -87,6 +87,23 @@ end
 local partCount = #R.allParts
 print(string.format("\n  world: %d parts total, %d solid obstacles, %d waypoints, %d product spawns, %d hide spots, %d doors", partCount, #solids, #layout.waypoints, layout.spawnCount, #layout.hideSpots, #layout.doors))
 
+T.test("shelf-like furniture is tagged NoClimb, small props are not", function()
+	local CS = R.game:GetService("CollectionService")
+	local tagged = CS:GetTagged("NoClimb")
+	local names = {}
+	for _, m in tagged do
+		local n = string.match(m.Name, "^[A-Za-z]+")
+		names[n] = true
+	end
+	T.ok(#tagged > 40, "tagged furniture: " .. #tagged)
+	for _, need in { "Shelf", "Fridge", "Endcap", "PalletRack" } do
+		T.ok(names[need], need .. " is NoClimb")
+	end
+	for _, free in { "BoxStack", "Table", "Chair", "WetFloorSign" } do
+		T.ok(not names[free], free .. " can be climbed")
+	end
+end)
+
 T.test("part budget is reasonable (< 13000)", function()
 	T.ok(partCount < 13000, "parts: " .. partCount)
 end)

@@ -282,7 +282,7 @@ local function createProduct(product: ProductConfig.Product, cf: CFrame, needed:
 		prompt.ObjectText = product.displayName
 		prompt.HoldDuration = 0.3
 		prompt.MaxActivationDistance = 8
-		prompt.RequiresLineOfSight = true -- never offered through a shelf (server re-checks)
+		prompt.RequiresLineOfSight = false -- the engine check is blocked by the shelf board above; the server checks for the shelf back instead
 		prompt.KeyboardKeyCode = Enum.KeyCode.E
 		prompt.Style = Enum.ProximityPromptStyle.Custom
 		prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
@@ -412,10 +412,13 @@ function ProductManager:StartDay(totalQuota: number, sealWarehouse: boolean?)
 	for _, entry in required do
 		requiredById[entry.id] = entry.need
 	end
-	-- 2) extra copies so players can choose the safest one (best effort)
-	for _, entry in required do
-		local product = ProductConfig.get(entry.id) :: ProductConfig.Product
-		place(product, math.max(1, math.ceil(entry.need * GameConfig.ExtraProductRatio)), true)
+	-- 2) optional spare copies (off by default: exactly the listed amount of
+	--    needed products exists in the store, e.g. 8 on day 1)
+	if GameConfig.ExtraProductRatio > 0 then
+		for _, entry in required do
+			local product = ProductConfig.get(entry.id) :: ProductConfig.Product
+			place(product, math.ceil(entry.need * GameConfig.ExtraProductRatio), true)
+		end
 	end
 	-- decoys: products that are NOT on the list (no prompt, no marker)
 	for _ = 1, GameConfig.DecoyProducts do
@@ -499,11 +502,23 @@ local function canReach(player: Player, root: BasePart, handle: BasePart): boole
 			table.insert(ignore, f)
 		end
 	end
-	losParams.FilterDescendantsInstances = ignore
+	-- only a shelf's BACK panel or a wall between you and the product means
+	-- "through the shelf"; the shelf boards above / below the product never do
 	local eye = root.Position + Vector3.new(0, 1.6, 0)
-	local direction = handle.Position - eye
-	local hit = workspace:Raycast(eye, direction, losParams)
-	return hit == nil or (hit.Position - handle.Position).Magnitude <= 1.8
+	for _ = 1, 6 do
+		losParams.FilterDescendantsInstances = ignore
+		local direction = handle.Position - eye
+		local hit = workspace:Raycast(eye, direction, losParams)
+		if not hit then
+			return true
+		end
+		local part = hit.Instance
+		if part.Name == "Back" or part.Name == "Wall" or (part.CanCollide and part.Size.Y >= 9 and part.Size.X * part.Size.Z > 6) then
+			return false
+		end
+		table.insert(ignore, part)
+	end
+	return true
 end
 ProductManager.CanReach = canReach
 

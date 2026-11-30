@@ -56,7 +56,7 @@ local function prompt(model: Model, action: string, object: string, onTaken: (Pl
 	p.ObjectText = object
 	p.HoldDuration = 0.2
 	p.MaxActivationDistance = 8
-	p.RequiresLineOfSight = true
+	p.RequiresLineOfSight = false -- see ProductManager.CanReach
 	p.Style = Enum.ProximityPromptStyle.Custom
 	p.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
 	p.Parent = handle

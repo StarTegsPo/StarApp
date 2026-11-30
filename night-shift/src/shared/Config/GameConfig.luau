@@ -116,7 +116,7 @@ GameConfig.CartAutoLoadRange = 14 -- picked items go straight into a cart this c
 GameConfig.CartLoadRange = 10
 GameConfig.CartCapacity = 5 -- then roll it through the checkout by the exit
 GameConfig.StarterCart = true -- every crew member starts the shift pushing a cart
-GameConfig.ExtraProductRatio = 0.6 -- extra copies of needed products spawned (more choice)
+GameConfig.ExtraProductRatio = 0 -- spare needed copies; 0 = exactly the list (8 products on day 1 = 8 outlined in the store)
 GameConfig.DecoyProducts = 25 -- products that are NOT on the list (cannot be taken)
 GameConfig.BatteriesPerDay = 5
 GameConfig.ClockOutRange = 12

@@ -47,30 +47,56 @@ function MovementManager:ResetStamina(player: Player)
 	player:SetAttribute("BoostUntil", nil)
 end
 
--- No climbing on shelves / fridges / counters: every floor in the store is at
--- y ~= 0, so a character STANDING (not mid-jump) clearly higher than that is
--- on top of furniture and is put back where it last stood on the floor.
-local STAND_Y = 4.6 -- root height of a character on the floor is ~3.1
+-- No climbing on SHELF-LIKE furniture (shelves, fridges, freezers, endcaps,
+-- racks, checkouts, vending machines: models tagged "NoClimb"). Small props
+-- (boxes, chairs, tables, pallets...) can be climbed freely. A character
+-- standing on tagged furniture is put back where it last stood elsewhere.
+local CollectionService = game:GetService("CollectionService")
 local lastGround: { [Player]: CFrame } = {}
+local downParams = RaycastParams.new()
+downParams.FilterType = Enum.RaycastFilterType.Exclude
+local function standingOnNoClimb(player: Player, root: BasePart): boolean
+	local ignore: { Instance } = {}
+	for _, other in Players:GetPlayers() do
+		if other.Character then
+			table.insert(ignore, other.Character)
+		end
+	end
+	downParams.FilterDescendantsInstances = ignore
+	local hit = workspace:Raycast(root.Position, Vector3.new(0, -7, 0), downParams)
+	if not hit then
+		return false
+	end
+	local node: Instance? = hit.Instance
+	while node and node ~= workspace do
+		if CollectionService:HasTag(node, "NoClimb") then
+			return true
+		end
+		node = node.Parent
+	end
+	return false
+end
+MovementManager.StandingOnNoClimb = standingOnNoClimb
 local function preventClimbing(player: Player, humanoid: Humanoid, root: BasePart)
 	if player:GetAttribute("Hidden") or not player:GetAttribute("Alive") then
 		lastGround[player] = nil
 		return
 	end
-	local onSomething = humanoid.FloorMaterial ~= Enum.Material.Air
-	if onSomething and root.Position.Y > STAND_Y then
+	if humanoid.FloorMaterial == Enum.Material.Air then
+		return -- mid-jump
+	end
+	if standingOnNoClimb(player, root) then
 		local back = lastGround[player]
 		if back then
 			root.AssemblyLinearVelocity = Vector3.zero
 			root.CFrame = back
-			S.CartManager:ReleaseByPlayer(player)
 			Net.fireClient("Notify", player, "You can't climb the shelves.", "info", 2)
 		end
-	elseif onSomething and root.Position.Y < STAND_Y - 1 then
+	else
 		lastGround[player] = root.CFrame
 	end
 end
-MovementManager.STAND_Y = STAND_Y
+
 
 local accumulator = 0
 local function step(dt: number)
