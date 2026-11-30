@@ -95,17 +95,20 @@ function EffectsController:Start()
 		local settings = ClientState.get("settings")
 		local inMatch = ClientState.inMatch()
 		local danger = if inMatch then ClientState.get("danger") or 0 else 0
+		local fear = if inMatch then ClientState.get("fear") or 0 else 0
 		damage = math.max(0, damage - dt * 0.6)
 		spike = math.max(0, spike - dt * 1.8)
 		local lives = player:GetAttribute("Lives") or 5
 		local lowLives = inMatch and ClientState.isAlive() and lives <= 1
 		local pulse = if lowLives then 0.25 + math.sin(os.clock() * 4) * 0.15 else 0
 		setVignetteAlpha(damageVignette, damage * 0.85 + pulse)
-		setVignetteAlpha(dangerVignette, 0.25 * (if inMatch then 1 else 0) + danger * 0.7)
+		-- fear: gentle edge darkening + colour drain (never a full blackout)
+		setVignetteAlpha(dangerVignette, 0.2 * (if inMatch then 1 else 0) + math.max(danger * 0.5, fear * 0.55))
 		setVignetteAlpha(spikeVignette, spike * 0.5)
-		blur.Size = if settings.cameraEffects then danger * danger * 6 + damage * 8 else 0
+		-- blur only as a short hit reaction (and very lightly at high fear)
+		blur.Size = if settings.cameraEffects then damage * 6 + math.max(0, fear - 0.7) * 4 else 0
 		if ClientState.isAlive() or not inMatch then
-			grade.Saturation = -(danger * 0.35) - (if lowLives then 0.3 else 0)
+			grade.Saturation = -(math.max(danger, fear) * 0.3) - (if lowLives then 0.3 else 0)
 			grade.TintColor = Color3.new(1, 1 - damage * 0.35, 1 - damage * 0.35)
 		end
 	end)

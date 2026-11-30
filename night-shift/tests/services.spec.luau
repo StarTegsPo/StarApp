@@ -613,6 +613,26 @@ T.test("faint sound = SUSPICIOUS, a second sound = investigate; it never gets th
 	S.MonsterAI:Despawn()
 end)
 
+T.test("personalities: five profiles that really change the behaviour", function()
+	local MonsterConfig = requireModule(Shared.Config.MonsterConfig)
+	T.eq(#MonsterConfig.ProfileOrder, 5)
+	-- aggressive hunts sooner than cautious for the same repeated footsteps
+	local function chaseAfter(profileName)
+		S.MonsterAI:SetProfile(profileName)
+		local p = spawnMonster()
+		local n = 0
+		for i = 1, 20 do
+			hear(p, R.Vector3.new(16, 0, 0), 0.24, "Movement", fakePlayer)
+			if S.MonsterAI:GetState() == "CHASE" then n = i break end
+		end
+		S.MonsterAI:Despawn()
+		return if n == 0 then 99 else n
+	end
+	local aggressive, cautious = chaseAfter("Aggressive"), chaseAfter("Cautious")
+	T.ok(aggressive < cautious, string.format("aggressive %d steps vs cautious %d", aggressive, cautious))
+	S.MonsterAI:SetProfile("Standard")
+	T.eq(S.MonsterAI:GetProfile(), "Standard")
+end)
 T.test("monster ignores a sneaking player 30 studs away", function()
 	local p = spawnMonster()
 	for _ = 1, 10 do hear(p, R.Vector3.new(30, 0, 0), 0.09, "Movement", fakePlayer) end

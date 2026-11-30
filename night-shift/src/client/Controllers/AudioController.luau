@@ -300,12 +300,14 @@ local function step(dt: number)
 	end
 	-- heartbeat
 	local now = os.clock()
-	if inMatch and ClientState.isAlive() and danger > 0.3 and now >= nextHeartbeat then
-		local interval = 1.15 - danger * 0.8
+	-- the heartbeat follows FEAR (FearController): proximity, darkness, chase...
+	local fear = math.max(danger, ClientState.get("fear") or 0)
+	if inMatch and ClientState.isAlive() and fear > 0.3 and now >= nextHeartbeat then
+		local interval = 1.15 - fear * 0.8
 		nextHeartbeat = now + interval
-		AudioPlayer.play("Heartbeat", nil, 0.4 + danger * 0.8)
+		AudioPlayer.play("Heartbeat", nil, 0.4 + fear * 0.8)
 		task.delay(0.22, function()
-			AudioPlayer.play("Heartbeat", nil, 0.25 + danger * 0.5)
+			AudioPlayer.play("Heartbeat", nil, 0.25 + fear * 0.5)
 		end)
 	end
 	-- zone reverb

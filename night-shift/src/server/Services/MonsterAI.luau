@@ -78,6 +78,11 @@ local stateSince = 0
 local grabUntil = 0
 local losing: { guess: Vector3, untilTime: number }? = nil
 local recoverUntil = 0
+local profileName = "Standard"
+local profile: { [string]: any } = MonsterConfig.Profiles.Standard
+local function pm(key: string): number
+	return profile[key] or 1
+end
 local suspect: { position: Vector3, untilTime: number, stepsUntil: number }? = nil
 local sectorVisited: { [string]: number } = {} -- patrol tour: last time it was in each sector
 local lastKnown: { [Player]: { position: Vector3, time: number } } = {} -- last HEARD position per player
@@ -184,6 +189,7 @@ local function sensitivity(): number
 		s *= MonsterConfig.Hearing.PowerOutageBonus
 	end
 	s *= MonsterConfig.Hearing.SelfNoise[state] or 1
+	s *= pm("hearing")
 	return s
 end
 
@@ -191,8 +197,12 @@ local function aggression(): number
 	return if difficulty and difficulty.aggression then difficulty.aggression else 1
 end
 
-local function chaseThreshold(): number
+local function chaseThresholdBase(): number
 	return math.max(0.4, (A.ChaseThreshold + A.ChaseThresholdPerDay * (day - 1)) / aggression())
+end
+
+local function chaseThreshold(): number
+	return chaseThresholdBase() * pm("chaseThreshold")
 end
 
 local function playSound(key: string, volume: number?)
@@ -479,7 +489,16 @@ local function pickPatrolGoal(): Vector3
 	table.sort(sectors, function(a, b)
 		return (sectorVisited[a] or -math.huge) < (sectorVisited[b] or -math.huge)
 	end)
-	local pickIndex = if rng:NextNumber() < P.OldestBias then 1 else rng:NextInteger(1, math.max(1, math.floor(#sectors / 3)))
+	-- personality: some wander anywhere now and then (controlled randomness)
+	if rng:NextNumber() < (profile.wander or 0) then
+		for _ = 1, 10 do
+			local wp = list[rng:NextInteger(1, #list)].position
+			if (wp - position).Magnitude >= P.MinDistance then
+				return wp
+			end
+		end
+	end
+	local pickIndex = if rng:NextNumber() < math.clamp(P.OldestBias * pm("tour"), 0, 1) then 1 else rng:NextInteger(1, math.max(1, math.floor(#sectors / 3)))
 	for offset = 0, #sectors - 1 do
 		local key = sectors[((pickIndex - 1 + offset) % #sectors) + 1]
 		if key ~= here then
@@ -505,7 +524,7 @@ local function beginSearch(center: Vector3)
 	end
 	-- hiding spots near the sound are suspicious
 	local spots = {}
-	local chance = MonsterConfig.HideSpotCheckChance + MonsterConfig.HideSpotCheckChancePerDay * (day - 1) + (aggression() - 1) * 0.4
+	local chance = (MonsterConfig.HideSpotCheckChance + MonsterConfig.HideSpotCheckChancePerDay * (day - 1) + (aggression() - 1) * 0.4) * pm("hideChecks")
 	for _, spot in S.HidingManager:SpotsNear(center, MonsterConfig.HideSpotCheckRadius) do
 		local heardAt = suspicious[spot]
 		if heardAt and now() - heardAt < MonsterConfig.Hearing.SuspicionMemory then
@@ -519,7 +538,7 @@ local function beginSearch(center: Vector3)
 		center = center,
 		points = points,
 		index = 1,
-		endsAt = now() + rng:NextNumber(T.SearchDuration[1], T.SearchDuration[2]) * aggression(),
+		endsAt = now() + rng:NextNumber(T.SearchDuration[1], T.SearchDuration[2]) * aggression() * pm("search"),
 		hideSpots = spots,
 		checking = nil,
 		checkUntil = 0,
@@ -640,7 +659,7 @@ local function onNoise(event: any)
 	if source and isPersonal then
 		local entry = threat[source] or { value = 0, time = t }
 		local weight = if event.kind == "Cart" then 0.8 elseif event.kind == "Door" then 0.6 else 1
-		entry.value = Hearing.accumulate(entry.value, t - entry.time, A.ThreatDecay, strength * A.ThreatGain * weight)
+		entry.value = Hearing.accumulate(entry.value, t - entry.time, A.ThreatDecay * pm("interestLoss"), strength * A.ThreatGain * weight)
 		entry.time = t
 		threat[source] = entry
 		threatValue = entry.value
@@ -678,13 +697,13 @@ local function onNoise(event: any)
 	if state == ST.Suspicious and strength >= A.InvestigateThreshold then
 		-- a second sound while suspicious: now it goes to check
 		suspect = nil
-		startInvestigate({ position = event.position, strength = strength, time = t, source = source, rush = strength >= A.RushStrength })
+		startInvestigate({ position = event.position, strength = strength, time = t, source = source, rush = strength >= A.RushStrength * pm("rush") })
 		return
 	end
 	if strength >= A.InvestigateThreshold then
 		local candidate: Target = { position = event.position, strength = strength, time = t, source = source }
 		setFocus(event.position)
-		if strength >= A.RushStrength and state ~= ST.Recover then
+		if strength >= A.RushStrength * pm("rush") and state ~= ST.Recover then
 			-- a very loud sound: no hesitation, it sprints to where it came from
 			candidate.rush = true
 			if state ~= ST.Investigate or not target or strength >= target.strength * 0.7 then
@@ -695,7 +714,7 @@ local function onNoise(event: any)
 		end
 		if state == ST.Patrol or state == ST.Return or state == ST.Idle then
 			pendingInvestigate = candidate
-			startListening(rng:NextNumber(T.ListenDuration[1], T.ListenDuration[2]), false, ST.Investigate)
+			startListening(rng:NextNumber(T.ListenDuration[1], T.ListenDuration[2]) * pm("listen"), false, ST.Investigate)
 		elseif state == ST.Listening then
 			if not pendingInvestigate or strength >= pendingInvestigate.strength then
 				pendingInvestigate = candidate
@@ -777,7 +796,7 @@ local function updatePatrol()
 		patrolGoal = pickPatrolGoal()
 	end
 	local status = moveTo(patrolGoal :: Vector3, T.PathRecomputeDefault, 6)
-	if status == "arrived" and rng:NextNumber() < B.IdleChance then
+	if status == "arrived" and rng:NextNumber() < B.IdleChance * pm("idle") then
 		-- pause at the patrol point: breathing, sniffing (it hears better when still)
 		patrolGoal = nil
 		idleUntil = now() + rng:NextNumber(B.IdleDuration[1], B.IdleDuration[2])
@@ -1298,6 +1317,7 @@ function MonsterAI:Debug(): any
 		sensitivity = sensitivity(),
 		chasing = chase ~= nil,
 		stuckFor = if active then now() - progressTime else 0,
+		profile = profileName,
 		target = if target then target.position else nil,
 		position = if root then root.Position else nil,
 		sectorsVisited = (function()
@@ -1308,6 +1328,21 @@ function MonsterAI:Debug(): any
 			return n
 		end)(),
 	}
+end
+
+-- personality for the next shifts (MonsterConfig.Profiles)
+function MonsterAI:SetProfile(name: string)
+	local p = MonsterConfig.Profiles[name]
+	if p then
+		profileName, profile = name, p
+		if monster then
+			monster:SetAttribute("Profile", name)
+		end
+	end
+end
+
+function MonsterAI:GetProfile(): string
+	return profileName
 end
 
 -- safe recovery: stuck for a long time -> put it on the nearest free patrol

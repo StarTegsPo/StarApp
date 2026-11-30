@@ -62,6 +62,26 @@ MonsterConfig.Heat = {
 	MinHeat = 0.15,
 }
 
+-- PERSONALITIES: one is picked per shift (RoundManager). Every value is a
+-- multiplier on the base tuning (1 = unchanged). Controlled randomness: the
+-- creature stays fair and readable, but no two shifts feel the same.
+--   hearing      sensitivity          chaseThreshold  threat needed to hunt
+--   listen       listening pauses     search          search duration
+--   idle         chance to stop       tour            pull to unseen sectors
+--   hideChecks   checks hiding spots  interestLoss    how fast threat fades
+--   rush         loudness needed to RUN to a sound (higher = runs less)
+--   wander       chance per patrol goal to pick a fully random point
+MonsterConfig.Profiles = {
+	-- neutral base tuning (before a shift picks a personality)
+	Standard = { label = "standard", wander = 0 },
+	Cautious = { label = "cautious", hearing = 1.0, chaseThreshold = 1.25, listen = 1.5, search = 1.2, idle = 1.6, tour = 0.9, hideChecks = 1.0, interestLoss = 1.2, rush = 1.25, wander = 0.05 },
+	Attentive = { label = "attentive", hearing = 1.15, chaseThreshold = 1.0, listen = 1.2, search = 1.15, idle = 1.0, tour = 1.0, hideChecks = 1.4, interestLoss = 1.0, rush = 1.0, wander = 0.05 },
+	Aggressive = { label = "aggressive", hearing = 1.0, chaseThreshold = 0.8, listen = 0.7, search = 1.3, idle = 0.6, tour = 1.0, hideChecks = 1.1, interestLoss = 0.7, rush = 0.85, wander = 0.05 },
+	Explorer = { label = "explorer", hearing = 0.95, chaseThreshold = 1.05, listen = 0.9, search = 0.9, idle = 0.4, tour = 1.25, hideChecks = 0.9, interestLoss = 1.1, rush = 1.05, wander = 0.1 },
+	Unpredictable = { label = "unpredictable", hearing = 1.05, chaseThreshold = 1.0, listen = 1.0, search = 1.0, idle = 1.2, tour = 0.75, hideChecks = 1.0, interestLoss = 1.0, rush = 1.0, wander = 0.35 },
+}
+MonsterConfig.ProfileOrder = { "Cautious", "Attentive", "Aggressive", "Explorer", "Unpredictable" }
+
 -- Patrol "tour": the store is split into sectors; it always heads for a
 -- sector it has not visited for a long time, so it covers the whole map
 MonsterConfig.Patrol = {

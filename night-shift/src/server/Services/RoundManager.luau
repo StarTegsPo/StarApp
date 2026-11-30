@@ -153,6 +153,12 @@ local function spawnHunter(dayIndex: number, difficulty: any, tension: number, p
 	local tuned = table.clone(difficulty)
 	tuned.monsterSpeedMultiplier = difficulty.monsterSpeedMultiplier * (1 + tension * 0.25)
 	tuned.hearingMultiplier = difficulty.hearingMultiplier * (1 + tension * 0.3)
+	-- a different personality each shift (controlled randomness, logged)
+	local MonsterConfig = require(Shared.Config.MonsterConfig)
+	local order = MonsterConfig.ProfileOrder
+	local profileName = order[Random.new():NextInteger(1, #order)]
+	S.MonsterAI:SetProfile(profileName)
+	print("[RoundManager] creature personality this shift: " .. profileName)
 	S.MonsterAI:Spawn(dayIndex, tuned, avoid)
 end
 

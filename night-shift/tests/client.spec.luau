@@ -26,7 +26,7 @@ camera.ViewportSize = R.Vector2.new(1366, 768)
 camera.CFrame = R.CFrame.new(0, 10, 0)
 rawset(R.workspace, "CurrentCamera", camera)
 
-local ORDER = { "SettingsController", "LocaleController", "UIController", "NoiseController", "InteractionController", "CameraController", "PlayerAnimator", "AudioController", "AmbienceController", "MusicSequencer", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController", "DeathController", "DiagnosticsController" }
+local ORDER = { "SettingsController", "LocaleController", "UIController", "NoiseController", "InteractionController", "CameraController", "PlayerAnimator", "PlayerAnimationController", "AudioController", "AmbienceController", "MusicSequencer", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "FearController", "EffectsController", "DeathController", "DiagnosticsController" }
 local C = {}
 T.test("client controllers load", function()
 	for _, name in ORDER do
@@ -289,6 +289,35 @@ T.test("soundtrack: every music state has an original theme, notes stay in a pla
 		T.ok(notes >= 6, name .. " has a real melody / rhythm (" .. notes .. " notes)")
 	end
 	T.eq(C.AudioController.MusicState({ inMatch = false, results = false, stage = "", danger = 0, monsterState = "", shop = true }), "Shop")
+end)
+
+T.test("player animation states: locomotion and overlays follow the real state", function()
+	local Cfg = requireModule(Shared.Config.PlayerAnimationConfig)
+	T.eq(Cfg.locomotion({ speed = 0, mode = "Walk" }), "Idle")
+	T.eq(Cfg.locomotion({ speed = 0, mode = "Sneak" }), "CrouchIdle")
+	T.eq(Cfg.locomotion({ speed = 6, mode = "Sneak" }), "CrouchWalk")
+	T.eq(Cfg.locomotion({ speed = 11, mode = "Walk" }), "Walk")
+	T.eq(Cfg.locomotion({ speed = 11, mode = "Walk", pushing = true }), "CartPush")
+	T.eq(Cfg.locomotion({ speed = 16, mode = "Run" }), "FastWalk")
+	T.eq(Cfg.locomotion({ speed = 21, mode = "Sprint" }), "Sprint")
+	T.eq(Cfg.locomotion({ speed = 5, mode = "Walk", falling = true }), "Fall")
+	T.eq((Cfg.overlay({ fear = 0.9, stamina = 100, exhausted = false, hidden = false })), "Fear")
+	T.eq((Cfg.overlay({ fear = 0.1, stamina = 5, exhausted = true, hidden = false })), "Exhausted")
+	T.eq((Cfg.overlay({ fear = 0.1, stamina = 100, exhausted = false, hidden = false })), nil)
+	local required = { "Idle", "Walk", "FastWalk", "Sprint", "CrouchIdle", "CrouchWalk", "Stop", "StartRun", "TurnLeft", "TurnRight", "PickupItem", "PlaceItem", "OpenDoor", "CloseDoor", "Interact", "UseObject", "UseFlashlight", "EnterHiding", "ExitHiding", "CartInteraction", "Fear", "Exhausted", "Suspicious", "Startled", "Recovery", "Landing", "Fall" }
+	for _, slot in required do
+		T.ok(Cfg.Slots[slot] ~= nil, slot .. " slot exists")
+		T.ok(Cfg.Slots[slot].id == "" or string.match(Cfg.Slots[slot].id, "^rbxassetid://%d+$") ~= nil, slot .. " id format")
+	end
+end)
+T.test("fear: builds from real situations, stays bounded", function()
+	local F = C.FearController
+	local calm = F.target({ danger = 0, dark = false, flashlight = false, hiddenNear = false, chaseTime = 0, crewOut = 0, shock = 0 })
+	local dark = F.target({ danger = 0, dark = true, flashlight = false, hiddenNear = false, chaseTime = 0, crewOut = 0, shock = 0 })
+	local worst = F.target({ danger = 1, dark = true, flashlight = false, hiddenNear = true, chaseTime = 60, crewOut = 1, shock = 1 })
+	T.eq(calm, 0)
+	T.ok(dark > calm and dark < 0.3, "darkness alone is unsettling, not terrifying")
+	T.eq(worst, 1, "clamped")
 end)
 
 local failures = T.summary()
