@@ -29,7 +29,7 @@ GameConfig.AllowDropIn = true
 -- running shift back (lives, stats, cart) if they return within this window
 GameConfig.RejoinWindow = 120
 
-GameConfig.MaxPlayersPerRoom = 4
+GameConfig.MaxPlayersPerRoom = 6
 GameConfig.MinPlayersToStart = 1
 GameConfig.StartCountdown = 5 -- seconds of "Shift starts in..." countdown
 GameConfig.RoomCodeLength = 4

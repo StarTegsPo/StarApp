@@ -66,6 +66,7 @@ function HidingManager:Hide(player: Player, spot: Model)
 	S.CartManager:ReleaseByPlayer(player)
 	occupants[spot] = player
 	hiddenIn[player] = spot
+	S.DataManager:AddStat(player, "hides", 1)
 	spot:SetAttribute("Occupied", true)
 	player:SetAttribute("Hidden", true)
 	player:SetAttribute("HideKind", spot:GetAttribute("HideKind"))

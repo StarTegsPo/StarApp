@@ -8,10 +8,11 @@
 --   3  + xp, inventory, equipped, redeemed, class
 --   4  + per-category audio settings, highlight setting; schema stored as `schema`
 --   5  classes are shop items: the class a player already picked is kept (granted)
+--   6  achievements, daily tasks, new stats (powerRestored, hides, chipsEaten, notesFound)
 
 local ProfileSchema = {}
 
-ProfileSchema.Current = 5
+ProfileSchema.Current = 6
 
 local function setDefault(t: any, k: string, v: any)
 	if t[k] == nil then
@@ -55,6 +56,20 @@ local STEPS: { [number]: (any) -> () } = {
 			p.inventory["class_" .. p.class] = true
 			setDefault(p.equipped, "Class", "class_" .. p.class)
 		end
+	end,
+	[5] = function(p)
+		p.stats = p.stats or {}
+		for _, key in { "powerRestored", "hides", "chipsEaten" } do
+			setDefault(p.stats, key, 0)
+		end
+		-- notes already found count toward the Archivist achievement
+		local found = 0
+		for _ in p.notes or {} do
+			found += 1
+		end
+		setDefault(p.stats, "notesFound", found)
+		setDefault(p, "achievements", {})
+		setDefault(p, "daily", {})
 	end,
 }
 

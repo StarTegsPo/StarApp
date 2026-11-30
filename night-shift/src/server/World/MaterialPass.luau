@@ -54,6 +54,62 @@ local PREFIX: { { string } } = {
 	{ "Duct", "Metal" },
 }
 
+-- PBR hook: surface category -> MaterialVariant NAME. Import the textures
+-- (ColorMap / NormalMap / RoughnessMap / MetalnessMap, e.g. from ambientCG or
+-- Poly Haven, CC0) into your place as MaterialVariants under MaterialService,
+-- then put their names here (MATERIAL_ASSET_REQUIREMENTS.md). Empty = the
+-- built-in material only. A name that doesn't exist is reported, never applied.
+MaterialPass.Variants = {
+	StoreFloor = "", -- parts named SalesFloor / PromoFloor
+	WarehouseFloor = "", -- BaseFloor / BackRoomFloor
+	Wall = "", -- Wall
+	Ceiling = "", -- Ceiling
+	ShelfMetal = "", -- Kick / Post / Level (metal shelving)
+	FridgeMetal = "", -- Body / Frame / Trim
+	Cardboard = "", -- boxes
+	CartWire = "", -- Rail / Bar / BasketBottom
+}
+local CATEGORY: { [string]: string } = {
+	SalesFloor = "StoreFloor", PromoFloor = "StoreFloor", BaseFloor = "WarehouseFloor", BackRoomFloor = "WarehouseFloor",
+	Wall = "Wall", Ceiling = "Ceiling", Kick = "ShelfMetal", Post = "ShelfMetal", Level = "ShelfMetal",
+	Body = "FridgeMetal", Frame = "FridgeMetal", Trim = "FridgeMetal", Box = "Cardboard", Rail = "CartWire", Bar = "CartWire", BasketBottom = "CartWire",
+}
+
+local function variantExists(name: string): boolean
+	local ok, found = pcall(function()
+		return game:GetService("MaterialService"):FindFirstChild(name, true)
+	end)
+	return ok and found ~= nil
+end
+
+function MaterialPass.applyVariants(root: Instance): (number, { string })
+	local missing, applied, checked = {}, 0, {}
+	for category, name in MaterialPass.Variants do
+		if name ~= "" then
+			checked[category] = variantExists(name)
+			if not checked[category] then
+				table.insert(missing, category .. " -> " .. name)
+			end
+		end
+	end
+	if next(checked) == nil then
+		return 0, missing
+	end
+	for _, d in root:GetDescendants() do
+		if d:IsA("BasePart") then
+			local category = CATEGORY[d.Name]
+			if category and checked[category] then
+				(d :: any).MaterialVariant = MaterialPass.Variants[category]
+				applied += 1
+			end
+		end
+	end
+	for _, m in missing do
+		warn("[MaterialPass] MaterialVariant not found in MaterialService: " .. m)
+	end
+	return applied, missing
+end
+
 function MaterialPass.apply(root: Instance): number
 	local changed = 0
 	for _, d in root:GetDescendants() do
@@ -81,6 +137,7 @@ function MaterialPass.apply(root: Instance): number
 			end
 		end
 	end
+	MaterialPass.applyVariants(root)
 	return changed
 end
 

@@ -25,6 +25,8 @@ local QUALITY = {
 	Low = { cullDistance = 110, shadows = false, bloom = false, dof = false, particles = false },
 	Medium = { cullDistance = 170, shadows = false, bloom = true, dof = false, particles = true },
 	High = { cullDistance = 240, shadows = true, bloom = true, dof = true, particles = true },
+	-- Ultra: farther lights, more shadow-casting lamps, all effects (strong PCs)
+	Ultra = { cullDistance = 340, shadows = true, bloom = true, dof = true, particles = true, shadowDistance = 100 },
 }
 SettingsController.Quality = QUALITY
 

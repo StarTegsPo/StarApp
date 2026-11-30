@@ -5,6 +5,7 @@
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local UIConfig = require(Shared.Config.UIConfig)
+local GameConfig = require(Shared.Config.GameConfig)
 local DifficultyConfig = require(Shared.Config.DifficultyConfig)
 local ClassConfig = require(Shared.Config.ClassConfig)
 local Net = require(Shared.Util.Net)
@@ -132,13 +133,13 @@ local function buildBrowser()
 end
 
 local function memberSlot(parent: Instance, index: number): Frame
-	local slot = create("Frame", { Name = "Slot" .. index, Size = UDim2.new(1, 0, 0, 64), BackgroundColor3 = C.Background, BorderSizePixel = 0, LayoutOrder = index, Parent = parent })
+	local slot = create("Frame", { Name = "Slot" .. index, Size = UDim2.new(1, 0, 0, 43), BackgroundColor3 = C.Background, BorderSizePixel = 0, LayoutOrder = index, Parent = parent })
 	Components.corner(6).Parent = slot
 	Components.stroke(C.Stroke, 1, 0.4).Parent = slot
 	create("Frame", { Name = "Bar", Size = UDim2.new(0, 4, 1, -16), Position = UDim2.fromOffset(8, 8), BackgroundColor3 = C.PanelLight, BorderSizePixel = 0, Parent = slot })
-	Components.label({ Name = "Name", Text = "Waiting for crew...", Font = F.Bold, TextSize = 18, TextColor3 = C.TextFaint, Size = UDim2.new(0.6, 0, 0, 24), Position = UDim2.fromOffset(24, 10), Parent = slot })
-	Components.label({ Name = "Title", Text = "", Font = F.Body, TextSize = 13, TextColor3 = C.TextDim, Size = UDim2.new(0.6, 0, 0, 18), Position = UDim2.fromOffset(24, 36), Parent = slot })
-	local badge = create("Frame", { Name = "Badge", Size = UDim2.fromOffset(110, 30), Position = UDim2.new(1, -14, 0.5, 0), AnchorPoint = Vector2.new(1, 0.5), BackgroundColor3 = C.PanelLight, BorderSizePixel = 0, Visible = false, Parent = slot })
+	Components.label({ Name = "Name", Text = "Waiting for crew...", Font = F.Bold, TextSize = 16, TextColor3 = C.TextFaint, Size = UDim2.new(0.6, 0, 0, 20), Position = UDim2.fromOffset(24, 3), Parent = slot })
+	Components.label({ Name = "Title", Text = "", Font = F.Body, TextSize = 12, TextColor3 = C.TextDim, Size = UDim2.new(0.6, 0, 0, 16), Position = UDim2.fromOffset(24, 23), Parent = slot })
+	local badge = create("Frame", { Name = "Badge", Size = UDim2.fromOffset(110, 26), Position = UDim2.new(1, -14, 0.5, 0), AnchorPoint = Vector2.new(1, 0.5), BackgroundColor3 = C.PanelLight, BorderSizePixel = 0, Visible = false, Parent = slot })
 	Components.corner(15).Parent = badge
 	Components.label({ Name = "Text", Text = "", Font = F.Bold, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = badge })
 	return slot
@@ -155,8 +156,8 @@ local function buildRoomView()
 	codeLabel = Components.label({ Text = "----", Font = F.Mono, TextSize = 30, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 36), Position = UDim2.fromOffset(0, 24), Parent = codeHolder })
 
 	local members = create("Frame", { Size = UDim2.new(0.6, -28, 0, 290), Position = UDim2.fromOffset(28, 104), BackgroundTransparency = 1, Parent = roomView })
-	Components.list(8).Parent = members
-	for i = 1, 4 do
+	Components.list(6).Parent = members
+	for i = 1, GameConfig.MaxPlayersPerRoom do -- 6 crew members fit (43 px rows)
 		memberSlots[i] = memberSlot(members, i)
 	end
 
@@ -269,7 +270,7 @@ local function renderRoom(room: any)
 		difficultyLabel.Position = UDim2.fromOffset(0, 110)
 	end
 	local me = nil
-	for i = 1, 4 do
+	for i = 1, GameConfig.MaxPlayersPerRoom do
 		local slot = memberSlots[i]
 		local member = room.members[i]
 		local nameLabel = slot:FindFirstChild("Name") :: TextLabel

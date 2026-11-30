@@ -124,6 +124,7 @@ local ORDER = {
 	"PickupService",
 	"AdminService",
 	"DiagnosticsService",
+	"AchievementService",
 	"HidingManager",
 	"CartManager",
 	"ProductManager",

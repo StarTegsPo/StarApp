@@ -160,7 +160,7 @@ local function updateFixtures()
 			local distance = (f.part.Position - cameraPos).Magnitude
 			local inRange = distance < cull
 			local enabled = on and inRange
-			local shadows = quality.shadows and inRange and distance < 60
+			local shadows = quality.shadows and inRange and distance < (quality.shadowDistance or 60)
 			if light.Enabled ~= enabled then
 				light.Enabled = enabled
 			end

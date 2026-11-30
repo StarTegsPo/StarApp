@@ -50,7 +50,7 @@ local function rebuild()
 	local s = ClientState.get("settings")
 	if currentTab == "Graphics" then
 		heading("QUALITY", 1)
-		Components.selector(content, "Quality", { "Low", "Medium", "High" }, s.quality, function(v)
+		Components.selector(content, "Quality", { "Low", "Medium", "High", "Ultra" }, s.quality, function(v)
 			controller:Set("quality", v)
 		end, 2)
 		Components.label({ Text = "Low: no shadows, particles or bloom, fewer lights and ambience sources - for phones and weak PCs.", Font = F.Body, TextSize = 12, TextColor3 = C.TextDim, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3, Parent = content })

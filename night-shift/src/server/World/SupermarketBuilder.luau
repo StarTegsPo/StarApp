@@ -559,16 +559,16 @@ function SupermarketBuilder.build(): Layout
 	end
 
 	-- player spawns (front of the entrance)
-	for i = 1, 4 do
-		table.insert(layout.playerSpawns, CFrame.lookAt(Vector3.new(-24 + i * 9.6, 3.5, 450), Vector3.new(-24 + i * 9.6, 3.5, 0)))
+	for i = 1, 6 do
+		table.insert(layout.playerSpawns, CFrame.lookAt(Vector3.new(-34 + i * 9.6, 3.5, 450), Vector3.new(-34 + i * 9.6, 3.5, 0)))
 	end
 	-- cart corral
 	for _, x in { 96, 204 } do
 		Builder.part({ Name = "CorralRail", Size = Vector3.new(0.6, 3.5, 30), Position = Vector3.new(x, 1.75, 470), Color = Color3.fromRGB(150, 150, 150), Material = Enum.Material.Metal, Parent = fixtures })
 	end
 	Props.wallSign(decor, CFrame.new(150, 12, 498.8) * CFrame.Angles(0, math.pi, 0), Vector2.new(16, 2.5), "CARTS", Color3.new(1, 1, 1), Color3.fromRGB(140, 25, 25))
-	for i = 1, 6 do
-		table.insert(layout.cartSpawns, CFrame.lookAt(Vector3.new(96 + i * 15, 0.1, 465), Vector3.new(96 + i * 15, 0.1, 0)))
+	for i = 1, 7 do
+		table.insert(layout.cartSpawns, CFrame.lookAt(Vector3.new(91 + i * 13.5, 0.1, 465), Vector3.new(91 + i * 13.5, 0.1, 0)))
 	end
 	exitSign(Vector3.new(0, 16.5, 498.6), math.pi)
 

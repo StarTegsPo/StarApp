@@ -51,7 +51,7 @@ function ResultsUI.build(parent: Frame)
 	Components.list(14, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Center).Parent = statsRow
 	Components.label({ Text = "CREW", Font = F.Heading, TextSize = 13, TextColor3 = C.TextDim, Size = UDim2.new(1, -60, 0, 18), Position = UDim2.fromOffset(30, 240), Parent = panel })
 	playersFrame = create("Frame", { Size = UDim2.new(1, -60, 0, 220), Position = UDim2.fromOffset(30, 262), BackgroundTransparency = 1, Parent = panel })
-	Components.list(6).Parent = playersFrame
+	Components.list(3).Parent = playersFrame
 	-- team upgrade vote (between shifts)
 	upgradeRow = create("Frame", { Size = UDim2.new(1, -60, 0, 90), Position = UDim2.new(0, 30, 1, -184), BackgroundTransparency = 1, Parent = panel })
 	Components.list(10, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Center).Parent = upgradeRow
@@ -60,7 +60,7 @@ function ResultsUI.build(parent: Frame)
 end
 
 local function playerRow(entry: any, order: number, tokens: any)
-	local row = create("Frame", { Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = C.Background, BorderSizePixel = 0, LayoutOrder = order, Parent = playersFrame })
+	local row = create("Frame", { Size = UDim2.new(1, 0, 0, 33), BackgroundColor3 = C.Background, BorderSizePixel = 0, LayoutOrder = order, Parent = playersFrame })
 	Components.corner(6).Parent = row
 	local isMe = entry.userId == Players.LocalPlayer.UserId
 	if isMe then

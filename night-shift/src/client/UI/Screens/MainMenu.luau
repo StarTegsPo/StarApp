@@ -15,7 +15,7 @@ local create = Components.create
 
 local MainMenu = {}
 
-export type Callbacks = { onAdmin: (() -> ())?, onLanguage: (() -> ())?, onPlay: () -> (), onSettings: () -> (), onArchive: (() -> ())?, onShop: (() -> ())?, onCodes: (() -> ())? }
+export type Callbacks = { onAchievements: (() -> ())?, onAdmin: (() -> ())?, onLanguage: (() -> ())?, onPlay: () -> (), onSettings: () -> (), onArchive: (() -> ())?, onShop: (() -> ())?, onCodes: (() -> ())? }
 
 local root: Frame
 local menu: Frame
@@ -109,11 +109,20 @@ function MainMenu.build(parent: Frame, callbacks: Callbacks)
 			callbacks.onCodes()
 		end
 	end })
-	Components.button({ text = "ARCHIVE", size = UDim2.fromOffset(300, 46), layoutOrder = 5, parent = buttons, onClick = function()
+	-- archive + achievements share one row
+	local row2 = create("Frame", { Size = UDim2.fromOffset(300, 46), BackgroundTransparency = 1, LayoutOrder = 5, Parent = buttons })
+	Components.button({ text = "ARCHIVE", size = UDim2.new(0.5, -5, 1, 0), parent = row2, onClick = function()
 		Components.hide(howTo, true)
 		Components.hide(credits, true)
 		if callbacks.onArchive then
 			callbacks.onArchive()
+		end
+	end })
+	Components.button({ text = "ACHIEVEMENTS", size = UDim2.new(0.5, -5, 1, 0), position = UDim2.new(0.5, 5, 0, 0), textSize = 13, parent = row2, onClick = function()
+		Components.hide(howTo, true)
+		Components.hide(credits, true)
+		if callbacks.onAchievements then
+			callbacks.onAchievements()
 		end
 	end })
 	Components.button({ text = "CREDITS", size = UDim2.fromOffset(300, 46), layoutOrder = 6, parent = buttons, onClick = function()

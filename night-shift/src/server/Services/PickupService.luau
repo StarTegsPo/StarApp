@@ -127,6 +127,7 @@ function PickupService:SpawnForDay(batteryMultiplier: number)
 		glow.Parent = model.PrimaryPart
 		prompt(model, "Eat", "Spicy Chips", function(player, root)
 			self:Boost(player)
+			S.DataManager:AddStat(player, "chipsEaten", 1)
 			AudioPlayer.play("PickupItem", root)
 			S.NoiseManager:Emit(root.Position, NoiseConfig.Impulses.ItemPickup * 2, player, "Interact") -- the crunch
 			Net.fireClient("Notify", player, string.format("SPICY! You run faster for %d s", GameConfig.SpicyChips.Duration), "success", 3)

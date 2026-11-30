@@ -84,7 +84,13 @@ local function defaultProfile()
 			deaths = 0,
 			livesLost = 0,
 			fastestDay = 0, -- seconds, 0 = none
+			powerRestored = 0,
+			hides = 0,
+			chipsEaten = 0,
+			notesFound = 0,
 		},
+		achievements = {}, -- [achievementId] = unix time completed (rewarded once)
+		daily = {}, -- { day = "YYYYMMDD", progress = { [stat] = n }, claimed = { [taskId] = true } }
 		settings = table.clone(DEFAULT_SETTINGS),
 		notes = {}, -- [noteId] = true
 		xp = 0,
@@ -104,6 +110,7 @@ end
 type Session = { profile: any, state: string, dirty: boolean, lastSave: number, failures: number, saveState: string }
 
 DataManager.ProfileReady = Signal.new() -- (player, state) fired once the profile is usable
+DataManager.StatChanged = Signal.new() -- (player, stat, newValue, delta) - achievements / daily tasks
 local sessions: { [Player]: Session } = {}
 
 local store: DataStore? = nil
@@ -380,11 +387,16 @@ local function markDirty(player: Player)
 	end
 end
 
+function DataManager:MarkDirty(player: Player)
+	markDirty(player)
+end
+
 function DataManager:AddStat(player: Player, stat: string, delta: number)
 	local profile = self:Get(player)
 	if profile and type(profile.stats[stat]) == "number" then
 		profile.stats[stat] += delta
 		markDirty(player)
+		DataManager.StatChanged:Fire(player, stat, profile.stats[stat], delta)
 	end
 end
 
@@ -508,7 +520,7 @@ function DataManager:SetSettings(player: Player, incoming: any)
 		musicVolume = clamp(incoming.musicVolume, 0, 1, current.musicVolume),
 		sfxVolume = clamp(incoming.sfxVolume, 0, 1, current.sfxVolume),
 		sensitivity = clamp(incoming.sensitivity, 0.1, 3, current.sensitivity),
-		quality = if incoming.quality == "Low" or incoming.quality == "Medium" or incoming.quality == "High" then incoming.quality else current.quality,
+		quality = if incoming.quality == "Low" or incoming.quality == "Medium" or incoming.quality == "High" or incoming.quality == "Ultra" then incoming.quality else current.quality,
 		cameraEffects = if type(incoming.cameraEffects) == "boolean" then incoming.cameraEffects else current.cameraEffects,
 		headBob = if type(incoming.headBob) == "boolean" then incoming.headBob else current.headBob,
 		uiScale = clamp(incoming.uiScale, 0.7, 1.3, current.uiScale),
@@ -542,6 +554,7 @@ function DataManager:AddNote(player: Player, noteId: string): boolean
 	end
 	profile.notes[noteId] = true
 	markDirty(player)
+	self:AddStat(player, "notesFound", 1)
 	Net.fireClient("ProfileUpdate", player, self:PublicProfile(player))
 	return true
 end
@@ -655,6 +668,8 @@ function DataManager:PublicProfile(player: Player): any
 		inventory = table.clone(profile.inventory or {}),
 		equipped = table.clone(profile.equipped or {}),
 		class = profile.class or "Universal",
+		achievements = table.clone(profile.achievements or {}),
+		daily = if profile.daily then { day = profile.daily.day, progress = table.clone(profile.daily.progress or {}), claimed = table.clone(profile.daily.claimed or {}) } else nil,
 		saving = self:IsPersistent(player),
 		state = self:GetState(player),
 		saveState = if sessions[player] then sessions[player].saveState else "Off",

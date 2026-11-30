@@ -71,7 +71,7 @@ local function assign()
 	end
 	-- graphics quality decides how many ambience sources play at once
 	local quality = if S and S.SettingsController then S.SettingsController:Get().quality else "High"
-	local size = if quality == "Low" then 4 elseif quality == "Medium" then 6 else POOL_SIZE
+	local size = if quality == "Low" then 4 elseif quality == "Medium" then 6 elseif quality == "Ultra" then POOL_SIZE + 2 else POOL_SIZE
 	local wanted = if inMatch then AmbienceController.rank(list, camera.CFrame.Position, size) else {}
 	local wantedSet: { [BasePart]: boolean } = {}
 	for _, index in wanted do
@@ -116,7 +116,7 @@ end
 
 function AmbienceController:Init(services)
 	S = services
-	for i = 1, POOL_SIZE do
+	for i = 1, POOL_SIZE + 2 do
 		slots[i] = { sound = nil, key = nil, emitter = nil, target = 0, base = 0 }
 	end
 end

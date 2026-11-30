@@ -167,6 +167,7 @@ function EventManager:RestorePower(byPlayer: Player?)
 	self:Broadcast("PowerRestored", { by = if byPlayer then (byPlayer.DisplayName or byPlayer.Name) else nil })
 	if byPlayer then
 		Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), (byPlayer.DisplayName or byPlayer.Name) .. " restored the power", "success", 3)
+		S.DataManager:AddStat(byPlayer, "powerRestored", 1)
 		-- task reward
 		if GameConfig.PowerTaskReward > 0 then
 			S.DataManager:AddTokens(byPlayer, GameConfig.PowerTaskReward)

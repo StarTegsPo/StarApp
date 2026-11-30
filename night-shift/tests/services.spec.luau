@@ -14,7 +14,7 @@ local Services = Server:FindFirstChild("Services")
 local layout = requireModule(World:FindFirstChild("SupermarketBuilder")).build()
 local lobbyLayout = requireModule(World:FindFirstChild("LobbyBuilder")).build()
 
-local ORDER = { "CharacterService", "DataManager", "PromoService", "ShopService", "ClassService", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "PickupService", "AdminService", "DiagnosticsService", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "UpgradeService", "RoundManager", "GameManager", "LobbyManager" }
+local ORDER = { "CharacterService", "DataManager", "PromoService", "ShopService", "ClassService", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "PickupService", "AdminService", "DiagnosticsService", "AchievementService", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "UpgradeService", "RoundManager", "GameManager", "LobbyManager" }
 local S = { Layout = layout, LobbyLayout = lobbyLayout, Mode = "Single" }
 T.test("world validator accepts the generated store", function()
 	local ok, problems = requireModule(World:FindFirstChild("WorldValidator")).validate(layout)
@@ -340,7 +340,8 @@ T.test("blackout = a task: the breaker turns the light back on, the restorer is 
 	S.EventManager:RestorePower(p)
 	T.eq(S.MatchState.get("PowerOn"), true, "lights back on")
 	T.eq(S.MatchState.get("PowerTask"), false, "task done")
-	T.eq(S.DataManager:Get(p).tokens, before + GameConfig.PowerTaskReward, "reward")
+	T.ok(S.DataManager:Get(p).tokens >= before + GameConfig.PowerTaskReward, "task reward (+ a daily task / achievement may pay too)")
+	T.eq(S.DataManager:Get(p).stats.powerRestored, 1, "counted for achievements")
 	S.EventManager:StopDay()
 end)
 T.test("evacuation: nobody alive = not complete; the exit zone covers the entrance", function()
@@ -556,6 +557,34 @@ T.test("cart crash = a real obstacle in front of the basket, never thin air", fu
 	T.eq(S.CartManager.ObstacleAhead(model), false, "non-colliding decoration is ignored")
 	wall:Destroy()
 	S.CartManager:Clear()
+end)
+
+T.test("achievements + daily tasks: progress from server stats, each reward paid exactly once", function()
+	local AchievementConfig = requireModule(Shared.Config.AchievementConfig)
+	local Players = R.game:GetService("Players")
+	local p = R.Instance.new("Player")
+	p.Name = "AchTester"
+	p.UserId = -51
+	p.Parent = Players
+	S.DataManager:Load(p)
+	local profile = S.DataManager:Get(p)
+	local before = profile.tokens
+	S.DataManager:AddStat(p, "gamesPlayed", 1) -- CLOCKED IN (+50), maybe a daily task too
+	T.ok(profile.achievements.FirstShift ~= nil, "achievement recorded")
+	local after = profile.tokens
+	T.ok(after >= before + 50, "reward paid")
+	S.AchievementService:Check(p, nil, nil)
+	S.AchievementService:Check(p, nil, nil)
+	T.eq(profile.tokens, after, "re-checking never pays twice")
+	-- daily tasks: today's 3 tasks, different stats, deterministic per date
+	local tasks = AchievementConfig.tasksFor("20261130")
+	T.eq(#tasks, 3)
+	T.ok(tasks[1].stat ~= tasks[2].stat and tasks[2].stat ~= tasks[3].stat and tasks[1].stat ~= tasks[3].stat, "distinct stats")
+	T.eq(AchievementConfig.tasksFor("20261130")[1].id, tasks[1].id, "same tasks for everybody that day")
+	-- a new day resets the daily progress (claimed tasks can be done again tomorrow)
+	profile.daily = { day = "20000101", progress = { productsCollected = 99 }, claimed = { Scan10 = true } }
+	S.AchievementService:Check(p, nil, nil)
+	T.ok(profile.daily.day ~= "20000101" and (profile.daily.progress.productsCollected or 0) == 0, "reset at the new day")
 end)
 
 -- monster hearing behaviour --------------------------------------------
