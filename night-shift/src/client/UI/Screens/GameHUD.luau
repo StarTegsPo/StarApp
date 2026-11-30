@@ -3,7 +3,7 @@
 --   top-left     day + timer (FRENZY when it runs out)
 --   top-right    shopping list (have / need / carried) + quota counter
 --   bottom-mid   NOISE METER (5 levels, smooth, pulses when critical) + hands
---   bottom-left  lives (diamond pips), stamina, flashlight battery
+--   bottom-left  lives (hearts), stamina, flashlight battery
 --   bottom-right contextual key hints
 --   top-center   toasts + event banner;  spectator bar when dead
 
@@ -105,6 +105,31 @@ local function bar(parent: Instance, position: UDim2, size: UDim2, color: Color3
 	return fill
 end
 
+-- a HEART drawn from three shapes (two round lobes + a square turned 45°):
+-- no image asset needed, scales cleanly on every screen
+local function makeHeart(parent: Instance, i: number): Frame
+	local heart = create("Frame", { Name = "Heart" .. i, Size = UDim2.fromOffset(24, 22), Position = UDim2.fromOffset(24 + (i - 1) * 34, 38), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, Parent = parent })
+	create("UIScale", { Parent = heart })
+	local body = create("Frame", { Name = "Body", Size = UDim2.fromOffset(14, 14), Position = UDim2.new(0.5, 0, 0, 13), AnchorPoint = Vector2.new(0.5, 0.5), Rotation = 45, BackgroundColor3 = C.RedBright, BorderSizePixel = 0, Parent = heart })
+	Components.corner(2).Parent = body
+	for _, side in { -1, 1 } do
+		local lobe = create("Frame", { Name = "Lobe", Size = UDim2.fromOffset(12, 12), Position = UDim2.new(0.5, side * 5, 0, 7), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = C.RedBright, BorderSizePixel = 0, Parent = heart })
+		create("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = lobe })
+	end
+	return heart
+end
+
+-- colour + fill of a heart (full = red, lost = dim outline-grey)
+local function paintHeart(heart: Frame, color: Color3, transparency: number)
+	for _, part in heart:GetChildren() do
+		if part:IsA("Frame") then
+			part.BackgroundColor3 = color
+			part.BackgroundTransparency = transparency
+		end
+	end
+end
+GameHUD.paintHeart = paintHeart
+
 function GameHUD.build(parent: Frame)
 	root = create("Frame", { Name = "GameHUD", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = parent })
 
@@ -199,10 +224,7 @@ function GameHUD.build(parent: Frame)
 	livesFrame = card({ Name = "LivesCard", Size = UDim2.fromOffset(250, 104), Position = UDim2.new(0, 24, 1, -24), AnchorPoint = Vector2.new(0, 1), Parent = root })
 	Components.label({ Text = "LIVES", Font = F.Heading, TextSize = 12, TextColor3 = C.TextDim, Size = UDim2.fromOffset(80, 14), Position = UDim2.fromOffset(14, 8), Parent = livesFrame })
 	for i = 1, 5 do
-		local pip = create("Frame", { Name = "Pip" .. i, Size = UDim2.fromOffset(20, 20), Position = UDim2.fromOffset(22 + (i - 1) * 34, 38), AnchorPoint = Vector2.new(0.5, 0.5), Rotation = 45, BackgroundColor3 = C.RedBright, BorderSizePixel = 0, Parent = livesFrame })
-		Components.stroke(C.RedBright, 1.5, 0).Parent = pip
-		create("UIScale", { Parent = pip })
-		pips[i] = pip
+		pips[i] = makeHeart(livesFrame, i)
 	end
 	Components.label({ Text = "STAMINA", Font = F.Bold, TextSize = 10, TextColor3 = C.TextDim, Size = UDim2.fromOffset(80, 12), Position = UDim2.fromOffset(14, 58), Parent = livesFrame })
 	staminaFill = bar(livesFrame, UDim2.fromOffset(80, 61), UDim2.new(1, -96, 0, 6), C.White)
@@ -503,24 +525,30 @@ end
 function GameHUD.updateLives(animated: boolean)
 	local lives = player:GetAttribute("Lives") or 0
 	local maxLives = player:GetAttribute("MaxLives") or 5
-	for i, pip in pips do
-		pip.Visible = i <= maxLives
+	for i, heart in pips do
+		heart.Visible = i <= maxLives
 		local alive = i <= lives
-		local scale = pip:FindFirstChildOfClass("UIScale") :: UIScale
+		local scale = heart:FindFirstChildOfClass("UIScale") :: UIScale
 		if animated and lastLives > lives and i > lives and i <= lastLives then
-			-- lost life animation: pop, flash white, shatter to outline
+			-- lost life: the heart pops white, then fades to an empty grey heart
 			scale.Scale = 1.8
-			pip.BackgroundColor3 = C.White
+			paintHeart(heart, C.White, 0)
 			Components.tween(scale, TweenInfo.new(0.5, Enum.EasingStyle.Back), { Scale = 1 })
-			task.delay(0.12, function()
-				Components.tween(pip, TweenInfo.new(0.4), { BackgroundTransparency = 1 })
-				pip.BackgroundColor3 = C.RedBright
+			task.delay(0.15, function()
+				paintHeart(heart, C.TextFaint, 0.55)
 			end)
 		else
-			pip.BackgroundTransparency = if alive then 0 else 1
+			paintHeart(heart, if alive then C.RedBright else C.TextFaint, if alive then 0 else 0.55)
 		end
-		local stroke = pip:FindFirstChildOfClass("UIStroke") :: UIStroke
-		stroke.Color = if alive then C.RedBright else C.TextFaint
+	end
+	-- a slow heartbeat pulse on the LAST heart
+	if pips[1] then
+		local scale = pips[1]:FindFirstChildOfClass("UIScale") :: UIScale
+		if lives == 1 then
+			Components.tween(scale, TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Scale = 1.15 })
+		elseif not animated then
+			Components.tween(scale, TweenInfo.new(0.2), { Scale = 1 }) -- (a new tween ends the pulse)
+		end
 	end
 	lastLives = lives
 end

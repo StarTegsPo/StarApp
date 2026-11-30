@@ -126,6 +126,10 @@ function UIController:IsResultsVisible(): boolean
 	return ResultsUI.isVisible()
 end
 
+function UIController:IsShopVisible(): boolean
+	return ShopUI.isVisible()
+end
+
 function UIController:ShowDeathScreen(info: any, survivors: number)
 	PauseMenu.hide()
 	DeathScreen.show(info, survivors)

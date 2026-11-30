@@ -143,6 +143,7 @@ AudioConfig.Sounds = {
 -- procedural layers below carry that state (AudioController.MusicMix).
 AudioConfig.Music = {
 	Lobby = { id = "", volume = 0.35 },
+	Shop = { id = "", volume = 0.35 },
 	Preparation = { id = "", volume = 0.3 },
 	Shopping = { id = "", volume = 0.3 },
 	Suspense = { id = "", volume = 0.35 },

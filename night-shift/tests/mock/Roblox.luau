@@ -152,6 +152,7 @@ M.TweenInfo = { new = function(...) return { ... } end }
 M.ColorSequence = { new = function(...) return { ... } end }
 M.NumberRange = { new = function(a, b) return { Min = a, Max = b or a } end }
 M.RaycastParams = { new = function() return {} end }
+M.OverlapParams = { new = function() return {} end }
 
 -- Enum proxy: Enum.Material.Neon -> { Name = "Neon", EnumType = "Material" }
 local enumCache = {}
@@ -387,6 +388,38 @@ M.workspace = workspace
 rawset(game, "BindToClose", function() end)
 rawset(workspace, "Raycast", function() return nil end)
 rawset(workspace, "GetServerTimeNow", function() return os.clock() end)
+-- axis-aligned approximation of GetPartBoundsInBox (enough for tests):
+-- parts whose bounding box overlaps the query box, honouring the exclude
+-- list and RespectCanCollide
+rawset(workspace, "GetPartBoundsInBox", function(_, cf, size, params)
+	local center = cf.p
+	local half = size / 2
+	local out = {}
+	local ignore = (params and params.FilterDescendantsInstances) or {}
+	local function excluded(part)
+		local node = part
+		while node do
+			for _, root in ignore do
+				if node == root then return true end
+			end
+			node = rawget(node, "__props").Parent
+		end
+		return false
+	end
+	for _, part in M.allParts do
+		local props = rawget(part, "__props")
+		if not props.Destroyed and props.Parent and (not (params and params.RespectCanCollide) or props.CanCollide) then
+			local p = props.CFrame and props.CFrame.p
+			local ps = props.Size
+			if p and ps and math.abs(p.X - center.X) < half.X + ps.X / 2 and math.abs(p.Y - center.Y) < half.Y + ps.Y / 2 and math.abs(p.Z - center.Z) < half.Z + ps.Z / 2 then
+				if not excluded(part) then
+					table.insert(out, part)
+				end
+			end
+		end
+	end
+	return out
+end)
 rawset(game:GetService("Players"), "GetPlayers", function() return {} end)
 rawset(game:GetService("Players"), "LocalPlayer", nil)
 rawset(game:GetService("HttpService"), "JSONEncode", function(_, v) return "<json>" end)

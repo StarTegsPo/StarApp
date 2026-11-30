@@ -92,6 +92,7 @@ local function makeEnv(scriptInstance)
 		NumberRange = R.NumberRange,
 		ColorSequence = R.ColorSequence,
 		RaycastParams = R.RaycastParams,
+		OverlapParams = R.OverlapParams,
 		Random = T.Random,
 		task = R.task,
 		warn = R.warn,

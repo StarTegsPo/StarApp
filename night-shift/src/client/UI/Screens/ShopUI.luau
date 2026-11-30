@@ -235,6 +235,10 @@ function ShopUI.show(currentProfile: any)
 	Components.show(panel)
 end
 
+function ShopUI.isVisible(): boolean
+	return panel ~= nil and panel.Visible
+end
+
 function ShopUI.hide()
 	Components.hide(details, true)
 	Components.hide(panel, true)

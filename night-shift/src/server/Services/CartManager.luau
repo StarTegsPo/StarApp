@@ -50,6 +50,7 @@ type CartState = {
 	loadPrompt: ProximityPrompt,
 	weld: Weld?, -- set while held in a player's hands
 	reserved: number, -- products flying into the basket right now
+	recentSpeed: number?, -- held carts: decaying max speed (crash detection)
 }
 
 local folder: Folder? = nil
@@ -89,6 +90,10 @@ function CartManager:Release(cart: CartState)
 		cart.weld:Destroy()
 		cart.weld = nil
 		cart.base.Massless = false
+		local hull = cart.model:FindFirstChild("Hull")
+		if hull and hull:IsA("BasePart") then
+			hull.CanCollide = true
+		end
 	end
 	cart.alignPosition.Enabled = false
 	cart.alignOrientation.Enabled = false
@@ -169,6 +174,12 @@ function CartManager:Push(player: Player, cart: CartState, force: boolean?)
 	local front = root.Position + look * 3.4
 	cart.model:PivotTo(CFrame.lookAt(Vector3.new(front.X, floorUnderRoot + 0.75, front.Z), Vector3.new(front.X, floorUnderRoot + 0.75, front.Z) + look))
 	cart.base.Massless = true
+	-- a held cart never physically scrapes shelves (that shoved the player
+	-- sideways); crashes are detected geometrically instead (obstacleAhead)
+	local hull = cart.model:FindFirstChild("Hull")
+	if hull and hull:IsA("BasePart") then
+		hull.CanCollide = false
+	end
 	local weld = Instance.new("Weld")
 	weld.Name = "HandWeld"
 	weld.Part0 = root
@@ -656,6 +667,36 @@ local function respawnCart(cart: CartState)
 	cart.lastValid = nil
 end
 
+-- Is there a solid obstacle (shelf, wall, fridge...) in a thin box right in
+-- front of the basket? Characters, carts, products and pickups don't count.
+local overlap = OverlapParams.new()
+overlap.FilterType = Enum.RaycastFilterType.Exclude
+overlap.RespectCanCollide = true
+local function obstacleAhead(cart: CartState, _pusher: Player): boolean
+	local ignore: { Instance } = {}
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(ignore, p.Character)
+		end
+	end
+	for _, name in { "Carts", "ActiveProducts", "Pickups", "Monster", "Batteries" } do
+		local f = workspace:FindFirstChild(name)
+		if f then
+			table.insert(ignore, f)
+		end
+	end
+	overlap.FilterDescendantsInstances = ignore
+	-- basket front is ~1.95 studs ahead of the base centre; floor is 0.75 below
+	local box = cart.base.CFrame * CFrame.new(0, 1.6, -2.3)
+	local parts = workspace:GetPartBoundsInBox(box, Vector3.new(2.2, 1.2, 0.6), overlap)
+	return #parts > 0
+end
+
+CartManager.ObstacleAhead = function(model: Model): boolean
+	local cart = stateOf(model)
+	return cart ~= nil and obstacleAhead(cart, (nil :: any))
+end
+
 local accumulator = 0
 local function step(dt: number)
 	for _, cart in carts do
@@ -736,24 +777,35 @@ local function step(dt: number)
 		end
 		local decel = (cart.prevSpeed - speed)
 		local noiseOwner = pusher or (if os.clock() - cart.lastPushTime < 4 then cart.lastPusher else nil)
-		-- crash detection: a fast cart that suddenly stops hit something
-		if cart.prevSpeed > 6 and decel > 5 and os.clock() - cart.lastBump > 0.6 then
-			local pusherMoving = true
-			if pusher then
-				-- the player is still pushing forward but the cart stopped dead:
-				-- it hit something (an intentional stop releases the stick first)
-				local humanoid = S.CharacterService:GetHumanoid(pusher)
-				pusherMoving = humanoid ~= nil and humanoid.MoveDirection.Magnitude > 0.5
-			end
-			if pusherMoving then
-				cart.lastBump = os.clock()
-				local t = math.clamp((decel - 5) / 18, 0, 1)
-				local loudness = NoiseConfig.Impulses.CartBumpMin + (NoiseConfig.Impulses.CartBumpMax - NoiseConfig.Impulses.CartBumpMin) * t
-				S.NoiseManager:Emit(base.Position, loudness, noiseOwner, "Cart")
-				AudioPlayer.play("CartBump", base, 1 + t * 0.5)
-				if noiseOwner then
-					Net.fireClient("Notify", noiseOwner, "CRASH! That was loud - it heard you.", "danger", 2)
+		-- crash detection
+		local bumped = false
+		local bumpStrength = 0
+		if cart.weld and pusher then
+			-- held cart: a REAL obstacle right in front of the basket while the
+			-- player, already moving, keeps pushing into it (replicated speed
+			-- jitter can never fake a crash any more)
+			cart.recentSpeed = math.max(speed, (cart.recentSpeed or 0) - dt * 12)
+			local humanoid = S.CharacterService:GetHumanoid(pusher)
+			local pushing = humanoid ~= nil and humanoid.MoveDirection.Magnitude > 0.5
+			if pushing and cart.recentSpeed > 7 and os.clock() - cart.lastBump > 1.2 then
+				local hit = obstacleAhead(cart, pusher)
+				if hit then
+					bumped = true
+					bumpStrength = math.clamp((cart.recentSpeed - 7) / 12, 0, 1)
 				end
+			end
+		elseif cart.prevSpeed > 6 and decel > 5 and os.clock() - cart.lastBump > 0.6 then
+			bumped = true -- a free-rolling cart that stopped dead
+			bumpStrength = math.clamp((decel - 5) / 18, 0, 1)
+		end
+		if bumped then
+			cart.lastBump = os.clock()
+			local t = bumpStrength
+			local loudness = NoiseConfig.Impulses.CartBumpMin + (NoiseConfig.Impulses.CartBumpMax - NoiseConfig.Impulses.CartBumpMin) * t
+			S.NoiseManager:Emit(base.Position, loudness, noiseOwner, "Cart")
+			AudioPlayer.play("CartBump", base, 0.8 + t * 0.6)
+			if noiseOwner then
+				Net.fireClient("Notify", noiseOwner, "CRASH! That was loud - it heard you.", "danger", 2)
 			end
 		end
 		-- rolling squeak counts toward the owner's noise meter

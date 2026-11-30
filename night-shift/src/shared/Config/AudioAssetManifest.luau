@@ -89,6 +89,7 @@ local M: { [string]: Entry } = {
 -- music tracks (AudioConfig.Music) - procedural layers are used while empty
 local MUSIC: { [string]: Entry } = {
 	Lobby = { kind = "music", purpose = "parking-lot lobby / menus", spec = "2-3 min seamless ambient loop, sparse", priority = 3, where = "AudioController (Lobby)" },
+	Shop = { kind = "music", purpose = "shop / inventory screen", spec = "1-2 min light, friendly supermarket jingle loop", priority = 3, where = "AudioController (Shop) - procedural theme in MusicPatterns until uploaded" },
 	Preparation = { kind = "music", purpose = "preparation: read the list", spec = "1-2 min quiet expectant loop", priority = 3, where = "AudioController (Preparation)" },
 	Shopping = { kind = "music", purpose = "calm shopping phase", spec = "2-3 min near-silent pad loop - must not cover footsteps", priority = 2, where = "AudioController (Shopping)" },
 	Suspense = { kind = "music", purpose = "tension / the creature is around", spec = "1-2 min uneasy pulse loop", priority = 2, where = "AudioController (Suspense)" },

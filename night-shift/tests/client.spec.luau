@@ -26,7 +26,7 @@ camera.ViewportSize = R.Vector2.new(1366, 768)
 camera.CFrame = R.CFrame.new(0, 10, 0)
 rawset(R.workspace, "CurrentCamera", camera)
 
-local ORDER = { "SettingsController", "LocaleController", "UIController", "NoiseController", "InteractionController", "CameraController", "PlayerAnimator", "AudioController", "AmbienceController", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController", "DeathController", "DiagnosticsController" }
+local ORDER = { "SettingsController", "LocaleController", "UIController", "NoiseController", "InteractionController", "CameraController", "PlayerAnimator", "AudioController", "AmbienceController", "MusicSequencer", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "EffectsController", "DeathController", "DiagnosticsController" }
 local C = {}
 T.test("client controllers load", function()
 	for _, name in ORDER do
@@ -265,6 +265,30 @@ T.test("HUD layout: no overlapping elements on phones, tablets and PCs", functio
 		end
 	end
 	GameHUD.setCompactList(false)
+end)
+
+T.test("soundtrack: every music state has an original theme, notes stay in a playable range", function()
+	local MusicPatterns = requireModule(Shared.Config.MusicPatterns)
+	for _, state in { "Lobby", "Shop", "Preparation", "Shopping", "Suspense", "MonsterNearby", "Chase", "Escape", "Results" } do
+		local name = C.MusicSequencer.patternFor(state)
+		T.ok(name ~= nil and MusicPatterns.Patterns[name] ~= nil, state .. " has a theme")
+	end
+	T.eq(C.MusicSequencer.patternFor(nil), nil)
+	for name, pattern in MusicPatterns.Patterns do
+		T.ok(MusicPatterns.stepSeconds(pattern) > 0.05, name .. " tempo")
+		local total = pattern.bars * pattern.stepsPerBar
+		local notes = 0
+		for step = 1, total do
+			for _, note in MusicPatterns.notesAt(pattern, step) do
+				notes += 1
+				T.ok(MusicPatterns.Instruments[note[1]] ~= nil, name .. ": unknown instrument " .. tostring(note[1]))
+				local speed = MusicPatterns.speedFor(note[1], note[2])
+				T.ok(speed > 0.05 and speed < 6, string.format("%s: speed %.2f out of range", name, speed))
+			end
+		end
+		T.ok(notes >= 6, name .. " has a real melody / rhythm (" .. notes .. " notes)")
+	end
+	T.eq(C.AudioController.MusicState({ inMatch = false, results = false, stage = "", danger = 0, monsterState = "", shop = true }), "Shop")
 end)
 
 local failures = T.summary()

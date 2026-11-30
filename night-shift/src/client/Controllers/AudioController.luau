@@ -35,11 +35,11 @@ local musicState = "Lobby"
 
 -- MUSIC STATE MACHINE (pure, unit-tested): one state at a time, decided from
 -- the match stage, the creature's state and how close it is.
-function AudioController.MusicState(ctx: { inMatch: boolean, results: boolean, stage: string, danger: number, monsterState: string }): string
+function AudioController.MusicState(ctx: { inMatch: boolean, results: boolean, stage: string, danger: number, monsterState: string, shop: boolean? }): string
 	if ctx.results then
 		return "Results"
 	elseif not ctx.inMatch then
-		return "Lobby"
+		return if ctx.shop then "Shop" else "Lobby"
 	elseif (ctx.monsterState == "CHASE" or ctx.monsterState == "ATTACK" or ctx.monsterState == "GRAB") and ctx.danger > 0.15 then
 		return "Chase"
 	elseif ctx.stage == "Escape" then
@@ -58,6 +58,7 @@ end
 -- enough that footsteps and the creature stay audible
 AudioController.MusicMix = {
 	Lobby = { Lobby = 1 },
+	Shop = { Lobby = 0.3 },
 	Results = { Lobby = 0.6 },
 	Preparation = { Ambient = 0.7 },
 	Shopping = { Ambient = 1 },
@@ -233,6 +234,7 @@ local function step(dt: number)
 	musicState = AudioController.MusicState({
 		inMatch = inMatch,
 		results = S ~= nil and S.UIController ~= nil and S.UIController:IsResultsVisible(),
+		shop = S ~= nil and S.UIController ~= nil and S.UIController:IsShopVisible(),
 		stage = ClientState.match("Stage") or "",
 		danger = danger,
 		monsterState = state,

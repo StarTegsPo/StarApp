@@ -539,6 +539,25 @@ T.test("no duplicates: extra carts merge into one, products returned to a shelf 
 	S.ProductManager:EndDay()
 end)
 
+T.test("cart crash = a real obstacle in front of the basket, never thin air", function()
+	S.CartManager:SpawnForDay(1)
+	local model = R.workspace:FindFirstChild("Carts"):GetChildren()[1]
+	-- open floor in the middle of an aisle crossing: nothing ahead
+	model:PivotTo(R.CFrame.new(-80, 0.1, 400))
+	T.eq(S.CartManager.ObstacleAhead(model), false, "empty space is not a crash")
+	-- a wall right in front of the basket
+	local wall = R.Instance.new("Part")
+	wall.Size = R.Vector3.new(10, 10, 1)
+	wall.CanCollide = true
+	wall.Position = R.Vector3.new(-80, 5, 400 - 2.6)
+	wall.Parent = R.workspace
+	T.eq(S.CartManager.ObstacleAhead(model), true, "the wall is detected")
+	wall.CanCollide = false
+	T.eq(S.CartManager.ObstacleAhead(model), false, "non-colliding decoration is ignored")
+	wall:Destroy()
+	S.CartManager:Clear()
+end)
+
 -- monster hearing behaviour --------------------------------------------
 local Difficulty = requireModule(Shared.Config.DifficultyConfig)
 local fakePlayer = setmetatable({ Name = "Tester", Parent = true }, { __index = function() return nil end })
