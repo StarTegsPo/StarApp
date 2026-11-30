@@ -148,7 +148,7 @@ MusicPatterns.ForState = {
 
 -- notes due on one step: { { instrument, semitone, volume } }
 function MusicPatterns.notesAt(pattern: Pattern, step: number): { { any } }
-	local out = {}
+	local out: { { any } } = {}
 	local total = pattern.bars * pattern.stepsPerBar
 	local s = ((step - 1) % total) + 1
 	for _, track in pattern.tracks do
@@ -156,10 +156,10 @@ function MusicPatterns.notesAt(pattern: Pattern, step: number): { { any } }
 		if n ~= nil then
 			if type(n) == "table" then
 				for _, semitone in n do
-					table.insert(out, { track.instrument, semitone + (track.root or 0), track.volume })
+					table.insert(out, { track.instrument :: any, semitone + (track.root or 0), track.volume })
 				end
 			else
-				table.insert(out, { track.instrument, n + (track.root or 0), track.volume })
+				table.insert(out, { track.instrument :: any, n + (track.root or 0), track.volume })
 			end
 		end
 	end

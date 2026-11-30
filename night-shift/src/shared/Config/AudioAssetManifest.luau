@@ -66,6 +66,8 @@ local M: { [string]: Entry } = {
 	ServerFans = { kind = "loop", purpose = "server room fans", spec = "seamless 5 s fan whir", priority = 3, where = "AmbienceController" },
 	Machinery = { kind = "loop", purpose = "generators / compactor", spec = "seamless 6 s low machine rumble", priority = 3, where = "AmbienceController" },
 	WarehouseWind = { kind = "loop", purpose = "big empty warehouse air", spec = "seamless 10 s low wind / roof creaks", priority = 3, where = "AmbienceController" },
+	Rain = { kind = "loop", purpose = "rain outside / drumming on the roof", spec = "seamless 20-30 s steady rain loop", priority = 2, where = "WeatherController" },
+	Thunder = { kind = "sfx", purpose = "distant thunder (with a lightning flash)", spec = "4-6 s far rolling thunder, 3 variations", priority = 3, where = "WeatherController" },
 	DistantClank = { kind = "sfx", purpose = "random distant mechanical noise (atmosphere only)", spec = "1-2 s far metal clank with tail, 4 variations", priority = 3, where = "AmbienceController" },
 	LightBuzz = { kind = "loop", purpose = "fluorescent tube hum", spec = "seamless loop, 120 Hz hum", priority = 2, where = "AudioController" },
 	PAJingle = { kind = "loop", purpose = "store PA jingle during calm shopping", spec = "original 15-30 s chime melody, low-fi", priority = 2, where = "EventManager" },

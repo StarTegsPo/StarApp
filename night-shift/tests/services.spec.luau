@@ -485,6 +485,9 @@ T.test("admin panel: only admins, give and take tokens, never below zero", funct
 		if id == -22 then return other elseif id == -21 then return admin end
 		return nil
 	end)
+	T.eq(S.AdminService:Action(admin, "Give", -22, 100).ok, false, "a matching NAME alone is not enough (UserId required)")
+	table.insert(GameConfig.Admins, -21) -- stands in for the UserId resolved from "Amir453567"
+	S.AdminService:Reload()
 	T.eq(S.AdminService:Action(other, "Give", -22, 100).ok, false, "a normal player is refused")
 	local before = S.DataManager:Get(other).tokens
 	local give = S.AdminService:Action(admin, "Give", -22, 250)

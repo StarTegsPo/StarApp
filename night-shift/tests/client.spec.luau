@@ -26,7 +26,7 @@ camera.ViewportSize = R.Vector2.new(1366, 768)
 camera.CFrame = R.CFrame.new(0, 10, 0)
 rawset(R.workspace, "CurrentCamera", camera)
 
-local ORDER = { "SettingsController", "LocaleController", "UIController", "NoiseController", "InteractionController", "CameraController", "PlayerAnimator", "PlayerAnimationController", "AudioController", "AmbienceController", "MusicSequencer", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "FearController", "EffectsController", "DeathController", "DiagnosticsController" }
+local ORDER = { "SettingsController", "LocaleController", "UIController", "NoiseController", "InteractionController", "CameraController", "PlayerAnimator", "PlayerAnimationController", "AudioController", "AmbienceController", "WeatherController", "MusicSequencer", "MonsterAnimator", "LightingController", "EnvironmentController", "ProductMarkers", "SpectateController", "FearController", "EffectsController", "DeathController", "DiagnosticsController" }
 local C = {}
 T.test("client controllers load", function()
 	for _, name in ORDER do
@@ -44,7 +44,7 @@ T.test("client controllers Init + Start", function()
 	end
 end)
 T.test("all ScreenGuis exist", function()
-	for _, name in { "MainMenu", "LobbyUI", "GameHUD", "PauseMenu", "SettingsUI", "ResultsUI", "Transition", "Effects" } do
+	for _, name in { "MainMenu", "LobbyUI", "GameHUD", "SettingsUI", "ResultsUI", "Transition", "Effects" } do
 		T.ok(playerGui:FindFirstChild(name), name)
 	end
 end)
@@ -54,7 +54,6 @@ local LobbyUI = requireModule(UI.Screens.LobbyUI)
 local GameHUD = requireModule(UI.Screens.GameHUD)
 local ResultsUI = requireModule(UI.Screens.ResultsUI)
 local SettingsUI = requireModule(UI.Screens.SettingsUI)
-local PauseMenu = requireModule(UI.Screens.PauseMenu)
 local Transition = requireModule(UI.Screens.Transition)
 local MainMenu = requireModule(UI.Screens.MainMenu)
 
@@ -96,8 +95,6 @@ T.test("settings, pause, transition", function()
 	C.SettingsController:Set("musicVolume", 0.3)
 	C.SettingsController:Set("quality", "Low")
 	SettingsUI.hide()
-	PauseMenu.show()
-	PauseMenu.hide()
 	Transition.play("DAY 1", "Collect 5 products", 4)
 	Transition.blink(0.2)
 	Transition.clear()
@@ -318,6 +315,15 @@ T.test("fear: builds from real situations, stays bounded", function()
 	T.eq(calm, 0)
 	T.ok(dark > calm and dark < 0.3, "darkness alone is unsettling, not terrifying")
 	T.eq(worst, 1, "clamped")
+end)
+
+T.test("weather: rain outside, a muffled drumming inside (louder near the storefront)", function()
+	local W = C.WeatherController
+	local outside, lvlOut = W.rainLevel(R.Vector3.new(0, 5, 700))
+	local inside, lvlIn = W.rainLevel(R.Vector3.new(0, 5, 0))
+	local _, lvlFront = W.rainLevel(R.Vector3.new(0, 5, 480))
+	T.ok(outside and not inside)
+	T.ok(lvlOut > lvlFront and lvlFront > lvlIn, "outside > storefront > deep inside")
 end)
 
 local failures = T.summary()

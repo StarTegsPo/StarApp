@@ -14,6 +14,7 @@ local ORDER = {
 	"PlayerAnimationController",
 	"AudioController",
 	"AmbienceController",
+	"WeatherController",
 	"MusicSequencer",
 	"MonsterAnimator",
 	"LightingController",

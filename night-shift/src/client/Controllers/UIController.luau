@@ -1,7 +1,7 @@
 --!strict
 -- UIController: builds every ScreenGui and decides what is visible.
 --
--- ScreenGuis (PlayerGui):  MainMenu · LobbyUI · GameHUD · PauseMenu ·
+-- ScreenGuis (PlayerGui):  MainMenu · LobbyUI · GameHUD ·
 --                          SettingsUI · ResultsUI · Transition
 -- Flow:
 --   join -> MainMenu (cinematic camera) -> PLAY -> LobbyUI (rooms)
@@ -22,7 +22,6 @@ local Components = require(UI.Components)
 local MainMenu = require(UI.Screens.MainMenu)
 local LobbyUI = require(UI.Screens.LobbyUI)
 local GameHUD = require(UI.Screens.GameHUD)
-local PauseMenu = require(UI.Screens.PauseMenu)
 local AdminUI = require(UI.Screens.AdminUI)
 local AchievementsUI = require(UI.Screens.AchievementsUI)
 local SettingsUI = require(UI.Screens.SettingsUI)
@@ -116,7 +115,6 @@ function UIController:TogglePause()
 		SettingsUI.hide()
 		return
 	end
-	PauseMenu.hide()
 	ClientState.set("paused", true)
 	SettingsUI.show(function()
 		ClientState.set("paused", false)
@@ -132,7 +130,6 @@ function UIController:IsShopVisible(): boolean
 end
 
 function UIController:ShowDeathScreen(info: any, survivors: number)
-	PauseMenu.hide()
 	DeathScreen.show(info, survivors)
 end
 
@@ -156,8 +153,7 @@ local function refreshForMatchState()
 	else
 		GameHUD.setVisible(false)
 		GameHUD.setSpectating(nil)
-		PauseMenu.hide()
-		ClientState.set("paused", false)
+			ClientState.set("paused", false)
 		if not MainMenu.isVisible() and not LobbyUI.isVisible() then
 			lobbyHint.Visible = true
 			ClientState.set("screen", "Roam")
@@ -227,7 +223,6 @@ function UIController:Start()
 	local hudRoot = makeScreen("GameHUD", 5, playerGui)
 	local menuRoot = makeScreen("MainMenu", 10, playerGui)
 	local lobbyRoot = makeScreen("LobbyUI", 20, playerGui)
-	local pauseRoot = makeScreen("PauseMenu", 40, playerGui)
 	local resultsRoot = makeScreen("ResultsUI", 45, playerGui)
 	local settingsRoot = makeScreen("SettingsUI", 50, playerGui)
 	local noteRoot = makeScreen("NoteUI", 47, playerGui)
@@ -293,26 +288,13 @@ function UIController:Start()
 	LobbyUI.build(lobbyRoot, function()
 		self:CloseLobby()
 	end)
-	PauseMenu.build(pauseRoot, {
-		onResume = function()
-			self:TogglePause()
-		end,
-		onSettings = function()
-			self:OpenSettings()
-		end,
-		onLeave = function()
-			PauseMenu.hide()
-			ClientState.set("paused", false)
-			Net.fire("LeaveMatch")
-		end,
-	})
 	SettingsUI.build(settingsRoot, S.SettingsController)
 	SettingsUI.setLeaveHandler(function()
 		ClientState.set("paused", false)
 		Net.fire("LeaveMatch")
 	end)
 	ResultsUI.build(resultsRoot)
-	for _, root in { menuRoot, lobbyRoot, pauseRoot, resultsRoot, settingsRoot } do
+	for _, root in { menuRoot, lobbyRoot, resultsRoot, settingsRoot } do
 		addModal(root:FindFirstChildWhichIsA("Frame") :: Frame)
 	end
 
@@ -352,8 +334,7 @@ function UIController:Start()
 	end)
 	Net.listen("Results", function(payload)
 		if type(payload) == "table" then
-			PauseMenu.hide()
-			SettingsUI.hide()
+					SettingsUI.hide()
 			ResultsUI.show(payload)
 		end
 	end)

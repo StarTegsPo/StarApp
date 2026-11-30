@@ -117,6 +117,8 @@ AudioConfig.Sounds = {
 	ServerFans = { id = BUILTIN.Swim, volume = 0.35, speed = 1.8, looped = true, rollOff = 40, rollOffMin = 6, effects = { "Muffle" }, group = "Ambient" },
 	Machinery = { id = BUILTIN.Fall, volume = 0.35, speed = 0.3, looped = true, rollOff = 70, rollOffMin = 8, effects = { "PitchDeep", "Grit", "Muffle" }, group = "Ambient" },
 	WarehouseWind = { id = BUILTIN.Fall, volume = 0.3, speed = 0.15, looped = true, rollOff = 120, rollOffMin = 20, effects = { "PitchDeep", "Cavern", "Muffle" }, group = "Ambient" },
+	Rain = { id = BUILTIN.Splash, volume = 1, speed = 0.35, looped = true, effects = { "Muffle", "Chorus" }, group = "Ambient" },
+	Thunder = { id = BUILTIN.Explosion, volume = 1, speed = 0.2, speedVariance = 0.04, effects = { "Cavern", "Muffle" }, group = "Ambient" },
 	DistantClank = { id = BUILTIN.Land, volume = 0.5, speed = 0.4, speedVariance = 0.1, rollOff = 160, rollOffMin = 20, effects = { "Cavern", "Muffle" }, group = "Ambient" },
 	LightBuzz = { id = BUILTIN.Swim, volume = 0.15, speed = 4, looped = true, rollOff = 35, effects = { "Tinny", "Tremolo" }, group = "Ambient" },
 	PAJingle = { id = BUILTIN.Victory, volume = 0.45, speed = 0.55, looped = true, effects = { "Tinny", "Chorus", "BigRoom" }, group = "Ambient" },

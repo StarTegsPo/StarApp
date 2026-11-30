@@ -22,6 +22,7 @@ for _, name in GameConfig.AdminUsernames do
 end
 
 local function resolveUsernames()
+	table.clear(adminIds)
 	for _, id in GameConfig.Admins do
 		adminIds[id] = true
 	end
@@ -42,9 +43,9 @@ function AdminService:IsAdmin(player: Player): boolean
 	if adminIds[player.UserId] then
 		return true
 	end
-	-- only for a username whose UserId lookup is still running or failed:
-	-- exact (case-insensitive) name match
-	return unresolved[string.lower(player.Name)] == true
+	-- verified UserIds ONLY: a name is never trusted (a username can be
+	-- renamed and reused); an unresolved admin username is retried
+	return false
 end
 
 local function onlinePlayers(): { any }
@@ -99,15 +100,27 @@ function AdminService:Action(admin: Player, action: any, userId: any, amount: an
 	return { ok = true, message = string.format(if action == "Give" then "Gave %d tokens to %s" else "Took %d tokens from %s", done, target.Name), players = onlinePlayers() }
 end
 
+-- re-resolve the admin list (tests / after changing GameConfig.Admins)
+function AdminService:Reload()
+	resolveUsernames()
+end
+
 function AdminService:Init(services)
 	S = services
 end
 
 function AdminService:Start()
 	task.spawn(function()
-		resolveUsernames()
-		for _, p in Players:GetPlayers() do
-			p:SetAttribute("IsAdmin", self:IsAdmin(p) or nil)
+		-- the lookup is a web call: retry a few times for names that failed
+		for attempt = 1, 4 do
+			resolveUsernames()
+			for _, p in Players:GetPlayers() do
+				p:SetAttribute("IsAdmin", self:IsAdmin(p) or nil)
+			end
+			if next(unresolved) == nil then
+				break
+			end
+			task.wait(15 * attempt)
 		end
 	end)
 	Players.PlayerAdded:Connect(function(p)
