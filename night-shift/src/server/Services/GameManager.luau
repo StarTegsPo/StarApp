@@ -14,6 +14,8 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local GameConfig = require(Shared.Config.GameConfig)
 local DifficultyConfig = require(Shared.Config.DifficultyConfig)
 local Net = require(Shared.Util.Net)
+local Economy = require(Shared.Util.Economy)
+local ShiftConditions = require(Shared.Config.ShiftConditions)
 local MatchState = require(script.Parent.MatchState)
 
 local GameManager = {}
@@ -30,6 +32,10 @@ type Match = {
 	ending: boolean,
 	tension: number,
 	mode: string,
+	key: string, -- unique id of this run (reward ids are built from it)
+	conditions: { string },
+	shapliki: { [string]: number }, -- earned this run per userId
+	lastShapliki: { [string]: { total: number, lines: { any } } }, -- last shift's breakdown
 }
 
 local match: Match? = nil
@@ -260,6 +266,54 @@ end
 ----------------------------------------------------------------------
 -- rewards
 ----------------------------------------------------------------------
+-- SHAPLIKI for one completed shift (day). Paid once per (run, day, player):
+-- the reward id makes a second payment impossible (rejoin, retries). A crew
+-- member who disconnected right as the shift ended gets it on next join.
+local function shiftShapliki(current: Match, dayResult: any, entry: any, victory: boolean): (number, { any })
+	local teamAllAlive = true
+	for _, e in dayResult.players do
+		if not e.alive then
+			teamAllAlive = false
+		end
+	end
+	return Economy.shiftReward({
+		completed = dayResult.result == "Complete",
+		products = entry.products or 0,
+		sideTasks = dayResult.sideTasks or 0,
+		livesLost = entry.livesLost or 0,
+		teamAllAlive = teamAllAlive,
+		victory = victory,
+		conditionBonus = ShiftConditions.rewardBonus(dayResult.conditions or {}),
+		difficultyMultiplier = current.difficulty.tokenMultiplier,
+	})
+end
+
+local function payShift(current: Match, dayResult: any, victory: boolean)
+	for _, entry in dayResult.players do
+		local total, lines = shiftShapliki(current, dayResult, entry, victory)
+		local rewardId = current.key .. ":d" .. tostring(dayResult.day)
+		local key = tostring(entry.userId)
+		current.lastShapliki[key] = { total = total, lines = lines }
+		if total > 0 then
+			local player = Players:GetPlayerByUserId(entry.userId)
+			if player and S.DataManager:Get(player) then
+				if S.DataManager:AddShapliki(player, total, rewardId) then
+					current.shapliki[key] = (current.shapliki[key] or 0) + total
+				end
+				if #(dayResult.conditions or {}) > 0 then
+					S.DataManager:AddStat(player, "conditionShifts", 1)
+				end
+				for _, id in dayResult.conditions or {} do
+					S.DataManager:Unlock(player, "cond_" .. id)
+				end
+			else
+				S.DataManager:GrantOffline(entry.userId, rewardId, total)
+				current.shapliki[key] = (current.shapliki[key] or 0) + total
+			end
+		end
+	end
+end
+
 local function awardDay(player: Player, dayResult: any, difficulty: DifficultyConfig.Difficulty)
 	local stats = nil
 	for _, entry in dayResult.players do
@@ -330,6 +384,12 @@ local function runMatch(current: Match)
 		for _, player in GameManager:GetMatchPlayers() do
 			tokensByPlayer[tostring(player.UserId)] = awardDay(player, dayResult, difficulty)
 		end
+		payShift(current, dayResult, dayIndex == #days)
+		local balances = {}
+		for _, player in GameManager:GetMatchPlayers() do
+			local profile = S.DataManager:Get(player)
+			balances[tostring(player.UserId)] = if profile then profile.shapliki or 0 else 0
+		end
 		if dayIndex == #days then
 			finalResult = "Victory"
 			break
@@ -350,6 +410,10 @@ local function runMatch(current: Match)
 			frenzy = dayResult.frenzy,
 			players = dayResult.players,
 			tokens = tokensByPlayer,
+			shapliki = current.lastShapliki,
+			balances = balances,
+			sideTasks = dayResult.sideTasks or 0,
+			conditions = dayResult.conditions or {},
 			nextDay = dayIndex + 1,
 			nextQuota = if mode.fixedQuota then days[dayIndex + 1].quota else math.max(1, math.floor(days[dayIndex + 1].quota * difficulty.quotaMultiplier + 0.5)),
 			duration = GameConfig.ResultsSeconds,
@@ -386,6 +450,16 @@ local function runMatch(current: Match)
 		tokens[tostring(player.UserId)] = reward
 		if finalResult ~= "Abandoned" then
 			S.DataManager:SubmitScore(player, math.max(1, reachedDay), difficulty.id)
+			-- shift history (last 10 runs)
+			S.DataManager:RecordShift(player, {
+				t = os.time(),
+				mode = current.mode,
+				difficulty = difficulty.id,
+				result = finalResult,
+				day = if finalResult == "Victory" then #days else current.day,
+				shapliki = current.shapliki[tostring(player.UserId)] or 0,
+				conditions = current.conditions,
+			})
 		end
 		task.spawn(function()
 			S.DataManager:Save(player)
@@ -403,6 +477,17 @@ local function runMatch(current: Match)
 			time = totalTime,
 			players = if lastDay then lastDay.players else {},
 			tokens = tokens,
+			shapliki = current.lastShapliki,
+			runShapliki = current.shapliki,
+			balances = (function()
+				local b = {}
+				for _, player in players do
+					local profile = S.DataManager:Get(player)
+					b[tostring(player.UserId)] = if profile then profile.shapliki or 0 else 0
+				end
+				return b
+			end)(),
+			conditions = current.conditions,
 			difficulty = difficulty.displayName,
 			duration = GameConfig.EndingSeconds,
 		})
@@ -411,7 +496,7 @@ local function runMatch(current: Match)
 	GameManager:EndMatch()
 end
 
-function GameManager:StartMatch(players: { Player }, difficultyId: string, modeId: string?): boolean
+function GameManager:StartMatch(players: { Player }, difficultyId: string, modeId: string?, conditions: { string }?): boolean
 	if match then
 		return false -- one match per server: prevents duplicated matches
 	end
@@ -461,9 +546,17 @@ function GameManager:StartMatch(players: { Player }, difficultyId: string, modeI
 		dayResults = {},
 		ending = false,
 		tension = 0,
+		key = string.format("%s-%d-%d", if game.JobId ~= "" then game.JobId else "studio", os.time(), matchCounter),
+		conditions = ShiftConditions.sanitize(conditions or {}),
+		shapliki = {},
+		lastShapliki = {},
 	}
 	match = current
+	-- the run's seed: shift incidents, layout variation and optional tasks
+	-- are reproducible from it (printed for bug reports)
+	local seed = (os.time() * 7 + matchCounter * 131) % 2147483
 	MatchState.reset()
+	S.ShiftDirector:SetConditions(current.conditions, seed)
 	MatchState.set("MatchActive", true)
 	MatchState.set("Difficulty", difficulty.id)
 	for _, player in valid do
@@ -493,6 +586,9 @@ function GameManager:EndMatch()
 	match = nil
 	S.MonsterAI:Despawn()
 	S.EventManager:StopDay()
+	S.SideTaskService:EndDay()
+	S.ItemService:ResetShift()
+	S.ShiftDirector:Reset()
 	S.HidingManager:ExitAll()
 	S.ProductManager:EndDay()
 	S.CartManager:Clear()
@@ -531,6 +627,7 @@ local function runGamePlace()
 	local expected: { number } = {}
 	local difficultyId = "Normal"
 	local modeId = GameConfig.DefaultMode
+	local conditions: { string } = {}
 	local deadline = os.clock() + GameConfig.WaitForTeleportedPlayers
 	local arrived: { Player } = {}
 	local function onJoin(player: Player)
@@ -549,6 +646,9 @@ local function runGamePlace()
 			end
 			if type(teleportData.mode) == "string" and GameConfig.Modes[teleportData.mode] then
 				modeId = teleportData.mode
+			end
+			if #conditions == 0 then
+				conditions = ShiftConditions.sanitize(teleportData.conditions) -- never trusted as-is
 			end
 		end
 		if match and departed[player.UserId] then
@@ -577,7 +677,7 @@ local function runGamePlace()
 	end
 	-- give the last joiner a moment to load
 	task.wait(2)
-	GameManager:StartMatch(arrived, difficultyId, modeId)
+	GameManager:StartMatch(arrived, difficultyId, modeId, conditions)
 end
 
 function GameManager:Init(services)

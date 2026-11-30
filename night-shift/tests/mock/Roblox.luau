@@ -422,8 +422,123 @@ rawset(workspace, "GetPartBoundsInBox", function(_, cf, size, params)
 end)
 rawset(game:GetService("Players"), "GetPlayers", function() return {} end)
 rawset(game:GetService("Players"), "LocalPlayer", nil)
-rawset(game:GetService("HttpService"), "JSONEncode", function(_, v) return "<json>" end)
-rawset(game:GetService("HttpService"), "JSONDecode", function(_, v) return {} end)
+-- a small real JSON codec (systems publish state as JSON in MatchState)
+local function jsonEncode(v)
+	local t = type(v)
+	if t == "nil" then
+		return "null"
+	elseif t == "boolean" or t == "number" then
+		return tostring(v)
+	elseif t == "string" then
+		return '"' .. v:gsub('[%c"\\]', function(c)
+			return string.format("\\u%04x", string.byte(c))
+		end) .. '"'
+	elseif t == "table" then
+		if #v > 0 or next(v) == nil then
+			local parts = {}
+			for _, x in ipairs(v) do
+				table.insert(parts, jsonEncode(x))
+			end
+			return "[" .. table.concat(parts, ",") .. "]"
+		end
+		local parts = {}
+		for k, x in pairs(v) do
+			table.insert(parts, jsonEncode(tostring(k)) .. ":" .. jsonEncode(x))
+		end
+		return "{" .. table.concat(parts, ",") .. "}"
+	end
+	return "null"
+end
+local function jsonDecode(str)
+	local i = 1
+	local function ws()
+		i = (str:find("[^%s]", i) or #str + 1)
+	end
+	local value
+	local function stringValue()
+		local out = {}
+		i += 1
+		while true do
+			local c = str:sub(i, i)
+			if c == '"' then
+				i += 1
+				return table.concat(out)
+			elseif c == "\\" then
+				local n = str:sub(i + 1, i + 1)
+				if n == "u" then
+					table.insert(out, utf8.char(tonumber(str:sub(i + 2, i + 5), 16)))
+					i += 6
+				else
+					table.insert(out, ({ n = "\n", t = "\t" })[n] or n)
+					i += 2
+				end
+			else
+				table.insert(out, c)
+				i += 1
+			end
+		end
+	end
+	function value()
+		ws()
+		local c = str:sub(i, i)
+		if c == "{" then
+			local obj = {}
+			i += 1
+			ws()
+			if str:sub(i, i) == "}" then
+				i += 1
+				return obj
+			end
+			while true do
+				ws()
+				local k = stringValue()
+				ws()
+				i += 1 -- :
+				obj[k] = value()
+				ws()
+				local d = str:sub(i, i)
+				i += 1
+				if d == "}" then
+					return obj
+				end
+			end
+		elseif c == "[" then
+			local arr = {}
+			i += 1
+			ws()
+			if str:sub(i, i) == "]" then
+				i += 1
+				return arr
+			end
+			while true do
+				table.insert(arr, value())
+				ws()
+				local d = str:sub(i, i)
+				i += 1
+				if d == "]" then
+					return arr
+				end
+			end
+		elseif c == '"' then
+			return stringValue()
+		elseif str:sub(i, i + 3) == "true" then
+			i += 4
+			return true
+		elseif str:sub(i, i + 4) == "false" then
+			i += 5
+			return false
+		elseif str:sub(i, i + 3) == "null" then
+			i += 4
+			return nil
+		end
+		local num = str:match("^-?[%d.eE+-]+", i)
+		i += #num
+		return tonumber(num)
+	end
+	return value()
+end
+rawset(game:GetService("HttpService"), "JSONEncode", function(_, v) return jsonEncode(v) end)
+rawset(game:GetService("HttpService"), "JSONDecode", function(_, v) return jsonDecode(v) end)
 
 local CollectionService = game:GetService("CollectionService")
 rawset(CollectionService, "AddTag", function(_, inst, tag)

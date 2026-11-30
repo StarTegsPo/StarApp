@@ -17,13 +17,17 @@ local S: any
 local MODES = { Sneak = true, Walk = true, Run = true }
 local M = GameConfig.Movement
 
-type MoveState = { mode: string, runSince: number?, stamina: number, exhausted: boolean }
+-- fatigue (0..1): builds up slowly over a shift from running / sprinting /
+-- pushing a loaded cart and wears off when resting (standing, sneaking,
+-- hiding). It never blocks movement: it only makes stamina come back up to
+-- 35% slower, and the client plays heavier breathing / a slight sway.
+type MoveState = { mode: string, runSince: number?, stamina: number, exhausted: boolean, fatigue: number }
 local states: { [Player]: MoveState } = {}
 
 local function get(player: Player): MoveState
 	local st = states[player]
 	if not st then
-		st = { mode = "Walk", runSince = nil, stamina = M.StaminaMax, exhausted = false }
+		st = { mode = "Walk", runSince = nil, stamina = M.StaminaMax, exhausted = false, fatigue = 0 }
 		states[player] = st
 	end
 	return st
@@ -42,6 +46,8 @@ function MovementManager:ResetStamina(player: Player)
 	st.exhausted = false
 	st.mode = "Walk"
 	st.runSince = nil
+	st.fatigue = 0
+	player:SetAttribute("Fatigue", 0)
 	player:SetAttribute("Stamina", M.StaminaMax)
 	player:SetAttribute("MoveMode", "Walk")
 	player:SetAttribute("BoostUntil", nil)
@@ -155,8 +161,16 @@ local function step(dt: number)
 					st.runSince = nil
 				end
 			end
+			-- fatigue: + while running / sprinting / pushing a heavy cart, - while resting
+			local load = player:GetAttribute("CartLoad") or 0
+			local gain = if moveMode == "Sprint" then 0.012 elseif moveMode == "Run" then 0.006 else 0
+			if player:GetAttribute("Pushing") and moving then
+				gain += 0.0008 * load
+			end
+			local rest = if not moving then 0.01 elseif st.mode == "Sneak" then 0.006 elseif moveMode == "Walk" then 0.002 else 0
+			st.fatigue = math.clamp(st.fatigue + (gain - rest) * dt, 0, 1)
 			if moveMode ~= "Sprint" and (st.mode ~= "Run" or st.exhausted or not moving) then
-				st.stamina = math.min(M.StaminaMax, st.stamina + M.StaminaRegen * dt * (if st.mode == "Sneak" then 1.3 else 1) * S.ClassService:Mod(player, "staminaRegen", 1) * S.UpgradeService:Mod("staminaRegen", 1) * regenBoost)
+				st.stamina = math.min(M.StaminaMax, st.stamina + M.StaminaRegen * dt * (if st.mode == "Sneak" then 1.3 else 1) * S.ClassService:Mod(player, "staminaRegen", 1) * S.UpgradeService:Mod("staminaRegen", 1) * regenBoost * (1 - 0.35 * st.fatigue))
 			end
 			if st.exhausted and st.stamina >= M.ExhaustedThreshold then
 				st.exhausted = false
@@ -178,6 +192,13 @@ local function step(dt: number)
 		end
 		if player:GetAttribute("MoveMode") ~= moveMode then
 			player:SetAttribute("MoveMode", moveMode)
+		end
+		if player:GetAttribute("Hidden") and inMatch then
+			st.fatigue = math.max(0, st.fatigue - 0.015 * dt) -- hiding is resting
+		end
+		local roundedFatigue = math.floor(st.fatigue * 20 + 0.5) / 20 -- replicate in 5% steps
+		if player:GetAttribute("Fatigue") ~= roundedFatigue then
+			player:SetAttribute("Fatigue", roundedFatigue)
 		end
 	end
 end

@@ -23,9 +23,18 @@ local selectedLabel: TextLabel
 local status: TextLabel
 local selected: { userId: number, name: string }? = nil
 
+local statusToken = 0
+-- temporary message: clears itself after a few seconds
 local function setStatus(text: string, ok: boolean)
 	status.Text = text
 	status.TextColor3 = if ok then C.Green else C.RedBright
+	statusToken += 1
+	local my = statusToken
+	task.delay(5, function()
+		if my == statusToken then
+			status.Text = ""
+		end
+	end)
 end
 
 local function render(players: { any })

@@ -6,8 +6,13 @@
 --   Now and then distant thunder with a short lightning flash (never during
 --   a blackout - it must not light up the store for free).
 -- Particles follow Settings > Graphics > Atmospheric effects and quality.
+-- Shift conditions (MatchState.Weather, ShiftDirector):
+--   Storm  heavy rain; the SERVER sends each thunderclap (it really muffles
+--          the crew's noise for a few seconds) - the random thunder is off
+--   Steam  a broken pipe: thick haze (EnvironmentController owns the fog)
 
 local Lighting = game:GetService("Lighting")
+local Net = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Util.Net)
 local RunService = game:GetService("RunService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
@@ -23,6 +28,14 @@ local rainEmitter: ParticleEmitter? = nil
 local rainSound: Sound? = nil
 local nextThunder = 0
 local rng = Random.new()
+
+-- pure: rain volume / particle multiplier for a weather state (unit-tested)
+function WeatherController.intensity(weather: string?): number
+	if weather == "Storm" then
+		return 1.8
+	end
+	return 1
+end
 
 -- pure: how much rain the listener hears (unit-tested)
 function WeatherController.rainLevel(position: Vector3): (boolean, number)
@@ -83,6 +96,11 @@ end
 
 function WeatherController:Start()
 	build()
+	Net.listen("MatchEvent", function(name)
+		if name == "Thunder" then
+			thunder()
+		end
+	end)
 	nextThunder = os.clock() + rng:NextNumber(40, 90)
 	local acc = 0
 	RunService.Heartbeat:Connect(function(dt)
@@ -94,6 +112,7 @@ function WeatherController:Start()
 		if rainPart then
 			rainPart.CFrame = CFrame.new(camera.CFrame.Position + Vector3.new(0, 45, 0))
 		end
+		local weather = if ClientState.inMatch() then ClientState.match("Weather") else "Clear"
 		acc += dt
 		if acc >= 0.5 then
 			acc = 0
@@ -103,15 +122,20 @@ function WeatherController:Start()
 				rainEmitter.Enabled = outside and quality.particles and settings.effects ~= false
 				rainEmitter.Rate = if settings.quality == "Ultra" then 600 elseif settings.quality == "High" then 400 else 200
 			end
-			if os.clock() >= nextThunder then
+			if rainEmitter and weather == "Storm" then
+				rainEmitter.Rate *= 1.8
+			end
+			-- in a STORM shift the server owns the thunder (gameplay effect)
+			if weather ~= "Storm" and os.clock() >= nextThunder then
 				nextThunder = os.clock() + rng:NextNumber(50, 120)
 				if ClientState.match("PowerOn") ~= false then
 					thunder()
 				end
 			end
 		end
+		local intensity = WeatherController.intensity(weather)
 		if rainSound then
-			rainSound.Volume += (0.5 * level - rainSound.Volume) * math.clamp(dt * 1.5, 0, 1)
+			rainSound.Volume += (0.5 * level * intensity - rainSound.Volume) * math.clamp(dt * 1.5, 0, 1)
 		end
 	end)
 end

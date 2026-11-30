@@ -230,6 +230,10 @@ local function updateFog(dt: number)
 		if ClientState.match("PowerOn") == false then
 			target += 0.06
 		end
+		-- STEAM LEAK shift condition: a thick haze cuts the view distance
+		if ClientState.match("Weather") == "Steam" then
+			target += 0.22
+		end
 	end
 	atmosphere.Density += (target - atmosphere.Density) * math.clamp(dt * 0.8, 0, 1)
 	-- colour grading is owned by LightingController

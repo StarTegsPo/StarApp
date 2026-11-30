@@ -31,6 +31,7 @@ local NoteUI = require(UI.Screens.NoteUI)
 local ShopUI = require(UI.Screens.ShopUI)
 local PromoUI = require(UI.Screens.PromoUI)
 local DeathScreen = require(UI.Screens.DeathScreen)
+local Notifications = require(UI.Notifications)
 
 local C = UIConfig.Colors
 local F = UIConfig.Fonts
@@ -240,6 +241,7 @@ function UIController:Start()
 	AdminUI.build(menuRoot)
 	AchievementsUI.build(menuRoot)
 	Transition.build(playerGui)
+	Notifications.build(playerGui, uiScale)
 
 	GameHUD.build(hudRoot)
 	GameHUD.connect()
@@ -314,8 +316,12 @@ function UIController:Start()
 
 	-- remotes
 	Net.listen("Notify", function(text, kind, duration)
-		if type(text) == "string" then
-			GameHUD.toast(text, kind, duration)
+		Notifications.push(text, kind, duration)
+	end)
+	-- team signals: a message + a marker in the world at the sender's spot
+	Net.listen("Signal", function(fromName, kind, position)
+		if type(fromName) == "string" and type(kind) == "string" then
+			GameHUD.showSignal(fromName, kind, if typeof(position) == "Vector3" then position else nil)
 		end
 	end)
 	Net.listen("LobbyUpdate", function(snapshot)
@@ -361,6 +367,22 @@ function UIController:Start()
 	ClientState.MatchChanged:Connect(function(attribute, value)
 		if attribute == "Phase" and value == "Day" then
 			ResultsUI.hide()
+		end
+		-- a shift ends / a new one starts: no message survives the transition
+		if attribute == "Phase" and (value == "Intro" or value == "Results" or value == "Victory" or value == "Defeat" or value == "Lobby") then
+			Notifications.clear()
+		end
+	end)
+	-- moving between main screens (menu, lobby, game, spectate) clears them too
+	local lastScreen = ClientState.get("screen")
+	ClientState.Changed:Connect(function(key, value)
+		if key == "screen" and value ~= lastScreen then
+			local wasMatch = lastScreen == "Game" or lastScreen == "Spectate"
+			local isMatch = value == "Game" or value == "Spectate"
+			if wasMatch ~= isMatch then
+				Notifications.clear()
+			end
+			lastScreen = value
 		end
 	end)
 

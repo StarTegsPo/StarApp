@@ -337,5 +337,15 @@ T.test("every Russian template keeps all values of its English source", function
 	end
 end)
 
+T.test("master spec texts: conditions, tasks, tools, 10+ values in one template", function()
+	T.eq(Locale.translate("STOCKTAKE", "ru"), "ПЕРЕУЧЁТ")
+	T.eq(Locale.translate("OPTIONAL TASK: CHECK THE SALES FLOOR", "ru"), "НЕОБЯЗАТЕЛЬНОЕ ЗАДАНИЕ: ПРОВЕРЬТЕ: ТОРГОВЫЙ ЗАЛ")
+	T.eq(Locale.translate("TONIGHT: NIGHT DELIVERY - Pallets were left in the aisles.", "ru"), "СЕГОДНЯ: НОЧНАЯ ПОСТАВКА — В проходах оставили паллеты.")
+	T.eq(Locale.translate("Bought: NOISE BOMB", "ru"), "Куплено: ШУМОВАЯ БОМБА")
+	local stats = string.format("Shifts played %d  ·  survived %d  ·  wins %d\nProducts %d  ·  times caught %d  ·  power restored %d\nHidden %d times  ·  notes %d / 12  ·  best day %d\nOptional tasks %d  ·  shifts with conditions %d  ·  team signals %d", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+	local ru = Locale.translate(stats, "ru")
+	T.ok(string.find(ru, "заданий 10", 1, true) and string.find(ru, "условиями 11", 1, true) and string.find(ru, "сигналов 12", 1, true), ru)
+end)
+
 local failures = T.summary()
 if failures > 0 then error("tests failed") end

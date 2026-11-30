@@ -48,6 +48,11 @@ local DEFAULTS = {
 	LightingState = "Normal",
 	Escape = false,
 	Tension = 0,
+	Conditions = "[]", -- JSON: today's shift conditions + incident (ShiftDirector)
+	Weather = "Clear", -- "Clear" | "Storm" | "Steam"
+	NoMusic = false,
+	Seed = 0,
+	SideTasks = "[]", -- JSON: optional tasks (SideTaskService)
 }
 
 function MatchState.folder(): Folder

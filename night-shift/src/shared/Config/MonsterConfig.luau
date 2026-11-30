@@ -116,6 +116,24 @@ MonsterConfig.Awareness = {
 	ThreatGain = 1.35,
 }
 
+-- How the creature classifies what it hears (SoundMemory). likelihood =
+-- how likely a PERSON made it (person-like sounds keep its full interest);
+-- habituate = repetitive / mechanical noises it gets used to when they repeat
+-- in the same area (a noise bomb thrown twice in a row works much less).
+MonsterConfig.SoundKinds = {
+	Movement = { class = "player", likelihood = 1, habituate = false }, -- steps
+	Body = { class = "player", likelihood = 1, habituate = false }, -- jump, land, scream
+	Interact = { class = "player", likelihood = 0.9, habituate = false }, -- breaker, repair
+	Hide = { class = "quiet", likelihood = 0.9, habituate = false }, -- locker door
+	Cart = { class = "mechanical", likelihood = 0.95, habituate = false }, -- crash: someone is pushing it
+	Drop = { class = "sharp", likelihood = 0.8, habituate = false },
+	Door = { class = "sharp", likelihood = 0.7, habituate = true },
+	Hazard = { class = "sharp", likelihood = 0.6, habituate = true }, -- glass, cans
+	Event = { class = "loud", likelihood = 0.35, habituate = true }, -- alarm, storage bangs
+	Mechanical = { class = "repetitive", likelihood = 0.25, habituate = true }, -- broken freezer
+	Decoy = { class = "repetitive", likelihood = 0.55, habituate = true }, -- noise bomb
+}
+
 MonsterConfig.Timing = {
 	ListenDuration = { 0.6, 1.4 },
 	IdleListenEvery = { 25, 45 }, -- random listening pauses during patrol
@@ -131,7 +149,7 @@ MonsterConfig.Timing = {
 	PathRecomputeDefault = 2.5,
 	StuckTime = 1.8,
 	MemoryDuration = 240,
-	MemorySize = 8,
+	MemorySize = 10,
 	ThinkRate = 0.1,
 }
 

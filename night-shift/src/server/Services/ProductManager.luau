@@ -99,6 +99,10 @@ function ProductManager:Deliver(productId: string, byPlayer: Player?): boolean
 	delivered[productId] = (delivered[productId] or 0) + 1
 	if byPlayer then
 		S.GameManager:RecordStat(byPlayer, "scanned", 1)
+		-- stock catalogue collection (server-side unlock, once)
+		if S.DataManager:Unlock(byPlayer, "prod_" .. productId) then
+			Net.fireClient("Notify", byPlayer, "New in your catalogue: " .. (if ProductConfig.ById[productId] then ProductConfig.ById[productId].displayName else productId), "reward", 3)
+		end
 	end
 	ProductManager:Publish()
 	return true

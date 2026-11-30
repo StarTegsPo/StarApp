@@ -33,7 +33,8 @@
 | `Alarm` | loop | alarm = huge noise that attracts it | seamless 2 s store alarm loop | 1 | EventManager / AudioController | встроенная заглушка `electronicpingshort.wav` | — |
 | `CanCrash` | sfx | can display knocked over = very loud noise | 1.2 s cascading tins | 1 | HazardManager | встроенная заглушка `impact_explosion_03.mp3` | — |
 | `CartBump` | sfx | cart hits a shelf = noise event | 0.5 s metal crash, 3 variations | 1 | CartManager | встроенная заглушка `action_jump_land.mp3` | — |
-| `CartRoll` | loop | cart wheels rolling (volume follows speed = noise) | seamless 2-4 s loop, squeaky wheels | 1 | EnvironmentController | встроенная заглушка `action_swim.mp3` | — |
+| `NoiseBomb` | sfx | noise bomb rattle (shift tool) = real sound event | 1 s wind-up alarm bell rattle in a tin can | 2 | ItemService | встроенная заглушка `electronicpingshort.wav` | — |
+| `CartRoll` | loop | cart wheels rolling (volume follows speed; the creature hears only crashes) | seamless 2-4 s loop, squeaky wheels | 1 | AudioController | встроенная заглушка `action_swim.mp3` | — |
 | `Damage` | sfx | a crew member was hit (3D, heard by others) | 0.6 s pained grunt | 1 | HealthManager | встроенная заглушка `uuhhh.mp3` | — |
 | `DamageLocal` | sfx | YOU were hit | 0.8 s muffled impact + ringing | 1 | AudioController | встроенная заглушка `impact_explosion_03.mp3` | — |
 | `DropItem` | sfx | product dropped = LOUD noise event | 0.5 s clatter, 3 variations | 1 | ProductManager | встроенная заглушка `action_jump_land.mp3` | — |

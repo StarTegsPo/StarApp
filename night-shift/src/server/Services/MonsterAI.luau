@@ -26,6 +26,7 @@ local AudioPlayer = require(Shared.Util.AudioPlayer)
 local MatchState = require(script.Parent.MatchState)
 local MonsterBuilder = require(script.Parent.Parent.World.MonsterBuilder)
 local MapLayout = require(Shared.Config.MapLayout)
+local SoundMemory = require(Shared.Util.SoundMemory)
 local B = MonsterConfig.Behaviour
 
 local MonsterAI = {}
@@ -83,6 +84,17 @@ local profile: { [string]: any } = MonsterConfig.Profiles.Standard
 local function pm(key: string): number
 	return profile[key] or 1
 end
+-- Nightmare's advanced director (DifficultyConfig.advanced): only set on the
+-- hardest mode, so every other mode is unaffected
+local function adv(key: string, default: number): number
+	local a = difficulty and difficulty.advanced
+	if a and type(a[key]) == "number" then
+		return a[key]
+	end
+	return default
+end
+-- classified, aging memory of everything it heard (Shared/Util/SoundMemory)
+local soundMemory = SoundMemory.new(MonsterConfig.SoundKinds, { size = T.MemorySize, duration = T.MemoryDuration })
 local suspect: { position: Vector3, untilTime: number, stepsUntil: number }? = nil
 local sectorVisited: { [string]: number } = {} -- patrol tour: last time it was in each sector
 local lastKnown: { [Player]: { position: Vector3, time: number } } = {} -- last HEARD position per player
@@ -190,6 +202,9 @@ local function sensitivity(): number
 	end
 	s *= MonsterConfig.Hearing.SelfNoise[state] or 1
 	s *= pm("hearing")
+	if S and S.ShiftDirector then
+		s *= S.ShiftDirector:Value("monsterHearing", 1) -- SILENT NIGHT / STEAM LEAK
+	end
 	return s
 end
 
@@ -456,16 +471,12 @@ local function pickPatrolGoal(): Vector3
 			end
 		end
 	end
-	-- 35%: revisit a remembered sound location
-	if #memory > 0 and rng:NextNumber() < 0.35 then
-		local fresh = {}
-		for _, m in memory do
-			if now() - m.time < T.MemoryDuration then
-				table.insert(fresh, m)
-			end
-		end
-		if #fresh > 0 then
-			local m = fresh[rng:NextInteger(1, #fresh)]
+	-- 35%: revisit the most promising remembered sound (confidence fades
+	-- with age; corners it already searched in vain are skipped)
+	soundMemory:decay(now())
+	if rng:NextNumber() < 0.35 then
+		local m = soundMemory:best(now())
+		if m then
 			local wp = nearestWaypoint(m.position)
 			if wp then
 				return wp
@@ -490,7 +501,7 @@ local function pickPatrolGoal(): Vector3
 		return (sectorVisited[a] or -math.huge) < (sectorVisited[b] or -math.huge)
 	end)
 	-- personality: some wander anywhere now and then (controlled randomness)
-	if rng:NextNumber() < (profile.wander or 0) then
+	if rng:NextNumber() < (profile.wander or 0) + adv("wander", 0) then
 		for _ = 1, 10 do
 			local wp = list[rng:NextInteger(1, #list)].position
 			if (wp - position).Magnitude >= P.MinDistance then
@@ -505,7 +516,7 @@ local function pickPatrolGoal(): Vector3
 			local options = bySector[key]
 			for _ = 1, 6 do
 				local wp = options[rng:NextInteger(1, #options)]
-				if (wp - position).Magnitude >= P.MinDistance then
+				if (wp - position).Magnitude >= P.MinDistance and not soundMemory:recentlyFailed(wp, now()) then
 					return wp
 				end
 			end
@@ -515,13 +526,17 @@ local function pickPatrolGoal(): Vector3
 end
 
 local function beginSearch(center: Vector3)
-	local points = {}
+	-- expanding rings around the guess, pushed ahead along the direction the
+	-- source was moving (only when it HEARD it move)
 	local count = rng:NextInteger(T.SearchPointCount[1], T.SearchPointCount[2])
-	for _ = 1, count do
-		local angle = rng:NextNumber(0, math.pi * 2)
-		local radius = rng:NextNumber(6, T.SearchRadius)
-		table.insert(points, center + Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius))
+	local direction: Vector3? = nil
+	for _, e in soundMemory.entries do
+		if e.direction and (e.position - center).Magnitude < 30 and now() - e.time < 12 then
+			direction = e.direction
+			break
+		end
 	end
+	local points = SoundMemory.searchPoints(center, count, T.SearchRadius * adv("searchRadius", 1), direction, rng)
 	-- hiding spots near the sound are suspicious
 	local spots = {}
 	local chance = (MonsterConfig.HideSpotCheckChance + MonsterConfig.HideSpotCheckChancePerDay * (day - 1) + (aggression() - 1) * 0.4) * pm("hideChecks")
@@ -538,7 +553,7 @@ local function beginSearch(center: Vector3)
 		center = center,
 		points = points,
 		index = 1,
-		endsAt = now() + rng:NextNumber(T.SearchDuration[1], T.SearchDuration[2]) * aggression() * pm("search"),
+		endsAt = now() + rng:NextNumber(T.SearchDuration[1], T.SearchDuration[2]) * aggression() * pm("search") * adv("searchDuration", 1),
 		hideSpots = spots,
 		checking = nil,
 		checkUntil = 0,
@@ -633,6 +648,9 @@ local function onNoise(event: any)
 	end
 	params.occluded = isOccluded(head.Position, event.position)
 	local strength = Hearing.strength(event.loudness, distance, params)
+	-- what kind of sound is it? person-like sounds keep its full interest,
+	-- repetitive / mechanical ones (a freezer, a second noise bomb) fade
+	strength *= soundMemory:interest(event.kind, event.position, t)
 	if strength < MonsterConfig.Hearing.MinStrength then
 		return
 	end
@@ -643,6 +661,7 @@ local function onNoise(event: any)
 	local heardAt = event.position + Vector3.new(math.cos(angle), 0, math.sin(angle)) * rng:NextNumber(0, errorScale)
 	event = { position = heardAt, loudness = event.loudness, source = event.source, kind = event.kind, time = event.time }
 	remember(event.position, strength)
+	soundMemory:add(event.position, strength, event.kind, event.source, t, errorScale)
 	if event.source then
 		lastKnown[event.source :: Player] = { position = event.position, time = t }
 	end
@@ -875,6 +894,8 @@ local function updateSearching()
 		return
 	end
 	if now() >= search.endsAt then
+		-- nothing found: remember the corner so it is not searched again soon
+		soundMemory:markFailed(search.center, now())
 		startReturn(nil)
 		return
 	end
@@ -1218,6 +1239,11 @@ function MonsterAI:Spawn(dayNumber: number, difficultyPreset: any, avoidPosition
 	end
 	-- reset brain
 	memory = {}
+	soundMemory = SoundMemory.new(MonsterConfig.SoundKinds, {
+		size = T.MemorySize,
+		duration = T.MemoryDuration * adv("memoryDuration", 1),
+		habituationStep = adv("habituation", 0.7), -- Nightmare: learns decoys faster
+	})
 	threat = {}
 	heat = {}
 	suspicious = {}
@@ -1318,6 +1344,12 @@ function MonsterAI:Debug(): any
 		chasing = chase ~= nil,
 		stuckFor = if active then now() - progressTime else 0,
 		profile = profileName,
+		memories = #soundMemory.entries,
+		failedSearches = #soundMemory.failed,
+		bestMemory = (function()
+			local b = soundMemory:best(now())
+			return if b then { position = b.position, level = soundMemory:level(b, now()), kind = b.kind } else nil
+		end)(),
 		target = if target then target.position else nil,
 		position = if root then root.Position else nil,
 		sectorsVisited = (function()

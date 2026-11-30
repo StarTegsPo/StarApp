@@ -40,6 +40,13 @@ local function redeem()
 	task.wait(1.5) -- matches the server rate limit; prevents spam
 	busy = false
 	Components.setDisabled(redeemButton, false)
+	-- the answer is a temporary message: it fades after a few seconds
+	local shown = result.Text
+	task.delay(4, function()
+		if result.Text == shown then
+			result.Text = ""
+		end
+	end)
 end
 
 function PromoUI.build(parent: Frame)

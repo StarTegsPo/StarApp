@@ -5,7 +5,7 @@
 
 local GameConfig = {}
 
-GameConfig.Version = "8.0.0"
+GameConfig.Version = "9.0.0"
 GameConfig.GameName = "NIGHT SHIFT"
 
 ----------------------------------------------------------------------
@@ -234,6 +234,9 @@ GameConfig.RateLimits = {
 	SelectClass = { rate = 1, burst = 4 },
 	VoteUpgrade = { rate = 2, burst = 5 },
 	SaveSettings = { rate = 0.5, burst = 3 },
+	UseItem = { rate = 1, burst = 2 },
+	TeamSignal = { rate = 0.5, burst = 2 },
+	ItemShop = { rate = 2, burst = 4 },
 }
 
 return GameConfig

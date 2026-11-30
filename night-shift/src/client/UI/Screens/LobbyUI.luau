@@ -7,6 +7,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local UIConfig = require(Shared.Config.UIConfig)
 local GameConfig = require(Shared.Config.GameConfig)
 local DifficultyConfig = require(Shared.Config.DifficultyConfig)
+local ShiftPrepUI = require(script.Parent.ShiftPrepUI)
 local ClassConfig = require(Shared.Config.ClassConfig)
 local Net = require(Shared.Util.Net)
 local AudioPlayer = require(Shared.Util.AudioPlayer)
@@ -39,6 +40,7 @@ local classInfo: TextLabel
 local statusLabel: TextLabel
 local isReady = false
 local lastSnapshot: any = nil
+local conditionsLabel: TextLabel
 local currentDifficulty = "Normal"
 local onCloseCallback: () -> () = function() end
 
@@ -200,7 +202,13 @@ local function buildRoomView()
 
 	-- your class (bought and equipped in the SHOP, not picked here)
 	Components.label({ Text = "YOUR CLASS", Font = F.Heading, TextSize = 13, TextColor3 = C.TextDim, Size = UDim2.new(1, -56, 0, 16), Position = UDim2.fromOffset(28, 404), Parent = roomView })
-	classInfo = Components.label({ Text = "", Font = F.Body, TextSize = 15, TextColor3 = C.White, Size = UDim2.new(1, -56, 0, 110), Position = UDim2.fromOffset(28, 424), Parent = roomView })
+	classInfo = Components.label({ Text = "", Font = F.Body, TextSize = 15, TextColor3 = C.White, Size = UDim2.new(0.6, -56, 0, 110), Position = UDim2.fromOffset(28, 424), Parent = roomView })
+	-- shift conditions (crew vote) - opens the SHIFT CONDITIONS screen
+	Components.label({ Text = "SHIFT CONDITIONS", Font = F.Heading, TextSize = 13, TextColor3 = C.TextDim, Size = UDim2.new(0.4, -36, 0, 16), Position = UDim2.new(0.6, 8, 0, 404), Parent = roomView })
+	conditionsLabel = Components.label({ Text = "", Font = F.Body, TextSize = 13, TextColor3 = C.Amber, Size = UDim2.new(0.4, -36, 0, 48), Position = UDim2.new(0.6, 8, 0, 424), Parent = roomView })
+	Components.button({ text = "CHOOSE CONDITIONS", size = UDim2.new(0.4, -36, 0, 44), position = UDim2.new(0.6, 8, 0, 478), textSize = 14, parent = roomView, onClick = function()
+		ShiftPrepUI.show()
+	end })
 
 	local buttons = create("Frame", { Size = UDim2.new(1, -56, 0, 54), Position = UDim2.new(0, 28, 1, -80), BackgroundTransparency = 1, Parent = roomView })
 	Components.list(10, Enum.FillDirection.Horizontal).Parent = buttons
@@ -226,6 +234,7 @@ function LobbyUI.build(parent: Frame, onClose: () -> ())
 	Components.backdrop(root, 0.45)
 	buildBrowser()
 	buildRoomView()
+	ShiftPrepUI.build(root)
 end
 
 ----------------------------------------------------------------------
@@ -308,6 +317,8 @@ local function renderRoom(room: any)
 			bar.BackgroundColor3 = C.PanelLight
 		end
 	end
+	conditionsLabel.Text = ShiftPrepUI.summary(room)
+	ShiftPrepUI.update(room)
 	isReady = me ~= nil and me.ready and not room.isHost
 	local myClass = ClassConfig.get(if me then me.class else "Universal")
 	classInfo.Text = string.format('<font color="#%s"><b>%s</b></font> - %s\n<font color="#6EAA6E">+ %s</font>\n<font color="#9A9AA0">Buy and equip classes in the SHOP (main menu).</font>', myClass.color:ToHex(), myClass.name, myClass.role, myClass.passive)
@@ -351,6 +362,7 @@ function LobbyUI.update(snapshot: any)
 			end
 		end
 	else
+		ShiftPrepUI.hide()
 		if root.Visible then
 			if roomView.Visible then
 				Components.hide(roomView, true)
@@ -391,6 +403,7 @@ function LobbyUI.show()
 end
 
 function LobbyUI.hide()
+	ShiftPrepUI.hide()
 	root.Visible = false
 	browser.Visible = false
 	roomView.Visible = false

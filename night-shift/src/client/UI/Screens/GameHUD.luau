@@ -10,6 +10,7 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local UIConfig = require(Shared.Config.UIConfig)
@@ -19,6 +20,7 @@ local GameConfig = require(Shared.Config.GameConfig)
 local Format = require(Shared.Util.Format)
 local AudioPlayer = require(Shared.Util.AudioPlayer)
 local Components = require(script.Parent.Parent.Components)
+local Notifications = require(script.Parent.Parent.Notifications)
 local ClientState = require(script.Parent.Parent.Parent.ClientState)
 
 local C = UIConfig.Colors
@@ -51,7 +53,6 @@ local batteryFill: Frame
 local batteryLabel: TextLabel
 local handSlots: { Frame } = {}
 local hintsLabel: TextLabel
-local toastHolder: Frame
 local banner: TextLabel
 local bannerSub: TextLabel
 local spectateBar: Frame
@@ -77,6 +78,11 @@ local previousHave: { [string]: number } = {}
 GameHUD.MobileContainer = nil :: Frame?
 GameHUD.PauseButton = nil :: TextButton?
 
+local sideTaskList: Frame
+local itemChip: Frame
+local itemLabel: TextLabel
+local markerFolder: Folder? = nil
+local taskMarkers: { [number]: Instance } = {}
 local displayedNoise = 0
 local lastLives = -1
 
@@ -146,6 +152,15 @@ function GameHUD.build(parent: Frame)
 	Components.padding(0, 12).Parent = objectiveCard
 	create("Frame", { Size = UDim2.new(0, 3, 1, -12), Position = UDim2.new(0, -8, 0, 6), BackgroundColor3 = C.RedBright, BorderSizePixel = 0, Parent = objectiveCard })
 	objectiveLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 14, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 34), TextWrapped = false, Parent = objectiveCard })
+	-- OPTIONAL TASKS (SideTaskService) under the objective -----------------
+	sideTaskList = create("Frame", { Name = "SideTasks", Size = UDim2.fromOffset(320, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.fromOffset(24, 252), BackgroundTransparency = 1, Parent = root })
+	local stl = Components.list(4, Enum.FillDirection.Vertical, Enum.HorizontalAlignment.Left)
+	stl.SortOrder = Enum.SortOrder.LayoutOrder
+	stl.Parent = sideTaskList
+	-- SHIFT TOOL (shapliki item) chip, bottom centre above the cart counter
+	itemChip = card({ Name = "ItemChip", Size = UDim2.fromOffset(0, 30), AutomaticSize = Enum.AutomaticSize.X, Position = UDim2.new(0.5, 0, 1, -152), AnchorPoint = Vector2.new(0.5, 1), Visible = false, Parent = root })
+	Components.padding(0, 12).Parent = itemChip
+	itemLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 13, TextColor3 = C.Amber, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 30), TextWrapped = false, Parent = itemChip })
 	-- class badge + Observer intel
 	classBadge = Components.label({ Text = "", Font = F.Heading, TextSize = 11, TextScaled = true, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = C.PanelLight, BackgroundTransparency = 0.2, Size = UDim2.fromOffset(96, 20), Position = UDim2.new(1, -106, 0, 12), Parent = dayCard })
 	create("UITextSizeConstraint", { MaxTextSize = 11, Parent = classBadge })
@@ -237,8 +252,6 @@ function GameHUD.build(parent: Frame)
 	hintsLabel = Components.label({ Text = "", Font = F.Body, TextSize = 13, TextColor3 = C.TextDim, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.fromOffset(420, 90), Position = UDim2.new(1, -24, 1, -24), AnchorPoint = Vector2.new(1, 1), TextYAlignment = Enum.TextYAlignment.Bottom, Parent = root })
 
 	-- TOASTS + BANNER -----------------------------------------------------
-	toastHolder = create("Frame", { Size = UDim2.fromOffset(520, 300), Position = UDim2.new(0.5, 0, 0, 70), AnchorPoint = Vector2.new(0.5, 0), BackgroundTransparency = 1, Parent = parent })
-	Components.list(6, Enum.FillDirection.Vertical, Enum.HorizontalAlignment.Center).Parent = toastHolder
 	banner = Components.label({ Text = "", Font = F.Title, TextSize = 46, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = C.RedBright, Size = UDim2.new(1, 0, 0, 60), Position = UDim2.fromScale(0, 0.24), TextTransparency = 1, Parent = root })
 	bannerSub = Components.label({ Text = "", Font = F.Body, TextSize = 18, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = C.White, Size = UDim2.new(1, 0, 0, 26), Position = UDim2.new(0, 0, 0.24, 62), TextTransparency = 1, Parent = root })
 
@@ -453,6 +466,146 @@ function GameHUD.updateObjective()
 	end
 end
 
+----------------------------------------------------------------------
+-- optional tasks / shift tool / team signals
+----------------------------------------------------------------------
+local function markers(): Folder
+	if markerFolder and markerFolder.Parent then
+		return markerFolder
+	end
+	local f = Instance.new("Folder")
+	f.Name = "NS_Markers"
+	f.Parent = workspace.CurrentCamera or workspace
+	markerFolder = f
+	return f
+end
+
+-- a billboard in the world at a position (local only)
+local function worldMarker(position: Vector3, text: string, color: Color3, lifetime: number?): Instance
+	local anchor = Instance.new("Part")
+	anchor.Name = "Marker"
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.new(0.2, 0.2, 0.2)
+	anchor.Position = position + Vector3.new(0, 4, 0)
+	local gui = create("BillboardGui", { Size = UDim2.fromOffset(150, 34), AlwaysOnTop = true, LightInfluence = 0, MaxDistance = 600, Parent = anchor })
+	local label = Components.label({ Text = text, Font = F.Heading, TextSize = 13, TextScaled = true, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = color, BackgroundColor3 = C.Background, BackgroundTransparency = 0.35, Size = UDim2.fromScale(1, 1), Parent = gui })
+	Components.corner(6).Parent = label
+	Components.stroke(color, 1, 0.3).Parent = label
+	anchor.Parent = markers()
+	if lifetime then
+		task.delay(lifetime, function()
+			if anchor.Parent then
+				Components.tween(label, UIConfig.Tween.Slow, { TextTransparency = 1, BackgroundTransparency = 1 })
+				task.wait(0.6)
+				anchor:Destroy()
+			end
+		end)
+	end
+	return anchor
+end
+
+function GameHUD.updateSideTasks()
+	if not sideTaskList then
+		return
+	end
+	local ok, list = pcall(function()
+		return HttpService:JSONDecode(ClientState.match("SideTasks") or "[]")
+	end)
+	if not ok or type(list) ~= "table" then
+		list = {}
+	end
+	for _, child in sideTaskList:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	local alive: { [number]: boolean } = {}
+	for i, t in list do
+		local row = card({ Size = UDim2.fromOffset(0, 26), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = i, Parent = sideTaskList })
+		Components.padding(0, 10).Parent = row
+		Components.label({
+			Text = (if t.done then "✓ " else "◆ ") .. tostring(t.title),
+			Font = F.Bold,
+			TextSize = 12,
+			TextColor3 = if t.done then C.Green else C.Amber,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 26),
+			TextWrapped = false,
+			Parent = row,
+		})
+		if not t.done then
+			alive[t.id] = true
+			if not taskMarkers[t.id] then
+				taskMarkers[t.id] = worldMarker(Vector3.new(t.x, t.y, t.z), "OPTIONAL TASK", C.Amber, nil)
+			end
+		end
+	end
+	for id, marker in taskMarkers do
+		if not alive[id] then
+			marker:Destroy()
+			taskMarkers[id] = nil
+		end
+	end
+end
+
+-- shift tool chip: count left and the shift limit
+function GameHUD.updateItems()
+	if not itemChip then
+		return
+	end
+	local ItemConfig = require(Shared.Config.ItemConfig)
+	local profile = ClientState.get("profile")
+	local items = profile and profile.items or {}
+	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	for _, id in ItemConfig.Order do
+		local def = ItemConfig.Items[id]
+		local count = items[id] or 0
+		if count > 0 and ClientState.inMatch() then
+			local used = player:GetAttribute("ItemUses_" .. id) or 0
+			itemChip.Visible = true
+			itemLabel.Text = string.format("%s ×%d  ·  %d/%d this shift  ·  %s", def.name, count, used, def.perShift, if touch then "ITEM" else "[G]")
+			itemLabel.TextColor3 = if used >= def.perShift then C.TextFaint else C.Amber
+			return
+		end
+	end
+	itemChip.Visible = false
+end
+
+local SIGNAL_STYLE = {
+	Danger = { "DANGER!", C.RedBright },
+	Found = { "FOUND IT", C.Green },
+	Help = { "NEED HELP", Color3.fromRGB(120, 190, 255) },
+	Done = { "DONE", C.White },
+}
+GameHUD.SignalStyle = SIGNAL_STYLE
+
+-- a crew member's signal: one message + a marker where they stood (6 s)
+function GameHUD.showSignal(fromName: string, kind: string, position: Vector3?)
+	local style = SIGNAL_STYLE[kind]
+	if not style then
+		return
+	end
+	Notifications.push(fromName .. ": " .. style[1], "team", 4)
+	if position then
+		worldMarker(position, fromName .. ": " .. style[1], style[2], 6)
+	end
+	AudioPlayer.play("UIClick", nil, 0.7, AudioPlayer.Groups.UI)
+end
+
+function GameHUD.clearMarkers()
+	for id, marker in taskMarkers do
+		marker:Destroy()
+		taskMarkers[id] = nil
+	end
+	if markerFolder then
+		markerFolder:ClearAllChildren()
+	end
+end
+
 function GameHUD.updateBreath()
 	local hidden = player:GetAttribute("Hidden") == true
 	breathCard.Visible = hidden
@@ -634,51 +787,11 @@ end
 ----------------------------------------------------------------------
 -- toasts / banner / spectating
 ----------------------------------------------------------------------
-local KIND_COLORS = {
-	info = C.White,
-	success = C.Green,
-	warning = C.Amber,
-	danger = C.RedBright,
-}
 
+-- every toast goes through the shared notification system (queue,
+-- priorities, auto-dismiss, clear on screen changes): UI/Notifications
 function GameHUD.toast(text: string, kind: string?, duration: number?)
-	if not toastHolder then
-		return
-	end
-	local color = KIND_COLORS[kind or "info"] or C.White
-	local toast = card({ Size = UDim2.fromOffset(0, 38), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 0.1, Parent = toastHolder })
-	Components.padding(0, 16).Parent = toast
-	local label = Components.label({ Text = text, Font = F.Bold, TextSize = 15, TextColor3 = color, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 38), TextWrapped = false, Parent = toast })
-	local accent = create("Frame", { Size = UDim2.new(0, 3, 1, -12), Position = UDim2.new(0, -10, 0, 6), BackgroundColor3 = color, BorderSizePixel = 0, Parent = toast })
-	local _ = accent
-	label.TextTransparency = 1
-	Components.tween(label, UIConfig.Tween.Normal, { TextTransparency = 0 })
-	if kind == "danger" then
-		AudioPlayer.play("UIError", nil, 0.7, AudioPlayer.Groups.UI)
-	end
-	-- keep at most 4 toasts
-	local count = 0
-	for _, child in toastHolder:GetChildren() do
-		if child:IsA("Frame") then
-			count += 1
-		end
-	end
-	if count > 4 then
-		for _, child in toastHolder:GetChildren() do
-			if child:IsA("Frame") and child ~= toast then
-				child:Destroy()
-				break
-			end
-		end
-	end
-	task.delay(duration or 3, function()
-		if toast.Parent then
-			Components.tween(label, UIConfig.Tween.Normal, { TextTransparency = 1 })
-			Components.tween(toast, UIConfig.Tween.Normal, { BackgroundTransparency = 1 })
-			task.wait(0.3)
-			toast:Destroy()
-		end
-	end)
+	Notifications.push(text, kind, duration)
 end
 
 function GameHUD.banner(text: string, sub: string?, color: Color3?)
@@ -727,7 +840,7 @@ function GameHUD.isVisible(): boolean
 end
 
 function GameHUD.connect()
-	ClientState.MatchChanged:Connect(function(attribute)
+	ClientState.MatchChanged:Connect(function(attribute, value)
 		if not root then
 			return
 		end
@@ -740,6 +853,13 @@ function GameHUD.connect()
 			GameHUD.updateList()
 		elseif attribute == "Objective" then
 			GameHUD.updateObjective()
+		elseif attribute == "SideTasks" then
+			GameHUD.updateSideTasks()
+		elseif attribute == "Phase" and value ~= "Day" then
+			if value ~= "Intro" then
+				GameHUD.clearMarkers()
+			end
+			GameHUD.updateItems()
 		elseif attribute == "Stage" or attribute == "EvacProgress" or attribute == "EvacOutside" then
 			GameHUD.updateEvacuation()
 			GameHUD.updateTimer()
@@ -753,6 +873,15 @@ function GameHUD.connect()
 	for _, attribute in { "Stamina", "Battery", "Flashlight", "MoveMode", "BoostUntil" } do
 		player:GetAttributeChangedSignal(attribute):Connect(GameHUD.updateStamina)
 	end
+	for _, id in require(Shared.Config.ItemConfig).Order do
+		player:GetAttributeChangedSignal("ItemUses_" .. id):Connect(GameHUD.updateItems)
+	end
+	player:GetAttributeChangedSignal("InMatch"):Connect(GameHUD.updateItems)
+	ClientState.Changed:Connect(function(key)
+		if key == "profile" then
+			GameHUD.updateItems()
+		end
+	end)
 	for _, attribute in { "Class", "Intel" } do
 		player:GetAttributeChangedSignal(attribute):Connect(GameHUD.updateClass)
 	end

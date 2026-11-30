@@ -41,6 +41,8 @@ export type DayResult = {
 	survivors: number,
 	players: { any },
 	frenzy: boolean,
+	sideTasks: number?, -- optional tasks the crew finished today
+	conditions: { string }?, -- conditions + incident active today
 }
 
 local function setStage(newStage: string)
@@ -166,8 +168,12 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 	local t0 = tension or 0
 	local mode = GameConfig.mode(modeId)
 	local dayConfig = mode.days[dayIndex]
-	local dayLength = math.floor(dayConfig.time * difficulty.timeMultiplier)
 	local players = S.GameManager:GetMatchPlayers()
+	-- shift conditions + today's incident (ShiftDirector) come first: quota,
+	-- time, lights and batteries below read their effects
+	S.ShiftDirector:BeginDay(dayIndex, difficulty)
+	local dayLength = math.floor(dayConfig.time * difficulty.timeMultiplier * S.ShiftDirector:Value("timeMultiplier", 1))
+	local extraQuota = math.max(0, math.floor(S.ShiftDirector:Value("extraQuota", 0)))
 
 	-- INTRO -------------------------------------------------------------
 	MatchState.set("Phase", "Intro")
@@ -189,7 +195,7 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 	S.HazardManager:ResetForDay()
 	S.HazardManager:SetWarehouseSealed(mode.sealWarehouse == true)
 	S.CartManager:SpawnForDay(#players)
-	S.ProductManager:StartDay(if mode.fixedQuota then dayConfig.quota else Quota.scaled(dayConfig.quota, difficulty.quotaMultiplier), mode.sealWarehouse == true)
+	S.ProductManager:StartDay((if mode.fixedQuota then dayConfig.quota else Quota.scaled(dayConfig.quota, difficulty.quotaMultiplier)) + extraQuota, mode.sealWarehouse == true)
 	-- the shown quota is ALWAYS the real requirement (ProductManager may swap
 	-- product types to guarantee placement, never lower the count silently)
 	local quota = S.ProductManager:QuotaTotal()
@@ -197,12 +203,14 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 	if #spawnProblems > 0 then
 		warn("[RoundManager] product placement problems: " .. table.concat(spawnProblems, "; "))
 	end
-	local batteries = GameConfig.BatteriesPerDay * (difficulty.batteryMultiplier or 1) + S.UpgradeService:Mod("extraBatteries", 0)
+	local batteries = GameConfig.BatteriesPerDay * (difficulty.batteryMultiplier or 1) * S.ShiftDirector:Value("batteries", 1) + S.UpgradeService:Mod("extraBatteries", 0)
 	S.FlashlightManager:SpawnBatteries(math.max(1, math.floor(batteries + 0.5)))
 	S.PickupService:SpawnForDay(difficulty.batteryMultiplier or 1)
 	S.HidingManager:SetAvailableFraction(math.min(1, (difficulty.hideSpotFraction or 1) + S.UpgradeService:Mod("hideSpots", 0)))
 	S.NoteManager:SpawnForDay(players)
 	S.EventManager:StartDay(dayIndex, dayConfig, dayLength, difficulty, t0, mode)
+	S.ShiftDirector:ApplyWorld(dayIndex) -- validated layout variation / incident props
+	S.ItemService:ResetShift()
 
 	local subtitle = string.format("Collect %d products · %s", quota, difficulty.displayName)
 	Net.fireClients("Transition", players, string.format("SHIFT %d / %d", dayIndex, #mode.days), subtitle, GameConfig.IntroSeconds)
@@ -229,6 +237,8 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 		end
 	end
 	S.EventManager:Broadcast("DayStart", { day = dayIndex })
+	S.ShiftDirector:StartDay(players)
+	S.SideTaskService:StartDay(dayIndex)
 	local started = os.clock()
 	local stageStarted = started
 	if mode.phased then
@@ -360,6 +370,11 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 	S.MonsterAI:Despawn()
 	S.EventManager:StopDay()
 	S.HidingManager:ExitAll()
+	local sideTasks = S.SideTaskService:CompletedCount()
+	local conditionsToday = S.ShiftDirector:GetToday()
+	S.SideTaskService:EndDay()
+	S.ShiftDirector:EndDay()
+	S.ItemService:ResetShift()
 	local playerStats = {}
 	local totalLivesLost = 0
 	local survivors = 0
@@ -398,6 +413,8 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 		survivors = survivors,
 		players = playerStats,
 		frenzy = frenzy,
+		sideTasks = sideTasks,
+		conditions = conditionsToday,
 	}
 end
 

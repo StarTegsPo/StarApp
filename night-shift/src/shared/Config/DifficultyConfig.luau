@@ -20,6 +20,16 @@ export type Difficulty = {
 	extraBrokenLights: number, -- added to each day's broken light fraction
 	calmMultiplier: number, -- Chapter 1: length of Preparation / Shopping / Tension
 	huntGraceSeconds: number, -- Chapter 1: seconds between the blackout and the creature hunting
+	-- NIGHTMARE ONLY: the advanced director. Smarter, never unfair: it still
+	-- only knows what it heard (no wall-hacks, no teleports).
+	advanced: {
+		searchDuration: number, -- longer searches
+		searchRadius: number, -- wider search rings
+		memoryDuration: number, -- remembers longer
+		wander: number, -- added chance of an unpredictable patrol route
+		habituation: number, -- learns decoys faster (lower = faster)
+		incidentEveryDay: boolean, -- a shift incident every day
+	}?,
 }
 
 local DifficultyConfig = {}
@@ -106,6 +116,14 @@ DifficultyConfig.Presets = {
 		extraBrokenLights = 0.12,
 		calmMultiplier = 0.7,
 		huntGraceSeconds = 2,
+		advanced = {
+			searchDuration = 1.35,
+			searchRadius = 1.25,
+			memoryDuration = 1.5,
+			wander = 0.12,
+			habituation = 0.55,
+			incidentEveryDay = true,
+		},
 	},
 } :: { [string]: Difficulty }
 

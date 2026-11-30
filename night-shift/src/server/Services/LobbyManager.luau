@@ -18,6 +18,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local GameConfig = require(Shared.Config.GameConfig)
 local DifficultyConfig = require(Shared.Config.DifficultyConfig)
 local RoomLogic = require(Shared.Util.RoomLogic)
+local ShiftConditions = require(Shared.Config.ShiftConditions)
 local Net = require(Shared.Util.Net)
 
 local LobbyManager = {}
@@ -89,6 +90,23 @@ local function memberInfo(room: RoomLogic.Room)
 	return members
 end
 
+-- shift-condition votes: votes[roomId][player] = { [conditionId] = true }
+-- The result is resolved by ShiftConditions.resolve (deterministic), so the
+-- whole crew always sees the same, compatible set of conditions.
+local votes: { [string]: { [Player]: { [string]: boolean } } } = {}
+
+local function conditionsFor(room: RoomLogic.Room): ({ string }, { [string]: number })
+	local roomVotes = votes[room.id] or {}
+	-- only current members count
+	local valid = {}
+	for player, ballot in roomVotes do
+		if table.find(room.members, player) then
+			valid[player] = ballot
+		end
+	end
+	return ShiftConditions.resolve(valid, #room.members)
+end
+
 local function roomSummary(room: RoomLogic.Room)
 	return {
 		id = room.id,
@@ -117,6 +135,10 @@ local function snapshotFor(player: Player)
 		myRoom.isHost = mine.host == player
 		myRoom.queued = table.find(queue, mine) ~= nil
 		myRoom.canStart = (registry:canStart(player, GameConfig.MinPlayersToStart))
+		local active, counts = conditionsFor(mine)
+		myRoom.conditions = active
+		myRoom.conditionVotes = counts
+		myRoom.myVotes = table.clone((votes[mine.id] or {})[player] or {})
 	end
 	return {
 		rooms = rooms,
@@ -181,7 +203,7 @@ local function launch(room: RoomLogic.Room)
 		end
 		local options = Instance.new("TeleportOptions")
 		options.ShouldReserveServer = true
-		options:SetTeleportData({ difficulty = room.difficulty, mode = room.mode, expected = expected, roomCode = room.code })
+		options:SetTeleportData({ difficulty = room.difficulty, mode = room.mode, expected = expected, roomCode = room.code, conditions = (conditionsFor(room)) })
 		local result: any = nil
 		local ok, err = pcall(function()
 			result = TeleportService:TeleportAsync(gamePlaceId(), members, options)
@@ -236,6 +258,8 @@ local function launch(room: RoomLogic.Room)
 	registry:setStatus(room, "Launching")
 	local difficulty = room.difficulty
 	local modeId = room.mode
+	local conditions = (conditionsFor(room))
+	votes[room.id] = nil
 	registry:dissolve(room)
 	local index = table.find(queue, room)
 	if index then
@@ -244,7 +268,7 @@ local function launch(room: RoomLogic.Room)
 	broadcast()
 	Net.fireClients("Transition", members, "CLOCKING IN", "Your shift is about to begin...", 3)
 	task.wait(1.4)
-	if not S.GameManager:StartMatch(members, difficulty, modeId) then
+	if not S.GameManager:StartMatch(members, difficulty, modeId, conditions) then
 		for _, member in members do
 			notify(member, "Could not start the shift.", "danger")
 			S.GameManager:SendToLobby(member)
@@ -335,8 +359,44 @@ handlers.QuickPlay = function(player, _payload)
 	end
 end
 
+-- vote for / against a shift condition (pre-shift screen)
+handlers.Vote = function(player, payload)
+	if type(payload) ~= "table" or not ShiftConditions.isVotable(payload.condition) then
+		return
+	end
+	local room = registry:roomOf(player)
+	if not room or room.status ~= "Open" then
+		notify(player, "Conditions can't be changed now", "danger")
+		return
+	end
+	votes[room.id] = votes[room.id] or {}
+	local ballot = votes[room.id][player] or {}
+	-- one ballot holds at most MaxVoted conditions
+	if payload.on == true then
+		local count = 0
+		for _, on in ballot do
+			if on then
+				count += 1
+			end
+		end
+		if count >= ShiftConditions.MaxVoted and not ballot[payload.condition] then
+			notify(player, "You can vote for " .. ShiftConditions.MaxVoted .. " conditions at most", "info")
+			return
+		end
+		ballot[payload.condition] = true
+	else
+		ballot[payload.condition] = nil
+	end
+	votes[room.id][player] = ballot
+	cancelCountdown(room) -- the conditions changed: everyone sees it before starting
+	broadcast()
+end
+
 handlers.Leave = function(player, _payload)
 	local room = registry:roomOf(player)
+	if room and votes[room.id] then
+		votes[room.id][player] = nil
+	end
 	if room and room.status == "Launching" then
 		return
 	end
@@ -346,6 +406,9 @@ handlers.Leave = function(player, _payload)
 	end
 	Net.fireClient("Countdown", player, -1) -- the leaver's screen clears too
 	local left, disbanded = registry:leave(player)
+	if left and disbanded then
+		votes[left.id] = nil
+	end
 	if left then
 		local queueIndex = table.find(queue, left)
 		if disbanded and queueIndex then
@@ -558,6 +621,9 @@ function LobbyManager:Start()
 	end)
 	Players.PlayerRemoving:Connect(function(player)
 		lastNotice[player] = nil
+		for _, roomVotes in votes do
+			roomVotes[player] = nil
+		end
 		local room, disbanded = registry:leave(player)
 		if room then
 			if disbanded then

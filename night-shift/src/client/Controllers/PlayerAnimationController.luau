@@ -166,7 +166,7 @@ local function update(dt: number)
 	local overlay, weight = Config.overlay({
 		fear = ClientState.get("fear") or 0,
 		stamina = player:GetAttribute("Stamina") or 100,
-		exhausted = mode == "Exhausted",
+		exhausted = mode == "Exhausted" or ((player:GetAttribute("Fatigue") :: number?) or 0) >= 0.75,
 		hidden = player:GetAttribute("Hidden") == true,
 	})
 	if overlay ~= currentOverlay then

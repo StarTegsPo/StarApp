@@ -9,10 +9,11 @@
 --   4  + per-category audio settings, highlight setting; schema stored as `schema`
 --   5  classes are shop items: the class a player already picked is kept (granted)
 --   6  achievements, daily tasks, new stats (powerRestored, hides, chipsEaten, notesFound)
+--   7  shapliki (shift currency), shift tools, reward log, shift history, collections, new stats
 
 local ProfileSchema = {}
 
-ProfileSchema.Current = 6
+ProfileSchema.Current = 7
 
 local function setDefault(t: any, k: string, v: any)
 	if t[k] == nil then
@@ -70,6 +71,22 @@ local STEPS: { [number]: (any) -> () } = {
 		setDefault(p.stats, "notesFound", found)
 		setDefault(p, "achievements", {})
 		setDefault(p, "daily", {})
+	end,
+	[6] = function(p)
+		setDefault(p, "shapliki", 0)
+		setDefault(p, "totalShapliki", 0)
+		setDefault(p, "items", {})
+		setDefault(p, "rewardLog", {})
+		setDefault(p, "history", {})
+		setDefault(p, "collections", {})
+		p.stats = p.stats or {}
+		for _, key in { "sideTasks", "conditionShifts", "noiseBombs", "signalsSent" } do
+			setDefault(p.stats, key, 0)
+		end
+		-- collections start from what the player already found
+		for noteId in p.notes or {} do
+			p.collections["note_" .. tostring(noteId)] = true
+		end
 	end,
 }
 

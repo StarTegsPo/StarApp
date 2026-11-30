@@ -127,7 +127,8 @@ local function tick(dt: number)
 			end
 		end
 		if gain > 0.01 then
-			for _, note in MusicPatterns.notesAt(pattern, step) do
+			local tension = math.max(ClientState.get("fear") or 0, ClientState.get("danger") or 0)
+			for _, note in MusicPatterns.notesAt(pattern, step, tension) do
 				playNote(note[1], note[2], note[3])
 			end
 		end

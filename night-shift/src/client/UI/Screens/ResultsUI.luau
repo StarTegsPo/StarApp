@@ -10,6 +10,8 @@ local Format = require(Shared.Util.Format)
 local AudioPlayer = require(Shared.Util.AudioPlayer)
 local Components = require(script.Parent.Parent.Components)
 local Net = require(Shared.Util.Net)
+local Locale = require(Shared.Util.Locale)
+local ClientState = require(script.Parent.Parent.Parent.ClientState)
 
 local C = UIConfig.Colors
 local F = UIConfig.Fonts
@@ -27,6 +29,8 @@ local rewardLabel: TextLabel
 local footerLabel: TextLabel
 local countdownToken = 0
 local upgradeRow: Frame
+local infoLabel: TextLabel
+local breakdownLabel: TextLabel
 
 local function statCard(parent: Instance, label: string, value: string, order: number)
 	local cardFrame = create("Frame", { Size = UDim2.fromOffset(160, 80), BackgroundColor3 = C.Background, BorderSizePixel = 0, LayoutOrder = order, Parent = parent })
@@ -44,17 +48,19 @@ end
 function ResultsUI.build(parent: Frame)
 	root = create("Frame", { Name = "ResultsUI", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 8, Parent = parent })
 	Components.backdrop(root, 0.15)
-	panel = Components.panel({ Size = UDim2.fromOffset(780, 690), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), Parent = root })
+	panel = Components.panel({ Size = UDim2.fromOffset(780, 730), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), Parent = root })
 	titleLabel = Components.label({ Text = "", Font = F.Title, TextSize = 58, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 70), Position = UDim2.fromOffset(0, 26), Parent = panel })
 	subtitleLabel = Components.label({ Text = "", Font = F.Body, TextSize = 16, TextColor3 = C.TextDim, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, -60, 0, 24), Position = UDim2.fromOffset(30, 96), Parent = panel })
+	infoLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 12, TextColor3 = C.Amber, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, -60, 0, 16), Position = UDim2.fromOffset(30, 120), Parent = panel })
 	statsRow = create("Frame", { Size = UDim2.new(1, -60, 0, 80), Position = UDim2.fromOffset(30, 140), BackgroundTransparency = 1, Parent = panel })
 	Components.list(14, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Center).Parent = statsRow
 	Components.label({ Text = "CREW", Font = F.Heading, TextSize = 13, TextColor3 = C.TextDim, Size = UDim2.new(1, -60, 0, 18), Position = UDim2.fromOffset(30, 240), Parent = panel })
 	playersFrame = create("Frame", { Size = UDim2.new(1, -60, 0, 220), Position = UDim2.fromOffset(30, 262), BackgroundTransparency = 1, Parent = panel })
 	Components.list(3).Parent = playersFrame
 	-- team upgrade vote (between shifts)
-	upgradeRow = create("Frame", { Size = UDim2.new(1, -60, 0, 90), Position = UDim2.new(0, 30, 1, -184), BackgroundTransparency = 1, Parent = panel })
+	upgradeRow = create("Frame", { Size = UDim2.new(1, -60, 0, 90), Position = UDim2.new(0, 30, 1, -214), BackgroundTransparency = 1, Parent = panel })
 	Components.list(10, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Center).Parent = upgradeRow
+	breakdownLabel = Components.label({ Text = "", Font = F.Body, TextSize = 12, TextColor3 = C.TextDim, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, -40, 0, 18), Position = UDim2.new(0, 20, 1, -110), Parent = panel })
 	rewardLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 18, TextColor3 = C.Amber, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 26), Position = UDim2.new(0, 0, 1, -82), Parent = panel })
 	footerLabel = Components.label({ Text = "", Font = F.Body, TextSize = 14, TextColor3 = C.TextDim, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 22), Position = UDim2.new(0, 0, 1, -48), Parent = panel })
 end
@@ -139,8 +145,67 @@ function ResultsUI.show(payload: any)
 		local _ = desc
 	end
 	upgradeRow.Visible = payload.upgrades ~= nil and #payload.upgrades > 0
-	local myReward = payload.tokens and payload.tokens[tostring(Players.LocalPlayer.UserId)]
-	rewardLabel.Text = if myReward and myReward > 0 then string.format("+%d NIGHT TOKENS", myReward) else ""
+	-- optional tasks + conditions of the shift
+	local info = {}
+	if (payload.sideTasks or 0) > 0 then
+		table.insert(info, string.format("Optional tasks done: %d", payload.sideTasks))
+	end
+	if payload.conditions and #payload.conditions > 0 then
+		local ShiftConditions = require(Shared.Config.ShiftConditions)
+		local names = {}
+		for _, id in payload.conditions do
+			local c = ShiftConditions.get(id)
+			if c then
+				table.insert(names, Locale.translate(c.name, ClientState.get("language")))
+			end
+		end
+		table.insert(info, "Conditions: " .. table.concat(names, " + "))
+	end
+	infoLabel.Text = table.concat(info, "   ·   ")
+	-- rewards: tokens + SHAPLIKI (counted up), breakdown, new balance
+	local me = tostring(Players.LocalPlayer.UserId)
+	local myReward = payload.tokens and payload.tokens[me]
+	local shap = payload.shapliki and payload.shapliki[me]
+	local earned = if shap then shap.total or 0 else 0
+	if kind ~= "Day" and payload.runShapliki then
+		earned = payload.runShapliki[me] or earned
+	end
+	local balance = payload.balances and payload.balances[me]
+	local lines = {}
+	for _, line in (shap and shap.lines) or {} do
+		local label = Locale.translate(tostring(line[1]), ClientState.get("language"))
+		table.insert(lines, string.format("%s %s%d", label, if line[2] >= 0 then "+" else "", line[2]))
+	end
+	breakdownLabel.Text = table.concat(lines, "  ·  ")
+	local tokensText = if myReward and myReward > 0 then string.format("+%d NIGHT TOKENS", myReward) else ""
+	local function rewardText(n: number): string
+		local parts = {}
+		if tokensText ~= "" then
+			table.insert(parts, tokensText)
+		end
+		if earned > 0 then
+			table.insert(parts, string.format("+%d SHAPLIKI%s", n, if balance then string.format("  (balance %d)", balance) else ""))
+		end
+		return table.concat(parts, "   ·   ")
+	end
+	rewardLabel.Text = rewardText(0)
+	if earned > 0 then
+		task.spawn(function()
+			task.wait(0.6)
+			local steps = 20
+			for i = 1, steps do
+				if not root.Visible then
+					return
+				end
+				rewardLabel.Text = rewardText(math.floor(earned * i / steps + 0.5))
+				if i % 4 == 0 then
+					AudioPlayer.play("UIClick", nil, 0.4, AudioPlayer.Groups.UI)
+				end
+				task.wait(0.035)
+			end
+			rewardLabel.Text = rewardText(earned)
+		end)
+	end
 	root.Visible = true
 	Components.show(panel, 40)
 	countdownToken += 1

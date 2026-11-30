@@ -13,6 +13,8 @@ local ShopConfig = require(Shared.Config.ShopConfig)
 local ClassConfig = require(Shared.Config.ClassConfig)
 local Net = require(Shared.Util.Net)
 local Components = require(script.Parent.Parent.Components)
+local Notifications = require(script.Parent.Parent.Notifications)
+local ItemConfig = require(Shared.Config.ItemConfig)
 
 local C = UIConfig.Colors
 local F = UIConfig.Fonts
@@ -35,7 +37,23 @@ local mode = "Shop" -- Shop | Inventory
 local modeButtons: { [string]: TextButton } = {}
 local tabButtons: { [string]: TextButton } = {}
 
-local TABS = { { "Class", "CLASSES" }, { "Flashlight", "FLASHLIGHT BEAMS" }, { "Badge", "BADGES" } }
+local TABS = { { "Class", "CLASSES" }, { "Tools", "SHIFT TOOLS" }, { "Flashlight", "BEAMS" }, { "Badge", "BADGES" } }
+local DEFAULT_STATUS = "Classes give advantages only. Cosmetics never change gameplay. Tools cost SHAPLIKI."
+local statusToken = 0
+
+-- the status line is a temporary message too: it goes back to the hint
+local function setStatus(text: string, ok: boolean)
+	status.Text = text
+	status.TextColor3 = if ok then C.Green else C.RedBright
+	statusToken += 1
+	local my = statusToken
+	task.delay(4, function()
+		if my == statusToken and status then
+			status.Text = DEFAULT_STATUS
+			status.TextColor3 = C.TextDim
+		end
+	end)
+end
 
 local function owns(item: ShopConfig.Item): boolean
 	local inventory = profile and profile.inventory or {}
@@ -57,8 +75,7 @@ end
 local function act(item: ShopConfig.Item)
 	local result = Net.invoke("ShopAction", if owns(item) then "Equip" else "Buy", item.id)
 	if type(result) == "table" then
-		status.Text = result.message
-		status.TextColor3 = if result.ok then C.Green else C.RedBright
+		setStatus(tostring(result.message), result.ok == true)
 	end
 end
 
@@ -133,13 +150,79 @@ local function itemCard(item: ShopConfig.Item, order: number)
 	actionButton(item, UDim2.new(1, -24, 0, 28), UDim2.new(0, 12, 1, -34), nil, cell)
 end
 
-local function render()
+----------------------------------------------------------------------
+-- SHIFT TOOLS (shapliki): purchase with a confirmation step
+----------------------------------------------------------------------
+local busy = false
+local render: () -> ()
+
+local function confirmBuy(def: ItemConfig.Item)
+	for _, child in detailsBody:GetChildren() do
+		if not child:IsA("UIListLayout") then
+			child:Destroy()
+		end
+	end
+	local have = profile and profile.shapliki or 0
+	local owned = (profile and profile.items and profile.items[def.id]) or 0
+	Components.label({ Text = "BUY " .. def.name .. "?", Font = F.Title, TextSize = 34, TextColor3 = def.color, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = 1, Parent = detailsBody })
+	Components.label({ Text = def.description, Font = F.Body, TextSize = 16, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2, Parent = detailsBody })
+	Components.label({ Text = string.format("Use: %d per shift  ·  %d s between uses  ·  you can carry %d", def.perShift, def.cooldown, def.maxOwned), Font = F.Bold, TextSize = 14, TextColor3 = C.TextDim, Size = UDim2.new(1, 0, 0, 24), LayoutOrder = 3, Parent = detailsBody })
+	Components.label({ Text = string.format("PRICE %d SHAPLIKI  ·  balance %d → %d  ·  owned %d → %d", def.cost, have, have - def.cost, owned, owned + 1), Font = F.Mono, TextSize = 15, TextColor3 = C.Amber, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 4, Parent = detailsBody })
+	local holder = create("Frame", { Size = UDim2.new(1, 0, 0, 50), BackgroundTransparency = 1, LayoutOrder = 5, Parent = detailsBody })
+	local confirm = Components.button({ text = "CONFIRM", style = "primary", size = UDim2.fromOffset(200, 46), position = UDim2.fromOffset(0, 0), parent = holder, onClick = function()
+		if busy then
+			return
+		end
+		busy = true -- no double purchase from a double tap
+		local result = Net.invoke("ItemShop", "Buy", def.id)
+		busy = false
+		if type(result) == "table" then
+			setStatus(tostring(result.message), result.ok == true)
+			if result.ok then
+				Notifications.push(tostring(result.message), "purchase", 3)
+			end
+		end
+		Components.hide(details)
+		render()
+	end })
+	Components.setDisabled(confirm, have < def.cost or owned >= def.maxOwned)
+	Components.button({ text = "CANCEL", style = "ghost", size = UDim2.fromOffset(160, 46), position = UDim2.fromOffset(214, 0), parent = holder, onClick = function()
+		Components.hide(details)
+	end })
+	details.Visible = true
+	Components.show(details, 20)
+end
+
+local function toolCard(def: ItemConfig.Item, order: number)
+	local owned = (profile and profile.items and profile.items[def.id]) or 0
+	local have = profile and profile.shapliki or 0
+	local cell = create("Frame", { Size = UDim2.new(1, 0, 0, 132), BackgroundColor3 = C.Background, BorderSizePixel = 0, LayoutOrder = order, Parent = grid })
+	Components.corner(6).Parent = cell
+	Components.stroke(C.Stroke, 1, 0.4).Parent = cell
+	-- the icon: drawn, no image asset
+	local icon = create("Frame", { Size = UDim2.fromOffset(72, 72), Position = UDim2.fromOffset(14, 14), BackgroundColor3 = C.PanelLight, BorderSizePixel = 0, Parent = cell })
+	Components.corner(36).Parent = icon
+	Components.stroke(def.color, 2, 0).Parent = icon
+	Components.label({ Text = def.glyph, Font = F.Heading, TextSize = 18, TextColor3 = def.color, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = icon })
+	Components.label({ Text = def.name, Font = F.Title, TextSize = 22, TextColor3 = def.color, Size = UDim2.new(1, -310, 0, 26), Position = UDim2.fromOffset(100, 12), Parent = cell })
+	Components.label({ Text = def.description, Font = F.Body, TextSize = 13, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Size = UDim2.new(1, -310, 0, 80), Position = UDim2.fromOffset(100, 42), Parent = cell })
+	Components.label({ Text = string.format("OWNED %d / %d", owned, def.maxOwned), Font = F.Mono, TextSize = 13, TextColor3 = C.TextDim, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.fromOffset(180, 18), Position = UDim2.new(1, -194, 0, 64), Parent = cell })
+	if mode == "Shop" then
+		local b = Components.button({ text = string.format("BUY · %d SHAPLIKI", def.cost), style = "primary", size = UDim2.fromOffset(180, 40), position = UDim2.new(1, -14, 0, 16), anchor = Vector2.new(1, 0), textSize = 13, parent = cell, onClick = function()
+			confirmBuy(def)
+		end })
+		Components.setDisabled(b, owned >= def.maxOwned or have < def.cost)
+	end
+	Components.label({ Text = "In a shift: [G] / ITEM button", Font = F.Body, TextSize = 12, TextColor3 = C.TextFaint, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.fromOffset(180, 16), Position = UDim2.new(1, -194, 1, -30), Parent = cell })
+end
+
+function render()
 	for _, child in grid:GetChildren() do
 		if child:IsA("Frame") then
 			child:Destroy()
 		end
 	end
-	balance.Text = string.format("%d NIGHT TOKENS", profile and profile.tokens or 0)
+	balance.Text = string.format("%d NIGHT TOKENS  ·  %d SHAPLIKI", profile and profile.tokens or 0, profile and profile.shapliki or 0)
 	local xp = profile and profile.xp or 0
 	local level = ShopConfig.levelFor(xp)
 	levelLabel.Text = string.format("LEVEL %d  ·  %d XP", level, xp)
@@ -158,10 +241,20 @@ local function render()
 		end
 	end
 	-- class cards are full width, cosmetics two per row
-	gridLayout.CellSize = if tab == "Class" then UDim2.new(1, 0, 0, 132) else UDim2.new(0.5, -6, 0, 100)
+	gridLayout.CellSize = if tab == "Class" or tab == "Tools" then UDim2.new(1, 0, 0, 132) else UDim2.new(0.5, -6, 0, 100)
 	local shown = 0
+	if tab == "Tools" then
+		for i, id in ItemConfig.Order do
+			local def = ItemConfig.Items[id]
+			local owned = (profile and profile.items and profile.items[id]) or 0
+			if mode == "Shop" or owned > 0 then
+				shown += 1
+				toolCard(def, i)
+			end
+		end
+	end
 	for i, item in ShopConfig.Items do
-		if item.kind ~= tab or (mode == "Inventory" and not owns(item)) then
+		if tab == "Tools" or item.kind ~= tab or (mode == "Inventory" and not owns(item)) then
 			continue
 		end
 		shown += 1
@@ -197,14 +290,14 @@ function ShopUI.build(parent: Frame)
 	local tabs = create("Frame", { Size = UDim2.new(1, -48, 0, 34), Position = UDim2.fromOffset(24, 138), BackgroundTransparency = 1, Parent = panel })
 	Components.list(8, Enum.FillDirection.Horizontal).Parent = tabs
 	for i, entry in TABS do
-		tabButtons[entry[1]] = Components.button({ text = entry[2], size = UDim2.fromOffset(190, 32), textSize = 13, layoutOrder = i, parent = tabs, onClick = function()
+		tabButtons[entry[1]] = Components.button({ text = entry[2], size = UDim2.fromOffset(152, 32), textSize = 13, layoutOrder = i, parent = tabs, onClick = function()
 			tab = entry[1]
 			render()
 		end })
 	end
 	grid = create("ScrollingFrame", { Size = UDim2.new(1, -48, 1, -262), Position = UDim2.fromOffset(24, 182), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageColor3 = C.Red, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = panel })
 	gridLayout = create("UIGridLayout", { CellSize = UDim2.new(1, 0, 0, 132), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid })
-	status = Components.label({ Text = "Classes give advantages only. Cosmetics never change gameplay.", Font = F.Body, TextSize = 13, TextColor3 = C.TextDim, Size = UDim2.new(1, -230, 0, 20), Position = UDim2.new(0, 24, 1, -48), Parent = panel })
+	status = Components.label({ Text = DEFAULT_STATUS, Font = F.Body, TextSize = 13, TextColor3 = C.TextDim, Size = UDim2.new(1, -230, 0, 20), Position = UDim2.new(0, 24, 1, -48), Parent = panel })
 	Components.button({ text = "BACK", size = UDim2.fromOffset(160, 42), position = UDim2.new(1, -24, 1, -18), anchor = Vector2.new(1, 1), style = "ghost", parent = panel, onClick = function()
 		Components.hide(details, true)
 		Components.hide(panel)

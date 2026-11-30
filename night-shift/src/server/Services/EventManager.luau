@@ -346,25 +346,27 @@ function EventManager:StartDay(dayIndex: number, dayConfig: any, dayLength: numb
 	permanentBlackout = false
 	setPower(true)
 	MatchState.set("Alarm", false)
-	local broken = math.clamp(dayConfig.brokenLights + (if difficulty then difficulty.extraBrokenLights else 0), 0, 0.7)
+	local shiftDirector = S.ShiftDirector
+	local broken = math.clamp(dayConfig.brokenLights + (if difficulty then difficulty.extraBrokenLights else 0) + (if shiftDirector then shiftDirector:Value("extraBrokenLights", 0) else 0), 0, 0.7)
 	self:SetupLighting(broken)
 	lightingBase = if broken >= 0.3 then "Partial" else "Normal"
 	lightFlags.outage, lightFlags.final, lightFlags.hunt, lightFlags.tension, lightFlags.alert = nil, false, false, false, false
 	resolveLighting()
-	local closed = S.HazardManager:CloseRandomShutters(dayConfig.closedPassages)
+	local closed = S.HazardManager:CloseRandomShutters(dayConfig.closedPassages + (if shiftDirector then shiftDirector:Value("extraClosedPassages", 0) else 0))
 	if closed > 0 then
 		task.delay(3, function()
 			Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), closed .. " passage(s) have been sealed tonight. Find another way.", "info", 4)
 		end)
 	end
 	-- the event director picks events while the day runs (see Tick)
+	local gapCondition = if S.ShiftDirector then S.ShiftDirector:Value("eventGap", 1) else 1
 	director = {
 		day = dayIndex,
 		majorsLeft = dayConfig.events + (if (tension or 0) > 0.15 then 1 else 0),
 		minorsLeft = 2 + dayIndex,
 		nextAt = 40 + rng:NextNumber(0, 20),
 		-- difficulty and dynamic tension make events more frequent (never below 25 s apart)
-		gap = math.max(25, (75 - dayIndex * 8) * (if difficulty then difficulty.eventGapMultiplier else 1) / (1 + (tension or 0))),
+		gap = math.max(25, (75 - dayIndex * 8) * (if difficulty then difficulty.eventGapMultiplier else 1) * gapCondition / (1 + (tension or 0))),
 		intercomDone = false,
 		lastRun = {},
 		majorUntil = 0,

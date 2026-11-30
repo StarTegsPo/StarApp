@@ -28,6 +28,8 @@ Net.Events = {
 	"LeaveMatch",
 	"ClientReady",
 	"Rejoin", -- back into the crew's reserved shift server (after a disconnect)
+	"UseItem", -- (itemId, aimDirection: Vector3) during a shift: the server validates everything
+	"TeamSignal", -- (kind: "Danger"|"Found"|"Help"|"Done") during a shift
 	-- server -> client
 	"LobbyUpdate", -- (snapshot)
 	"Notify", -- (text, kind, duration)
@@ -40,6 +42,7 @@ Net.Events = {
 	"Countdown", -- (seconds or -1 to cancel)
 	"PickupFx", -- (productId)
 	"ProfileUpdate", -- (publicProfile)
+	"Signal", -- (fromName, kind, position) team signal from a crew member
 }
 
 -- RemoteFunctions (client -> server)
@@ -50,6 +53,7 @@ Net.Functions = {
 	"ShopAction", -- ("Buy" | "Equip", itemId) -> { ok, message }
 	"AdminAction", -- ("List" | "Give" | "Take", userId?, amount?) -> { ok, message, players? }  (admins only)
 	"Diagnostics", -- () -> report  (admins / Studio only: developer diagnostics overlay)
+	"ItemShop", -- ("Buy", itemId) -> { ok, message, balance?, owned? }  (shapliki shop)
 }
 
 local limiters: { [string]: any } = {}

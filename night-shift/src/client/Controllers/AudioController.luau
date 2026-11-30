@@ -223,6 +223,45 @@ local function computeDanger(): (number, string)
 	return math.clamp(value, 0, 1), state
 end
 
+local cartAcc = 0
+local breathAcc = 0
+local rollSounds: { [BasePart]: Sound } = {}
+local function updateCartRolling()
+	local carts = workspace:FindFirstChild("Carts")
+	local seen = {}
+	if carts then
+		for _, cart in carts:GetChildren() do
+			local base = cart:IsA("Model") and (cart.PrimaryPart or cart:FindFirstChild("Base")) :: BasePart?
+			if base then
+				seen[base] = true
+				local sound = rollSounds[base]
+				if not sound then
+					sound = AudioPlayer.create("CartRoll", base)
+					if sound then
+						sound.Volume = 0
+						sound:Play()
+						rollSounds[base] = sound
+					end
+				end
+				if sound then
+					local v = base.AssemblyLinearVelocity
+					local speed = Vector3.new(v.X, 0, v.Z).Magnitude
+					local def = AudioConfig.Sounds.CartRoll
+					local goal = if speed > 1.5 then def.volume * math.clamp(speed / 18, 0.15, 1.2) else 0
+					sound.Volume += (goal - sound.Volume) * 0.35
+					sound.PlaybackSpeed = def.speed * (0.85 + math.clamp(speed / 22, 0, 0.4))
+				end
+			end
+		end
+	end
+	for base, sound in rollSounds do
+		if not seen[base] or not base.Parent then
+			sound:Destroy()
+			rollSounds[base] = nil
+		end
+	end
+end
+
 local function step(dt: number)
 	local camera = workspace.CurrentCamera
 	local rawDanger, state = computeDanger()
@@ -239,6 +278,10 @@ local function step(dt: number)
 		danger = danger,
 		monsterState = state,
 	})
+	-- SILENT NIGHT condition: no soundtrack during the shift
+	if inMatch and ClientState.match("NoMusic") == true then
+		musicState = "Silence"
+	end
 	ClientState.setQuiet("musicState", musicState)
 	-- an uploaded track for this state replaces the procedural beds (which
 	-- drop to a quiet bed under it); every other track fades out
@@ -309,6 +352,20 @@ local function step(dt: number)
 		task.delay(0.22, function()
 			AudioPlayer.play("Heartbeat", nil, 0.25 + fear * 0.5)
 		end)
+	end
+	-- fatigue: your own heavy breathing (only you hear it - client side)
+	breathAcc += dt
+	local fatigue = (player:GetAttribute("Fatigue") :: number?) or 0
+	if inMatch and ClientState.isAlive() and fatigue > 0.4 and breathAcc >= 2.6 - fatigue then
+		breathAcc = 0
+		AudioPlayer.play("Breath", nil, 0.5 + fatigue)
+	end
+	-- cart wheels: every cart rolls audibly with its speed (pure sound - the
+	-- creature only hears crashes, see NoiseConfig.Impulses.CartRolling)
+	cartAcc += dt
+	if cartAcc >= 0.1 then
+		cartAcc = 0
+		updateCartRolling()
 	end
 	-- zone reverb
 	if camera then

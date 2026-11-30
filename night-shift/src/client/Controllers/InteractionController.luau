@@ -95,6 +95,39 @@ local function exitHide()
 end
 
 ----------------------------------------------------------------------
+-- shift tools + team signals (the server validates everything)
+----------------------------------------------------------------------
+local function useItem()
+	if not ClientState.inMatch() or player:GetAttribute("Hidden") then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	local aim = if camera then camera.CFrame.LookVector else Vector3.new(0, 0, -1)
+	local ItemConfig = require(game:GetService("ReplicatedStorage").Shared.Config.ItemConfig)
+	local profile = ClientState.get("profile")
+	for _, id in ItemConfig.Order do
+		if profile and profile.items and (profile.items[id] or 0) > 0 then
+			Net.fire("UseItem", id, aim)
+			return
+		end
+	end
+	S.UIController.HUD.toast("You have no shift tools. Buy them in the SHOP (TOOLS).", "info", 3)
+end
+
+local function sendSignal(kind: string)
+	if ClientState.inMatch() and ClientState.isAlive() then
+		Net.fire("TeamSignal", kind)
+	end
+end
+
+local SIGNAL_KEYS = {
+	[Enum.KeyCode.Z] = "Danger",
+	[Enum.KeyCode.X] = "Found",
+	[Enum.KeyCode.V] = "Help",
+	[Enum.KeyCode.B] = "Done",
+}
+
+----------------------------------------------------------------------
 -- keyboard
 ----------------------------------------------------------------------
 local function onInputBegan(input: InputObject, processed: boolean)
@@ -130,6 +163,12 @@ local function onInputBegan(input: InputObject, processed: boolean)
 		end
 	elseif key == Enum.KeyCode.P or key == Enum.KeyCode.ButtonStart then
 		S.UIController:TogglePause()
+	elseif key == Enum.KeyCode.G or key == Enum.KeyCode.DPadLeft then
+		useItem()
+	elseif key == Enum.KeyCode.DPadRight then
+		sendSignal("Danger")
+	elseif SIGNAL_KEYS[key] then
+		sendSignal(SIGNAL_KEYS[key])
 	end
 end
 
@@ -204,6 +243,42 @@ local function buildMobile()
 	cart.Activated:Connect(releaseCart)
 	local exit = mobileButton(container, "EXIT", UDim2.new(1, -150, 1, -200), 70)
 	exit.Activated:Connect(exitHide)
+	-- shift tool + team signals (thumb-sized, away from RUN / SNEAK)
+	local item = mobileButton(container, "ITEM", UDim2.new(1, -225, 1, -170), 58)
+	item.Activated:Connect(useItem)
+	local signal = mobileButton(container, "SIGNAL", UDim2.new(1, -40, 1, -225), 54)
+	signal.TextSize = 11
+	local options: { TextButton } = {}
+	local optionToken = 0
+	local function closeOptions()
+		for _, b in options do
+			b.Visible = false
+		end
+	end
+	for i, kind in { "Danger", "Found", "Help", "Done" } do
+		local label = ({ Danger = "DANGER", Found = "FOUND", Help = "HELP", Done = "DONE" })[kind]
+		local b = mobileButton(container, label, UDim2.new(1, -40 - i * 58, 1, -225), 52) -- a row left of SIGNAL
+		b.TextSize = 10
+		b.Visible = false
+		b.Activated:Connect(function()
+			sendSignal(kind)
+			closeOptions()
+		end)
+		table.insert(options, b)
+	end
+	signal.Activated:Connect(function()
+		local open = not options[1].Visible
+		for _, b in options do
+			b.Visible = open
+		end
+		optionToken += 1
+		local my = optionToken
+		task.delay(4, function()
+			if my == optionToken then
+				closeOptions()
+			end
+		end)
+	end)
 	local breath = mobileButton(container, "BREATH", UDim2.new(1, -50, 1, -50), 84)
 	breath.Visible = false
 	breath.InputBegan:Connect(function(input)
@@ -224,8 +299,27 @@ local function buildMobile()
 		exit.Visible = hidden
 		breath.Visible = hidden
 		run.Visible = not hidden
+		local profile = ClientState.get("profile")
+		local hasItem = false
+		for _, n in (profile and profile.items) or {} do
+			if n > 0 then
+				hasItem = true
+			end
+		end
+		item.Visible = hasItem and not hidden and ClientState.inMatch()
+		signal.Visible = ClientState.inMatch() and ClientState.isAlive() and not hidden
+		if not signal.Visible then
+			closeOptions()
+		end
 	end
 	player:GetAttributeChangedSignal("Pushing"):Connect(refresh)
+	player:GetAttributeChangedSignal("InMatch"):Connect(refresh)
+	player:GetAttributeChangedSignal("Alive"):Connect(refresh)
+	ClientState.Changed:Connect(function(key)
+		if key == "profile" then
+			refresh()
+		end
+	end)
 	player:GetAttributeChangedSignal("Hidden"):Connect(refresh)
 	refresh()
 	-- spectator controls (on the HUD's spectator bar)

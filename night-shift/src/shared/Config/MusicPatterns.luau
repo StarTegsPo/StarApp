@@ -10,8 +10,13 @@
 -- (or a list of offsets = chord) relative to the instrument's root. Steps run
 -- over the whole pattern (bars * stepsPerBar).
 
-export type Track = { instrument: string, volume: number, notes: { [number]: any }, root: number? }
-export type Pattern = { bpm: number, stepsPerBar: number, bars: number, tracks: { Track } }
+-- Layers: a track with `minTension` only plays while the player's tension
+-- (FearController) is at least that high - the music thickens smoothly as
+-- danger grows instead of switching tracks. `rest = { play, silent }` makes
+-- a theme breathe: after `play` bars it stays SILENT for `silent` bars
+-- (silence is part of the atmosphere).
+export type Track = { instrument: string, volume: number, notes: { [number]: any }, root: number?, minTension: number? }
+export type Pattern = { bpm: number, stepsPerBar: number, bars: number, tracks: { Track }, rest: { number }? }
 
 local MusicPatterns = {}
 
@@ -75,7 +80,10 @@ MusicPatterns.Patterns = {
 	-- quiet enough that footsteps and the creature stay audible, 4 bars
 	Shopping = {
 		bpm = 60, stepsPerBar = 16, bars = 4,
+		rest = { 8, 4 }, -- 8 bars of music, then 4 bars of silence
 		tracks = {
+			-- tension layer: a slow pulse joins only when the night gets tense
+			{ instrument = "kick", volume = 0.3, minTension = 0.45, notes = seq({ { 1, 0 }, { 4, 0 }, { 17, 0 }, { 20, 0 }, { 33, 0 }, { 36, 0 }, { 49, 0 }, { 52, 0 } }) },
 			{ instrument = "bell", volume = 0.35, notes = seq({ { 1, 0 }, { 9, 1 }, { 21, -2 }, { 33, 0 }, { 41, 3 }, { 45, 1 }, { 57, -5 } }) },
 			{ instrument = "pad", volume = 0.3, notes = seq({ { 1, { 0, 3 } }, { 33, { -2, 1 } } }) },
 			{ instrument = "bass", volume = 0.35, notes = seq({ { 1, -12 }, { 33, -14 } }) },
@@ -88,6 +96,8 @@ MusicPatterns.Patterns = {
 			{ instrument = "kick", volume = 0.6, notes = seq({ { 1, 0 }, { 4, 0 }, { 17, 0 }, { 20, 0 } }) }, -- heartbeat
 			{ instrument = "pluck", volume = 0.35, notes = seq({ { 9, 0 }, { 13, 6 }, { 25, 1 }, { 29, 7 } }) },
 			{ instrument = "pad", volume = 0.3, notes = seq({ { 1, { 0, 6 } }, { 17, { 1, 7 } } }) },
+			-- accent layer: high stabs when it is very close
+			{ instrument = "bell", volume = 0.3, minTension = 0.65, notes = seq({ { 7, 13 }, { 15, 12 }, { 23, 18 }, { 31, 13 } }) },
 		},
 	},
 	-- CHASE: driving, dissonant, 2 bars
@@ -147,11 +157,20 @@ MusicPatterns.ForState = {
 }
 
 -- notes due on one step: { { instrument, semitone, volume } }
-function MusicPatterns.notesAt(pattern: Pattern, step: number): { { any } }
+function MusicPatterns.notesAt(pattern: Pattern, step: number, tension: number?): { { any } }
 	local out: { { any } } = {}
 	local total = pattern.bars * pattern.stepsPerBar
 	local s = ((step - 1) % total) + 1
+	if pattern.rest then
+		local bar = (step - 1) // pattern.stepsPerBar -- bars since the theme started
+		if bar % (pattern.rest[1] + pattern.rest[2]) >= pattern.rest[1] then
+			return out -- a silent stretch
+		end
+	end
 	for _, track in pattern.tracks do
+		if track.minTension and (tension or 0) < track.minTension then
+			continue
+		end
 		local n = track.notes[s]
 		if n ~= nil then
 			if type(n) == "table" then

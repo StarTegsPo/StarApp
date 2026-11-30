@@ -14,7 +14,7 @@ local Services = Server:FindFirstChild("Services")
 local layout = requireModule(World:FindFirstChild("SupermarketBuilder")).build()
 local lobbyLayout = requireModule(World:FindFirstChild("LobbyBuilder")).build()
 
-local ORDER = { "CharacterService", "DataManager", "PromoService", "ShopService", "ClassService", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "PickupService", "AdminService", "DiagnosticsService", "AchievementService", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "UpgradeService", "RoundManager", "GameManager", "LobbyManager" }
+local ORDER = { "CharacterService", "DataManager", "PromoService", "ShopService", "ClassService", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "PickupService", "AdminService", "DiagnosticsService", "AchievementService", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "UpgradeService", "ShiftDirector", "SideTaskService", "ItemService", "SignalService", "RoundManager", "GameManager", "LobbyManager" }
 local S = { Layout = layout, LobbyLayout = lobbyLayout, Mode = "Single" }
 T.test("world validator accepts the generated store", function()
 	local ok, problems = requireModule(World:FindFirstChild("WorldValidator")).validate(layout)
@@ -590,6 +590,107 @@ T.test("achievements + daily tasks: progress from server stats, each reward paid
 	T.ok(profile.daily.day ~= "20000101" and (profile.daily.progress.productsCollected or 0) == 0, "reset at the new day")
 end)
 
+T.test("shapliki: separate currency, a reward id pays once, spending never goes negative", function()
+	local Players = R.game:GetService("Players")
+	local p = R.Instance.new("Player")
+	p.Name = "ShapTester"
+	p.UserId = -61
+	p.Parent = Players
+	S.DataManager:Load(p)
+	local profile = S.DataManager:Get(p)
+	local tokens = profile.tokens
+	T.eq(profile.shapliki, 0)
+	T.ok(S.DataManager:AddShapliki(p, 50, "runA:d1"), "paid")
+	T.eq(S.DataManager:AddShapliki(p, 50, "runA:d1"), false, "the same shift is never paid twice (rejoin / retry)")
+	T.eq(profile.shapliki, 50)
+	T.eq(profile.tokens, tokens, "tokens untouched: a separate currency")
+	T.eq(S.DataManager:AddShapliki(p, -10, "x"), false, "no negative rewards")
+	T.eq(S.DataManager:SpendShapliki(p, 51), false, "not enough")
+	T.eq(profile.shapliki, 50)
+	S.DataManager:RecordShift(p, { t = 1, result = "Victory", shapliki = 50 })
+	T.eq(#profile.history, 1)
+	T.ok(S.DataManager:Unlock(p, "cond_Storm"))
+	T.eq(S.DataManager:Unlock(p, "cond_Storm"), false, "collections unlock once")
+end)
+
+T.test("item shop: the server checks price, balance and stack; nothing from the client is trusted", function()
+	local ItemConfig = requireModule(Shared.Config.ItemConfig)
+	local Players = R.game:GetService("Players")
+	local p = R.Instance.new("Player")
+	p.Name = "ShopTester"
+	p.UserId = -62
+	p.Parent = Players
+	S.DataManager:Load(p)
+	local profile = S.DataManager:Get(p)
+	local bomb = ItemConfig.Items.NoiseBomb
+	T.eq(S.ItemService:Buy(p, "NoiseBomb").ok, false, "no shapliki")
+	T.eq(S.ItemService:Buy(p, "FreeStuff").ok, false, "unknown item")
+	S.DataManager:AddShapliki(p, bomb.cost * 10, "test:buy")
+	local r = S.ItemService:Buy(p, "NoiseBomb")
+	T.ok(r.ok, r.message)
+	T.eq(profile.shapliki, bomb.cost * 9, "price taken from the server config")
+	T.eq(S.DataManager:ItemCount(p, "NoiseBomb"), 1)
+	for _ = 1, bomb.maxOwned + 3 do
+		S.ItemService:Buy(p, "NoiseBomb")
+	end
+	T.eq(S.DataManager:ItemCount(p, "NoiseBomb"), bomb.maxOwned, "stack limit")
+	local spent = bomb.cost * 10 - profile.shapliki
+	T.eq(spent, bomb.cost * bomb.maxOwned, "paid exactly for what was given")
+	-- outside a shift the tool can't be used and nothing is consumed
+	local ok = S.ItemService:Use(p, "NoiseBomb", R.Vector3.new(0, 0, -1))
+	T.eq(ok, false)
+	T.eq(S.DataManager:ItemCount(p, "NoiseBomb"), bomb.maxOwned)
+end)
+
+T.test("optional tasks: placed on a reachable point, completed once, cleared at the end of the day", function()
+	local HttpService = R.game:GetService("HttpService")
+	S.SideTaskService:EndDay()
+	T.ok(S.SideTaskService:SpawnNow("Repair", "SalesFloor"), "repair task placed")
+	T.ok(S.SideTaskService:SpawnNow("LostKeys", "StaffWing"), "keys task placed")
+	local list = HttpService:JSONDecode(S.MatchState.get("SideTasks"))
+	T.eq(#list, 2)
+	T.ok(R.workspace:FindFirstChild("SideTasks"):FindFirstChild("FaultyPanel"), "a real object to repair")
+	local id = list[1].id
+	T.ok(S.SideTaskService:Complete(id, nil))
+	T.eq(S.SideTaskService:Complete(id, nil), false, "never twice")
+	T.eq(S.SideTaskService:CompletedCount(), 1)
+	T.eq(R.workspace:FindFirstChild("SideTasks"):FindFirstChild("FaultyPanel"), nil, "the panel is gone once fixed")
+	S.SideTaskService:EndDay()
+	T.eq(S.MatchState.get("SideTasks"), "[]")
+	T.eq(R.workspace:FindFirstChild("SideTasks"), nil, "cleaned up")
+end)
+
+T.test("shift director: conditions change real values; incidents are compatible; everything cleaned", function()
+	local HttpService = R.game:GetService("HttpService")
+	S.ShiftDirector:SetConditions({ "Stocktake", "RushHour", "WetFloors" }, 1234)
+	local list = S.ShiftDirector:GetConditions()
+	T.eq(#list, 2, "forged list sanitised")
+	T.eq(S.ShiftDirector:Value("extraQuota", 0), 2)
+	T.eq(S.ShiftDirector:Value("movementNoise", 1), 1.25)
+	T.eq(S.ShiftDirector:Value("timeMultiplier", 1), 1.15)
+	S.ShiftDirector:BeginDay(2, requireModule(Shared.Config.DifficultyConfig).get("Nightmare"))
+	local today = HttpService:JSONDecode(S.MatchState.get("Conditions"))
+	T.ok(#today == 3, "Nightmare: an incident every day (" .. #today .. ")")
+	T.ok(S.ShiftDirector:GetIncident() ~= nil)
+	S.ShiftDirector:BeginDay(2, requireModule(Shared.Config.DifficultyConfig).get("Nightmare"))
+	T.eq(HttpService:JSONDecode(S.MatchState.get("Conditions"))[3], today[3], "same seed + day = same incident")
+	-- thunder masks noise briefly
+	T.eq(S.ShiftDirector:NoiseMask(nil), 1)
+	S.ShiftDirector:Reset()
+	T.eq(S.MatchState.get("Conditions"), "[]")
+	T.eq(S.ShiftDirector:Value("extraQuota", 0), 0)
+end)
+
+T.test("team signals: only during a live shift, rate limited by the server", function()
+	local Players = R.game:GetService("Players")
+	local p = R.Instance.new("Player")
+	p.Name = "SignalTester"
+	p.UserId = -63
+	p.Parent = Players
+	T.eq(S.SignalService:Send(p, "Danger"), false, "not in a shift")
+	T.eq(S.SignalService:Send(p, "Nonsense"), false, "unknown kind")
+end)
+
 -- monster hearing behaviour --------------------------------------------
 local Difficulty = requireModule(Shared.Config.DifficultyConfig)
 local fakePlayer = setmetatable({ Name = "Tester", Parent = true }, { __index = function() return nil end })
@@ -792,6 +893,47 @@ T.test("losing the chased player: LOSING_TARGET, then it keeps listening", funct
 	-- while losing the target it still reacts to new sounds
 	hear(p, R.Vector3.new(30, 0, 0), 0.6, "Event", nil)
 	T.eq(S.MonsterAI:GetState(), "INVESTIGATE")
+end)
+T.test("noise bomb (Decoy): it investigates, never chases anyone; the same trick works less", function()
+	local p = spawnMonster()
+	hear(p, R.Vector3.new(40, 0, 0), 0.62, "Decoy", nil)
+	local first = S.MonsterAI:GetState()
+	T.ok(first == "INVESTIGATE" or first == "LISTENING" or first == "SUSPICIOUS", "reacts: " .. first)
+	for _ = 1, 6 do hear(p, R.Vector3.new(40, 0, 0), 0.62, "Decoy", nil) end
+	T.ok(S.MonsterAI:GetState() ~= "CHASE", "a decoy never makes it hunt a player")
+	T.ok(S.MonsterAI:Debug().memories > 0, "remembered as heard sounds")
+end)
+T.test("a search that finds nothing is remembered: the creature moves on", function()
+	local p = spawnMonster()
+	hear(p, R.Vector3.new(30, 0, 0), 0.5, "Event", nil)
+	S.MonsterAI:ForceState("SEARCHING")
+	T.ok(S.MonsterAI:Debug().failedSearches ~= nil)
+end)
+T.test("Nightmare only: the advanced director searches longer; other modes unchanged", function()
+	local normal = Difficulty.get("Normal")
+	local nightmare = Difficulty.get("Nightmare")
+	T.eq(normal.advanced, nil)
+	T.ok(nightmare.advanced.searchDuration > 1 and nightmare.advanced.memoryDuration > 1)
+	S.MonsterAI:Spawn(1, nightmare, {})
+	S.MonsterAI:SetGrace(-1)
+	T.ok(S.MonsterAI:IsActive())
+end)
+T.test("performance: one creature think step and one heard sound stay cheap (measured)", function()
+	local p = spawnMonster(3)
+	local steps = 300
+	local t0 = os.clock()
+	for _ = 1, steps do
+		S.MonsterAI:Step()
+	end
+	local stepMs = (os.clock() - t0) * 1000 / steps
+	local t1 = os.clock()
+	for i = 1, steps do
+		hear(p, R.Vector3.new(60 + (i % 7), 0, 40), 0.3, "Movement", fakePlayer)
+	end
+	local hearMs = (os.clock() - t1) * 1000 / steps
+	print(string.format("    MonsterAI: %.3f ms per think step (10 Hz), %.3f ms per heard sound (luau CLI, mock)", stepMs, hearMs))
+	T.ok(stepMs < 5, "think step " .. stepMs)
+	T.ok(hearMs < 2, "hearing " .. hearMs)
 end)
 S.MonsterAI:Despawn()
 

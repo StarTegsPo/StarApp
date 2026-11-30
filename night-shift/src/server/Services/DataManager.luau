@@ -19,6 +19,7 @@ local SessionLock = require(Shared.Util.SessionLock)
 local Signal = require(Shared.Util.Signal)
 local ProfileSchema = require(script.Parent.ProfileSchema)
 local ShopConfig = require(Shared.Config.ShopConfig)
+local Economy = require(Shared.Util.Economy)
 
 local DataManager = {}
 local S: any
@@ -88,7 +89,17 @@ local function defaultProfile()
 			hides = 0,
 			chipsEaten = 0,
 			notesFound = 0,
+			sideTasks = 0,
+			conditionShifts = 0,
+			noiseBombs = 0,
+			signalsSent = 0,
 		},
+		shapliki = 0, -- shift currency (ItemService), separate from tokens
+		totalShapliki = 0,
+		items = {}, -- [itemId] = count (shift tools)
+		rewardLog = {}, -- reward ids already paid (Economy.alreadyPaid)
+		history = {}, -- last shifts: { t, mode, difficulty, result, day, shapliki, conditions }
+		collections = {}, -- [entryId] = true (CollectionConfig)
 		achievements = {}, -- [achievementId] = unix time completed (rewarded once)
 		daily = {}, -- { day = "YYYYMMDD", progress = { [stat] = n }, claimed = { [taskId] = true } }
 		settings = table.clone(DEFAULT_SETTINGS),
@@ -161,6 +172,7 @@ function DataManager:Init(services)
 		store = DataStoreService:GetDataStore(GameConfig.DataStoreName)
 		leaderboardStore = DataStoreService:GetOrderedDataStore(GameConfig.LeaderboardStoreName)
 		backupStore = DataStoreService:GetDataStore(GameConfig.DataStoreName .. "_Backup")
+		pendingStore = DataStoreService:GetDataStore(GameConfig.DataStoreName .. "_Pending")
 	end)
 	if not ok then
 		storesAvailable = false
@@ -250,6 +262,7 @@ function DataManager:Load(player: Player)
 		session.profile._lock = nil
 		lastBackup[player] = os.clock()
 		self:_finishLoad(player, session, "Ready")
+		task.spawn(claimPending, player)
 	elseif status == "locked" then
 		-- never steal an active session: ask the player to come back in a moment
 		warn("[DataManager] " .. player.Name .. "'s data is still in use by another server")
@@ -426,6 +439,139 @@ function DataManager:AddTokens(player: Player, amount: number)
 	end
 end
 
+----------------------------------------------------------------------
+-- shapliki (shift currency) + shift tools + history + collections
+----------------------------------------------------------------------
+-- Pays a reward ONCE per reward id (a shift that ends twice, a rejoin, a
+-- retried request never pays again). Returns true when it was paid now.
+function DataManager:AddShapliki(player: Player, amount: number, rewardId: string?): boolean
+	local profile = self:Get(player)
+	if not profile or amount ~= amount or amount <= 0 then
+		return false
+	end
+	profile.rewardLog = profile.rewardLog or {}
+	if rewardId then
+		if Economy.alreadyPaid(profile.rewardLog, rewardId) then
+			return false
+		end
+		Economy.markPaid(profile.rewardLog, rewardId)
+	end
+	amount = math.floor(amount)
+	profile.shapliki = (profile.shapliki or 0) + amount
+	profile.totalShapliki = (profile.totalShapliki or 0) + amount
+	markDirty(player)
+	Net.fireClient("ProfileUpdate", player, self:PublicProfile(player))
+	return true
+end
+
+function DataManager:SpendShapliki(player: Player, amount: number): boolean
+	local profile = self:Get(player)
+	if not profile or amount ~= amount or amount < 0 or (profile.shapliki or 0) < amount then
+		return false
+	end
+	profile.shapliki -= math.floor(amount)
+	markDirty(player)
+	return true
+end
+
+function DataManager:ItemCount(player: Player, itemId: string): number
+	local profile = self:Get(player)
+	return if profile and profile.items then (profile.items[itemId] or 0) else 0
+end
+
+function DataManager:ChangeItem(player: Player, itemId: string, delta: number): number
+	local profile = self:Get(player)
+	if not profile then
+		return 0
+	end
+	profile.items = profile.items or {}
+	profile.items[itemId] = math.max(0, (profile.items[itemId] or 0) + delta)
+	markDirty(player)
+	Net.fireClient("ProfileUpdate", player, self:PublicProfile(player))
+	return profile.items[itemId]
+end
+
+function DataManager:RecordShift(player: Player, entry: any)
+	local profile = self:Get(player)
+	if not profile then
+		return
+	end
+	profile.history = profile.history or {}
+	table.insert(profile.history, 1, entry)
+	while #profile.history > 10 do
+		table.remove(profile.history)
+	end
+	markDirty(player)
+end
+
+-- returns true when the entry was newly unlocked
+function DataManager:Unlock(player: Player, entryId: string): boolean
+	local profile = self:Get(player)
+	if not profile then
+		return false
+	end
+	profile.collections = profile.collections or {}
+	if profile.collections[entryId] then
+		return false
+	end
+	profile.collections[entryId] = true
+	markDirty(player)
+	return true
+end
+
+-- A reward for a player who already LEFT (disconnected while the shift ended):
+-- stored in a separate DataStore and paid on their next load, still once per
+-- reward id (their profile is locked by another server meanwhile, so it is
+-- never written directly).
+local pendingStore: DataStore? = nil
+function DataManager:GrantOffline(userId: number, rewardId: string, amount: number)
+	if not pendingStore or userId <= 0 or amount <= 0 then
+		return
+	end
+	task.spawn(function()
+		retry("pending reward " .. userId, function()
+			(pendingStore :: DataStore):UpdateAsync("pending_" .. userId, function(old)
+				local list = if type(old) == "table" then old else {}
+				for _, e in list do
+					if e.id == rewardId then
+						return list
+					end
+				end
+				table.insert(list, { id = rewardId, shapliki = math.floor(amount) })
+				while #list > 20 do
+					table.remove(list, 1)
+				end
+				return list
+			end)
+			return true
+		end)
+	end)
+end
+
+local function claimPending(player: Player)
+	if not pendingStore then
+		return
+	end
+	local claimed: { any } = {}
+	local ok = retry("claim pending " .. player.Name, function()
+		(pendingStore :: DataStore):UpdateAsync("pending_" .. player.UserId, function(old)
+			claimed = if type(old) == "table" then old else {}
+			return {}
+		end)
+		return true
+	end)
+	if not ok then
+		return
+	end
+	for _, e in claimed do
+		if type(e) == "table" and type(e.id) == "string" and type(e.shapliki) == "number" then
+			if DataManager:AddShapliki(player, e.shapliki, e.id) then
+				Net.fireClient("Notify", player, "Reward from your last shift: +" .. e.shapliki .. " shapliki", "reward", 6)
+			end
+		end
+	end
+end
+
 -- admin panel: take tokens away (never below 0). Returns the amount taken.
 function DataManager:RemoveTokens(player: Player, amount: number): number
 	local profile = self:Get(player)
@@ -553,6 +699,8 @@ function DataManager:AddNote(player: Player, noteId: string): boolean
 		return false
 	end
 	profile.notes[noteId] = true
+	profile.collections = profile.collections or {}
+	profile.collections["note_" .. noteId] = true
 	markDirty(player)
 	self:AddStat(player, "notesFound", 1)
 	Net.fireClient("ProfileUpdate", player, self:PublicProfile(player))
@@ -668,6 +816,11 @@ function DataManager:PublicProfile(player: Player): any
 		inventory = table.clone(profile.inventory or {}),
 		equipped = table.clone(profile.equipped or {}),
 		class = profile.class or "Universal",
+		shapliki = profile.shapliki or 0,
+		totalShapliki = profile.totalShapliki or 0,
+		items = table.clone(profile.items or {}),
+		history = table.clone(profile.history or {}),
+		collections = table.clone(profile.collections or {}),
 		achievements = table.clone(profile.achievements or {}),
 		daily = if profile.daily then { day = profile.daily.day, progress = table.clone(profile.daily.progress or {}), claimed = table.clone(profile.daily.claimed or {}) } else nil,
 		saving = self:IsPersistent(player),

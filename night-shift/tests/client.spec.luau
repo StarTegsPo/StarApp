@@ -44,7 +44,7 @@ T.test("client controllers Init + Start", function()
 	end
 end)
 T.test("all ScreenGuis exist", function()
-	for _, name in { "MainMenu", "LobbyUI", "GameHUD", "SettingsUI", "ResultsUI", "Transition", "Effects" } do
+	for _, name in { "MainMenu", "LobbyUI", "GameHUD", "SettingsUI", "ResultsUI", "Transition", "Effects", "Notifications" } do
 		T.ok(playerGui:FindFirstChild(name), name)
 	end
 end)
@@ -123,6 +123,46 @@ T.test("shop and promo screens", function()
 	PromoUI.hide()
 end)
 
+T.test("master spec screens: conditions vote, shapliki results, tools shop, progress tabs, signals", function()
+	-- lobby room with votes -> SHIFT CONDITIONS screen
+	LobbyUI.update({ rooms = {}, myRoom = { id = "room1", name = "Tester's Shift", host = "Tester", players = 2, max = 6, difficulty = "Nightmare", status = "Open", code = "AB2C", isPrivate = false, isHost = true, queued = false, canStart = true, conditions = { "Stocktake" }, conditionVotes = { Stocktake = 2, WetFloors = 1 }, myVotes = { Stocktake = true }, members = { { name = "Tester", userId = 1, ready = true, host = true, title = "Trainee" }, { name = "Friend", userId = 2, ready = true, host = false, title = "Night Crew" } } }, storeBusy = false, mode = "Single", maxPlayers = 6 })
+	local ShiftPrepUI = requireModule(UI.Screens.ShiftPrepUI)
+	ShiftPrepUI.show()
+	T.ok(ShiftPrepUI.isVisible())
+	T.ok(string.find(ShiftPrepUI.summary({ conditions = { "Stocktake" } }), "STOCKTAKE", 1, true) ~= nil)
+	ShiftPrepUI.hide()
+	-- results with shapliki (count-up + breakdown + balance)
+	local players = { { name = "Tester", userId = 1, products = 4, livesLost = 0, lives = 5, alive = true, noisePeak = 40 } }
+	ResultsUI.show({ kind = "Day", day = 1, maxDays = 3, quota = 8, collected = 8, livesLost = 0, time = 300, players = players, tokens = { ["1"] = 40 }, shapliki = { ["1"] = { total = 77, lines = { { "Shift completed", 30 }, { "Products", 8 } } } }, balances = { ["1"] = 177 }, sideTasks = 1, conditions = { "Stocktake", "FreezerFailure" }, nextDay = 2, nextQuota = 12, duration = 2 })
+	ResultsUI.show({ kind = "Victory", day = 3, maxDays = 3, daysCleared = 3, totalProducts = 36, livesLost = 0, time = 900, players = players, tokens = {}, shapliki = {}, runShapliki = { ["1"] = 250 }, balances = { ["1"] = 400 }, conditions = { "Stocktake" }, difficulty = "NORMAL", duration = 2 })
+	ResultsUI.hide()
+	-- shop: tools tab with a confirmation dialog
+	local ShopUI = requireModule(UI.Screens.ShopUI)
+	ShopUI.show({ tokens = 10, shapliki = 120, xp = 0, items = { NoiseBomb = 1 }, inventory = {}, equipped = {} })
+	ShopUI.setProfile({ tokens = 10, shapliki = 0, xp = 0, items = {}, inventory = {}, equipped = {} })
+	ShopUI.hide()
+	-- progress: achievements / collections / history
+	local AchievementsUI = requireModule(UI.Screens.AchievementsUI)
+	AchievementsUI.show({ stats = { sideTasks = 2 }, achievements = {}, collections = { note_N01 = true, prod_Milk = true, cond_Storm = true }, history = { { t = 1764460800, result = "Victory", day = 3, difficulty = "Normal", shapliki = 250, conditions = { "Storm" } } }, totalShapliki = 250 })
+	AchievementsUI.hide()
+	-- HUD: optional tasks, shift tool chip, team signal marker
+	local HttpService = R.game:GetService("HttpService")
+	local MatchState = requireModule(Server.Services.MatchState)
+	MatchState.set("SideTasks", HttpService:JSONEncode({ { id = 1, type = "Repair", title = "FIX THE FAULTY PANEL (SALES FLOOR)", zone = "SalesFloor", done = false, x = 0, y = 0, z = 0 }, { id = 2, type = "Inspect", title = "CHECK THE WAREHOUSE", zone = "Warehouse", done = true, x = 10, y = 0, z = 10 } }))
+	GameHUD.updateSideTasks()
+	GameHUD.updateItems()
+	GameHUD.showSignal("Friend", "Danger", R.Vector3.new(0, 3, 0))
+	GameHUD.clearMarkers()
+	-- notifications: one system, auto-dismiss, clear
+	local Notifications = requireModule(UI.Notifications)
+	Notifications.clear()
+	for i = 1, 6 do
+		Notifications.push("message " .. i, "info", 2)
+	end
+	T.ok(Notifications.visibleCount() <= 3, "at most 3 on screen")
+	Notifications.clear()
+	T.eq(Notifications.visibleCount(), 0)
+end)
 T.test("death screen", function()
 	local DeathScreen = requireModule(UI.Screens.DeathScreen)
 	C.UIController:ShowDeathScreen({ cause = "Caught by The Stocker", day = 2, products = 3 }, 1)
@@ -246,6 +286,18 @@ T.test("HUD layout: no overlapping elements on phones, tablets and PCs", functio
 			noise = rect(hudRoot:FindFirstChild("NoiseMeter"), design),
 			lives = rect(hudRoot:FindFirstChild("LivesCard"), design),
 			cart = rect(hudRoot:FindFirstChild("CartSlots"), design),
+			item = (function()
+				local chip = hudRoot:FindFirstChild("ItemChip")
+				local r = rect(chip, design, 30)
+				local w = 280 -- AutomaticSize X: the longest label measured ~280 px
+				r.x = (chip.Position.XO or 0) + (chip.Position.XS or 0) * design.X - chip.AnchorPoint.X * w
+				r.w = w
+				return r
+			end)(),
+			tasks = (function()
+				local r = rect(hudRoot:FindFirstChild("SideTasks"), design, 60) -- 2 optional tasks
+				return r
+			end)(),
 		}
 		if touch then
 			rects.buttons = rect(hudRoot:FindFirstChild("Mobile"), design)

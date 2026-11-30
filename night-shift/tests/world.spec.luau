@@ -374,6 +374,52 @@ T.test("batteries and interactables are reachable", function()
 	end
 end)
 
+T.test("layout variation (night delivery): seeded, validated, never cuts off a product, waypoint or exit", function()
+	local MapVariation = requireModule(World:FindFirstChild("MapVariation"))
+	local started = os.clock()
+	local boxes = MapVariation.collectBoxes(storeRoot)
+	local req = MapVariation.requirements(layout, R.workspace:FindFirstChild("ProductSpawns"))
+	T.ok(#req.playerPoints > 50 and #req.monsterPoints > 20, "real key points: " .. #req.playerPoints .. " / " .. #req.monsterPoints)
+	local candidates = MapVariation.candidates(layout)
+	local kept, log = MapVariation.plan(777, candidates, boxes, req, 6, nil)
+	local ms = (os.clock() - started) * 1000
+	print(string.format("    night delivery: %d stacks kept of %d candidates, %d checks, %.0f ms", #kept, #candidates, #log, ms))
+	T.ok(#kept >= 2, "the variation really changes the store")
+	local again = MapVariation.plan(777, candidates, boxes, req, 6, nil)
+	T.eq(#again, #kept)
+	for i, c in kept do
+		T.ok((c.center - again[i].center).Magnitude < 1e-6, "same seed = same layout")
+	end
+	local other = MapVariation.plan(778, candidates, boxes, req, 6, nil)
+	local differs = #other ~= #kept
+	for i, c in other do
+		if not kept[i] or (c.center - kept[i].center).Magnitude > 1e-6 then
+			differs = true
+		end
+	end
+	T.ok(differs, "another seed = another layout")
+	-- independent re-check with the test's own grid: everything still reachable
+	local extra = {}
+	for _, c in kept do
+		local half = c.size / 2
+		table.insert(extra, { lo = c.center - half, hi = c.center + half })
+	end
+	local base = MapVariation.baseline(boxes, req)
+	T.ok((MapVariation.valid(base, req, extra)), "validated layout stays connected")
+	-- four walls boxing in the crew spawn: each alone is harmless, the one
+	-- that would close the ring is always rejected
+	local spawn = layout.playerSpawns[1].Position
+	local ring = {
+		{ center = spawn + R.Vector3.new(0, 2, -10), size = R.Vector3.new(24, 4, 2), yaw = 0 },
+		{ center = spawn + R.Vector3.new(0, 2, 10), size = R.Vector3.new(24, 4, 2), yaw = 0 },
+		{ center = spawn + R.Vector3.new(-12, 2, 0), size = R.Vector3.new(2, 4, 22), yaw = 0 },
+		{ center = spawn + R.Vector3.new(12, 2, 0), size = R.Vector3.new(2, 4, 22), yaw = 0 },
+	}
+	local placed = MapVariation.plan(1, ring, {}, { playerStart = spawn, monsterStart = spawn, playerPoints = { { position = spawn + R.Vector3.new(60, 0, 0), slack = 2 } }, monsterPoints = {}, playerRadius = 1.2, monsterRadius = 2.2 }, 4, nil)
+	T.ok(#placed < 4, "the ring is never closed: " .. #placed .. " walls")
+	T.ok(ms < 20000, "bounded generation time")
+end)
+
 local failures = T.summary()
 if failures > 0 then
 	error("world tests failed")

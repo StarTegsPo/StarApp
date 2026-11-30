@@ -8,3 +8,4 @@ echo "== unit tests";     "$LUAU" tests/run.luau
 echo "== world tests";    "$LUAU" tests/world.spec.luau
 echo "== service tests";  "$LUAU" tests/services.spec.luau
 echo "== client tests";   "$LUAU" tests/client.spec.luau
+echo "== system tests";   "$LUAU" tests/systems.spec.luau

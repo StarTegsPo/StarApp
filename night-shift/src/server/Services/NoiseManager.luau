@@ -197,6 +197,11 @@ local function step(dt: number)
 				end
 			end
 			movementLoudness *= S.ClassService:Mod(player, "footstepNoise", 1) * S.UpgradeService:Mod("footstepNoise", 1)
+			-- shift conditions: WET FLOORS (louder steps); thunder / a humming
+			-- broken freezer briefly cover footsteps (ShiftDirector)
+			if S.ShiftDirector then
+				movementLoudness *= S.ShiftDirector:Value("movementNoise", 1) * S.ShiftDirector:NoiseMask(root.Position)
+			end
 			local carried = player:GetAttribute("CarryCount") or 0
 			if speed > 2 then
 				movementLoudness += carried * NoiseConfig.CarryRattlePerItem

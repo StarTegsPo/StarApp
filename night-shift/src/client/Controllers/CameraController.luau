@@ -132,7 +132,9 @@ local function onRender(dt: number)
 		local grounded = humanoid and humanoid.FloorMaterial ~= Enum.Material.Air
 		if grounded and speed > 1 then
 			bobTime += dt * (4 + speed * 0.42)
-			local amplitude = math.clamp(speed / 22, 0, 1) * 0.22
+			-- fatigue (MovementManager): a slightly heavier, wider sway - never more
+			local fatigue = (player:GetAttribute("Fatigue") :: number?) or 0
+			local amplitude = math.clamp(speed / 22, 0, 1) * 0.22 * (1 + fatigue * 0.35)
 			offset = CFrame.new(math.cos(bobTime) * amplitude * 0.6, math.abs(math.sin(bobTime)) * amplitude, 0) * CFrame.Angles(0, 0, math.cos(bobTime) * amplitude * 0.05)
 		else
 			bobTime = 0
