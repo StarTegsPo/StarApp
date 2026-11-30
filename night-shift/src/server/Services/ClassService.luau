@@ -1,11 +1,13 @@
 --!strict
--- ClassService: class selection (lobby only) + class-specific server logic.
+-- ClassService: the equipped class (bought + equipped in the shop) and
+-- class-specific server logic.
 -- Other systems call ClassService:Mod(player, key, default).
 
 local Players = game:GetService("Players")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local ClassConfig = require(Shared.Config.ClassConfig)
+local ShopConfig = require(Shared.Config.ShopConfig)
 local MapLayout = require(Shared.Config.MapLayout)
 local Net = require(Shared.Util.Net)
 
@@ -31,6 +33,15 @@ function ClassService:Select(player: Player, classId: any)
 	end
 	if not S.DataManager:IsReady(player) then
 		Net.fireClient("Notify", player, "Your profile is still loading.", "info", 2)
+		return
+	end
+	-- classes are bought in the shop: equipping goes through the inventory
+	S.ShopService:Action(player, "Equip", ShopConfig.classItemId(classId))
+end
+
+-- called by ShopService after a class was bought / equipped
+function ClassService:Apply(player: Player, classId: string)
+	if not ClassConfig.isValid(classId) or not S.DataManager:Owns(player, ShopConfig.classItemId(classId)) then
 		return
 	end
 	player:SetAttribute("Class", classId)
@@ -112,7 +123,11 @@ function ClassService:Start()
 	-- restore the saved class only once the REAL profile is loaded
 	S.DataManager.ProfileReady:Connect(function(player, _state)
 		local profile = S.DataManager:Get(player)
-		player:SetAttribute("Class", if profile and ClassConfig.isValid(profile.class) then profile.class else "Universal")
+		local classId = if profile and ClassConfig.isValid(profile.class) then profile.class else "Universal"
+		if not S.DataManager:Owns(player, ShopConfig.classItemId(classId)) then
+			classId = "Universal" -- old saves: a class picked for free before classes were sold
+		end
+		player:SetAttribute("Class", classId)
 		S.LobbyManager:MarkDirty()
 	end)
 	Players.PlayerAdded:Connect(function(player)

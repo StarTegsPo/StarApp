@@ -47,6 +47,7 @@ Net.Functions = {
 	"GetLeaderboard",
 	"RedeemCode", -- (code) -> { ok, message }
 	"ShopAction", -- ("Buy" | "Equip", itemId) -> { ok, message }
+	"AdminAction", -- ("List" | "Give" | "Take", userId?, amount?) -> { ok, message, players? }  (admins only)
 }
 
 local limiters: { [string]: any } = {}

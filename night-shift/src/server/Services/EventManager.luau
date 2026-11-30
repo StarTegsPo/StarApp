@@ -13,6 +13,7 @@
 local CollectionService = game:GetService("CollectionService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
+local GameConfig = require(Shared.Config.GameConfig)
 local Net = require(Shared.Util.Net)
 local AudioPlayer = require(Shared.Util.AudioPlayer)
 local MatchState = require(script.Parent.MatchState)
@@ -26,7 +27,8 @@ local lightingBase = "Normal"
 -- lighting resolver: outage > final escape > active hunt > alert > base
 local lightFlags = { outage = nil :: string?, final = false, hunt = false, tension = false, alert = false }
 local currentMode: any = nil
-local permanentBlackout = false -- Chapter 1: the blackout lasts until the shift ends
+local permanentBlackout = false -- true only when the blackout can't be fixed (BlackoutIsTask = false)
+local breakerMarker: BillboardGui? = nil
 local tensionToken = 0
 local EVENTS_REF: any = nil -- the event catalogue (defined further below)
 local function resolveLighting()
@@ -70,33 +72,39 @@ end
 ----------------------------------------------------------------------
 local function setPower(on: boolean)
 	MatchState.set("PowerOn", on)
+	MatchState.set("PowerTask", not on and not permanentBlackout) -- HUD shows the breaker task
 	S.MonsterAI:SetModifier("powerOut", not on)
 	if breakerPrompt then
 		-- the breaker can't fix THE blackout of a Chapter 1 shift
 		breakerPrompt.Enabled = not on and not permanentBlackout
 	end
+	if breakerMarker then
+		breakerMarker.Enabled = not on and not permanentBlackout and running
+	end
 end
 
 -- Chapter 1 blackout: the main event of the shift. Lights die, a few seconds
--- of darkness, then emergency lighting only - until the shift ends.
+-- of darkness, then emergency lighting. With GameConfig.BlackoutIsTask the
+-- crew gets a task: restore the power at the main breaker (the creature
+-- keeps hunting either way); otherwise it lasts until the shift ends.
 function EventManager:Blackout()
-	if permanentBlackout then
+	if permanentBlackout or MatchState.get("PowerOn") == false then
 		return
 	end
-	permanentBlackout = true
+	permanentBlackout = not GameConfig.BlackoutIsTask
 	outageToken += 1
 	local token = outageToken
 	setPower(false)
 	lightFlags.outage = "Blackout"
 	resolveLighting()
 	task.delay(6, function()
-		if token == outageToken and permanentBlackout then
+		if token == outageToken and MatchState.get("PowerOn") == false then
 			lightFlags.outage = "Emergency"
 			resolveLighting()
 		end
 	end)
-	self:Broadcast("PowerOutage", { duration = 0, permanent = true })
-	Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "THE LIGHTS ARE OUT. It's in the store now. Listen.", "danger", 6)
+	self:Broadcast("PowerOutage", { duration = 0, permanent = permanentBlackout })
+	Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), if permanentBlackout then "THE LIGHTS ARE OUT. It's in the store now. Listen." else "THE LIGHTS ARE OUT. TASK: turn the power back on at the MAIN BREAKER (electrical room, staff wing).", "danger", 7)
 end
 
 -- Tension cues (between shopping and the blackout): distant sounds near the
@@ -156,9 +164,14 @@ function EventManager:RestorePower(byPlayer: Player?)
 	setPower(true)
 	lightFlags.outage = nil
 	resolveLighting()
-	self:Broadcast("PowerRestored", { by = if byPlayer then byPlayer.DisplayName else nil })
+	self:Broadcast("PowerRestored", { by = if byPlayer then (byPlayer.DisplayName or byPlayer.Name) else nil })
 	if byPlayer then
-		Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), byPlayer.DisplayName .. " restored the power", "success", 3)
+		Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), (byPlayer.DisplayName or byPlayer.Name) .. " restored the power", "success", 3)
+		-- task reward
+		if GameConfig.PowerTaskReward > 0 then
+			S.DataManager:AddTokens(byPlayer, GameConfig.PowerTaskReward)
+			Net.fireClient("Notify", byPlayer, string.format("TASK COMPLETE: power restored (+%d tokens)", GameConfig.PowerTaskReward), "success", 4)
+		end
 	end
 end
 
@@ -555,6 +568,26 @@ function EventManager:Start()
 	prompt.Enabled = false
 	prompt.Parent = breaker
 	breakerPrompt = prompt
+	-- task marker: visible through walls while the power is out
+	local marker = Instance.new("BillboardGui")
+	marker.Name = "BreakerTaskMarker"
+	marker.Size = UDim2.fromOffset(220, 46)
+	marker.StudsOffsetWorldSpace = Vector3.new(0, 4, 0)
+	marker.AlwaysOnTop = true
+	marker.LightInfluence = 0
+	marker.MaxDistance = math.huge
+	marker.Enabled = false
+	marker.Parent = breaker
+	local markerLabel = Instance.new("TextLabel")
+	markerLabel.Size = UDim2.fromScale(1, 1)
+	markerLabel.BackgroundColor3 = Color3.fromRGB(40, 30, 5)
+	markerLabel.BackgroundTransparency = 0.25
+	markerLabel.TextColor3 = Color3.fromRGB(255, 210, 70)
+	markerLabel.Font = Enum.Font.GothamBlack
+	markerLabel.TextScaled = true
+	markerLabel.Text = "MAIN BREAKER"
+	markerLabel.Parent = marker
+	breakerMarker = marker
 	S.ClassService:FastHold(prompt, "technician", 0.8, function(player)
 		if not S.GameManager:IsPlayerActive(player) or player:GetAttribute("Hidden") or MatchState.get("PowerOn") ~= false then
 			return

@@ -14,7 +14,7 @@ local Services = Server:FindFirstChild("Services")
 local layout = requireModule(World:FindFirstChild("SupermarketBuilder")).build()
 local lobbyLayout = requireModule(World:FindFirstChild("LobbyBuilder")).build()
 
-local ORDER = { "CharacterService", "DataManager", "PromoService", "ShopService", "ClassService", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "PickupService", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "UpgradeService", "RoundManager", "GameManager", "LobbyManager" }
+local ORDER = { "CharacterService", "DataManager", "PromoService", "ShopService", "ClassService", "NoiseManager", "HealthManager", "MovementManager", "FlashlightManager", "PickupService", "AdminService", "HidingManager", "CartManager", "ProductManager", "HazardManager", "MonsterAI", "EventManager", "NoteManager", "UpgradeService", "RoundManager", "GameManager", "LobbyManager" }
 local S = { Layout = layout, LobbyLayout = lobbyLayout, Mode = "Single" }
 T.test("world validator accepts the generated store", function()
 	local ok, problems = requireModule(World:FindFirstChild("WorldValidator")).validate(layout)
@@ -181,8 +181,9 @@ T.test("promo codes: reward once, never twice; shop buy + equip", function()
 	T.eq(S.ShopService:Action(p, "Hack", "beam_uv").ok, false)
 end)
 
-T.test("classes: data-driven modifiers, validation, every class has a cost", function()
+T.test("classes: bought in the shop, equipped from the inventory, advantages only", function()
 	local ClassConfig = requireModule(Shared.Config.ClassConfig)
+	local ShopConfig = requireModule(Shared.Config.ShopConfig)
 	local Players = R.game:GetService("Players")
 	local p = R.Instance.new("Player")
 	p.Name = "ClassTester"
@@ -192,16 +193,31 @@ T.test("classes: data-driven modifiers, validation, every class has a cost", fun
 	S.ClassService:Select(p, "Hacker")
 	T.eq(S.ClassService:Get(p), "Universal", "invalid class rejected")
 	S.ClassService:Select(p, "Technician")
-	T.eq(S.ClassService:Get(p), "Technician")
-	T.eq(S.ClassService:Mod(p, "carry", 3), 2, "technician carries less")
+	T.eq(S.ClassService:Get(p), "Universal", "a class you don't own can't be equipped")
+	T.eq(S.ShopService:Action(p, "Buy", "class_Technician").ok, false, "not enough tokens")
+	S.DataManager:AddTokens(p, 1000)
+	local bought = S.ShopService:Action(p, "Buy", "class_Technician")
+	T.ok(bought.ok, bought.message)
+	T.eq(S.ClassService:Get(p), "Technician", "bought = equipped")
 	T.eq(S.ClassService:Mod(p, "technician", false), true)
-	S.ClassService:Select(p, "Courier")
-	T.eq(S.ClassService:Mod(p, "carry", 3), 5)
-	T.eq(S.ClassService:Mod(p, "footstepNoise", 1), 1, "unrelated keys use the default")
+	T.eq(S.ShopService:Action(p, "Equip", "class_Universal").ok, true, "the free class is always owned")
+	T.eq(S.ClassService:Get(p), "Universal")
+	T.eq(S.ShopService:Action(p, "Equip", "class_Technician").ok, true, "owned classes stay in the inventory")
+	T.eq(S.ClassService:Get(p), "Technician")
+	-- no class has a drawback: every multiplier helps
+	local better = { staminaDrain = -1, batteryDrain = -1, footstepNoise = -1, cartNoise = -1, breakerNoise = -1, staminaRegen = 1, cartSpeed = 1, markerRange = 1 }
 	for _, id in ClassConfig.Order do
 		local def = ClassConfig.get(id)
-		T.ok(#def.passive > 10 and #def.limitation > 10 and def.icon ~= "", id .. " has description, limitation, icon")
+		T.ok(#def.passive > 10 and #def.details > 0 and def.icon ~= "", id .. " has a description and details")
+		T.ok(ShopConfig.ById["class_" .. id] ~= nil, id .. " is sold in the shop")
+		for key, value in def.mods do
+			if type(value) == "number" then
+				local dir = better[key]
+				T.ok(dir ~= nil and (value - 1) * dir > 0, id .. "." .. key .. " is not a drawback")
+			end
+		end
 	end
+	T.eq(ClassConfig.get("Universal").price, 0)
 end)
 
 T.test("difficulty: 4 presets, each changes more than speed, ordered sensibly", function()
@@ -308,15 +324,24 @@ T.test("Chapter 1 director: no hunt events and no random blackout before the hun
 	S.EventManager.RunEvent = original
 	S.MatchState.set("Phase", "Lobby")
 end)
-T.test("blackout is permanent in Chapter 1 (breaker can't undo it)", function()
+T.test("blackout = a task: the breaker turns the light back on, the restorer is rewarded", function()
 	local GameConfig = requireModule(Shared.Config.GameConfig)
 	S.EventManager:StartDay(1, GameConfig.mode("Chapter1").days[1], 600, nil, 0, GameConfig.mode("Chapter1"))
 	S.EventManager:Blackout()
 	T.eq(S.MatchState.get("PowerOn"), false)
-	S.EventManager:RestorePower(nil)
-	T.eq(S.MatchState.get("PowerOn"), false, "still dark")
+	T.eq(S.MatchState.get("PowerTask"), true, "the crew has a power task")
+	local Players = R.game:GetService("Players")
+	local p = R.Instance.new("Player")
+	p.Name = "Electrician"
+	p.UserId = -31
+	p.Parent = Players
+	S.DataManager:Load(p)
+	local before = S.DataManager:Get(p).tokens
+	S.EventManager:RestorePower(p)
+	T.eq(S.MatchState.get("PowerOn"), true, "lights back on")
+	T.eq(S.MatchState.get("PowerTask"), false, "task done")
+	T.eq(S.DataManager:Get(p).tokens, before + GameConfig.PowerTaskReward, "reward")
 	S.EventManager:StopDay()
-	T.eq(S.MatchState.get("PowerOn"), true, "power back after the shift")
 end)
 T.test("evacuation: nobody alive = not complete; the exit zone covers the entrance", function()
 	local MapLayout = requireModule(Shared.Config.MapLayout)
@@ -440,6 +465,35 @@ T.test("cart: exactly 5 slots, reservations count, scanning frees a slot", funct
 	T.eq(#model:FindFirstChild("Contents"):GetChildren(), 5, "five products visible in the basket")
 	T.eq(GameConfig.HandCarry, false, "no hand inventory")
 	S.CartManager:Clear()
+end)
+
+T.test("admin panel: only admins, give and take tokens, never below zero", function()
+	local GameConfig = requireModule(Shared.Config.GameConfig)
+	T.ok(table.find(GameConfig.AdminUsernames, "Amir453567") and table.find(GameConfig.AdminUsernames, "Lovely_CJGF"), "both admins configured")
+	local Players = R.game:GetService("Players")
+	local admin = R.Instance.new("Player")
+	admin.Name = "Amir453567"
+	admin.UserId = -21
+	admin.Parent = Players
+	local other = R.Instance.new("Player")
+	other.Name = "RandomPlayer"
+	other.UserId = -22
+	other.Parent = Players
+	S.DataManager:Load(other)
+	rawset(Players, "GetPlayerByUserId", function(_, id)
+		if id == -22 then return other elseif id == -21 then return admin end
+		return nil
+	end)
+	T.eq(S.AdminService:Action(other, "Give", -22, 100).ok, false, "a normal player is refused")
+	local before = S.DataManager:Get(other).tokens
+	local give = S.AdminService:Action(admin, "Give", -22, 250)
+	T.ok(give.ok, give.message)
+	T.eq(S.DataManager:Get(other).tokens, before + 250)
+	local take = S.AdminService:Action(admin, "Take", -22, 999999)
+	T.ok(take.ok, take.message)
+	T.eq(S.DataManager:Get(other).tokens, 0, "never negative")
+	T.eq(S.AdminService:Action(admin, "Give", -22, -5).ok, false, "negative amounts refused")
+	T.eq(S.AdminService:Action(admin, "Give", -99, 5).ok, false, "offline target refused")
 end)
 
 -- monster hearing behaviour --------------------------------------------

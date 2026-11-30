@@ -14,7 +14,7 @@ local create = Components.create
 
 local MainMenu = {}
 
-export type Callbacks = { onLanguage: (() -> ())?, onPlay: () -> (), onSettings: () -> (), onArchive: (() -> ())?, onShop: (() -> ())?, onCodes: (() -> ())? }
+export type Callbacks = { onAdmin: (() -> ())?, onLanguage: (() -> ())?, onPlay: () -> (), onSettings: () -> (), onArchive: (() -> ())?, onShop: (() -> ())?, onCodes: (() -> ())? }
 
 local root: Frame
 local menu: Frame
@@ -119,6 +119,20 @@ function MainMenu.build(parent: Frame, callbacks: Callbacks)
 		Components.hide(howTo, true)
 		Components.show(credits)
 	end })
+	-- admin panel: only for admins (attribute set by the server, re-checked there)
+	local adminButton = Components.button({ text = "ADMIN", style = "danger", size = UDim2.fromOffset(300, 40), layoutOrder = 7, parent = buttons, onClick = function()
+		Components.hide(howTo, true)
+		Components.hide(credits, true)
+		if callbacks.onAdmin then
+			callbacks.onAdmin()
+		end
+	end })
+	local localPlayer = game:GetService("Players").LocalPlayer
+	local function refreshAdmin()
+		adminButton.Visible = localPlayer:GetAttribute("IsAdmin") == true
+	end
+	refreshAdmin()
+	localPlayer:GetAttributeChangedSignal("IsAdmin"):Connect(refreshAdmin)
 	profileLabel = Components.label({ Text = "Loading profile...", Font = F.Body, TextSize = 14, TextColor3 = C.TextDim, Size = UDim2.new(1, 0, 0, 80), Position = UDim2.fromOffset(4, 530), Parent = menu })
 	Components.label({ Text = "v" .. GameConfig.Version, Font = F.Mono, TextSize = 12, TextColor3 = C.TextFaint, Size = UDim2.fromOffset(200, 16), Position = UDim2.new(1, -20, 1, -16), AnchorPoint = Vector2.new(1, 1), TextXAlignment = Enum.TextXAlignment.Right, Parent = root })
 

@@ -19,6 +19,9 @@ function ShopService:Action(player: Player, action: any, itemId: any): { ok: boo
 	if not S.DataManager:IsReady(player) then
 		return { ok = false, message = "Your profile is still loading" }
 	end
+	if item.kind == "Class" and S.GameManager:IsInMatch(player) then
+		return { ok = false, message = "You can't change class during a shift." }
+	end
 	if action == "Buy" then
 		if S.DataManager:Owns(player, itemId) then
 			return { ok = false, message = "You already own " .. item.name }
@@ -39,6 +42,9 @@ function ShopService:Action(player: Player, action: any, itemId: any): { ok: boo
 		return { ok = false, message = "Bad request" }
 	end
 	self:ApplyCosmetics(player)
+	if item.kind == "Class" and item.classId then
+		S.ClassService:Apply(player, item.classId)
+	end
 	Net.fireClient("ProfileUpdate", player, S.DataManager:PublicProfile(player))
 	return { ok = true, message = (if action == "Buy" then "Bought " else "Equipped ") .. item.name }
 end

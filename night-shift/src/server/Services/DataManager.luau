@@ -408,6 +408,19 @@ function DataManager:AddTokens(player: Player, amount: number)
 	end
 end
 
+-- admin panel: take tokens away (never below 0). Returns the amount taken.
+function DataManager:RemoveTokens(player: Player, amount: number): number
+	local profile = self:Get(player)
+	if not profile or amount <= 0 then
+		return 0
+	end
+	local taken = math.min(profile.tokens, math.floor(amount))
+	profile.tokens -= taken
+	markDirty(player)
+	Net.fireClient("ProfileUpdate", player, self:PublicProfile(player))
+	return taken
+end
+
 function DataManager:TitleFor(totalTokens: number): string
 	local title = GameConfig.Titles[1].title
 	for _, entry in GameConfig.Titles do
@@ -559,6 +572,9 @@ end
 
 function DataManager:Owns(player: Player, itemId: string): boolean
 	local profile = self:Get(player)
+	if profile ~= nil and ShopConfig.Free[itemId] then
+		return true -- starter items everybody owns
+	end
 	return profile ~= nil and profile.inventory ~= nil and profile.inventory[itemId] == true
 end
 
@@ -570,6 +586,9 @@ function DataManager:Equip(player: Player, itemId: string): boolean
 	end
 	profile.equipped = profile.equipped or {}
 	profile.equipped[item.kind] = itemId
+	if item.kind == "Class" and item.classId then
+		profile.class = item.classId
+	end
 	markDirty(player)
 	return true
 end

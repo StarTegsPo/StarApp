@@ -5,7 +5,7 @@
 
 local GameConfig = {}
 
-GameConfig.Version = "4.1.0"
+GameConfig.Version = "4.2.0"
 GameConfig.GameName = "NIGHT SHIFT"
 
 ----------------------------------------------------------------------
@@ -85,6 +85,10 @@ GameConfig.Modes = {
 GameConfig.ModeOrder = { "Chapter1", "Endless" }
 GameConfig.DefaultMode = "Chapter1"
 GameConfig.EvacuationSeconds = 5 -- everyone alive must stay in the exit zone this long
+-- When the lights go out the crew gets a TASK: turn the power back on at the
+-- main breaker (electrical room, staff wing). The creature keeps hunting.
+GameConfig.BlackoutIsTask = true
+GameConfig.PowerTaskReward = 25 -- Night Tokens for the one who throws the breaker
 GameConfig.MonsterWholeShift = true -- the creature roams from the end of Preparation, not only after the blackout
 GameConfig.HuntGraceSeconds = 6 -- blackout: seconds before the creature starts listening
 
@@ -202,7 +206,11 @@ GameConfig.PromoStoreName = "NightShift_Promo_v1"
 -- !! set to false before publishing: enables the TEST_* promo codes !!
 GameConfig.EnableTestPromoCodes = false -- TEST_* codes also work automatically in Studio play-tests
 -- UserIds allowed to use /promo admin commands (the place creator always is)
-GameConfig.Admins = {} :: { number }
+GameConfig.Admins = {} :: { number } -- admin UserIds (the safest way: ids never change)
+-- admin panel by username: resolved to the UserId once when the server starts,
+-- so somebody who later takes over a renamed username does NOT get access
+GameConfig.AdminUsernames = { "Amir453567", "Lovely_CJGF" }
+GameConfig.AdminMaxAmount = 1000000 -- largest single give / take
 GameConfig.XP = { PerDay = 100, PerProduct = 5, Victory = 300 }
 GameConfig.LeaderboardStoreName = "NightShift_BestDay_v1"
 GameConfig.AutosaveInterval = 60 -- also refreshes the session lease (must be < 150 s)
@@ -217,6 +225,7 @@ GameConfig.RateLimits = {
 	HoldBreath = { rate = 10, burst = 20 },
 	RedeemCode = { rate = 0.4, burst = 3 },
 	ShopAction = { rate = 2, burst = 5 },
+	AdminAction = { rate = 3, burst = 8 },
 	SelectClass = { rate = 1, burst = 4 },
 	VoteUpgrade = { rate = 2, burst = 5 },
 	SaveSettings = { rate = 0.5, burst = 3 },

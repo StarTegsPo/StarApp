@@ -278,6 +278,15 @@ T.test("vote tally: majority wins, ties and empty votes are deterministic, forei
 	T.eq(UpgradeConfig.tally({}, {}), nil)
 end)
 
+T.test("v5 migration: a class picked for free before keeps working", function()
+	local p = ProfileSchema.migrate({ schema = 4, tokens = 10, class = "Scout", inventory = {}, equipped = {} })
+	T.eq(p.inventory.class_Scout, true)
+	T.eq(p.inventory.class_Universal, true)
+	T.eq(p.equipped.Class, "class_Scout")
+	local q = ProfileSchema.migrate({ schema = 4, tokens = 0, class = "Universal", inventory = {}, equipped = {} })
+	T.eq(q.inventory.class_Scout, nil, "nothing extra granted")
+end)
+
 print("Locale")
 T.test("exact strings and English passthrough", function()
 	T.eq(Locale.translate("PLAY", "ru"), "ИГРАТЬ")

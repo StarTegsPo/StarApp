@@ -347,7 +347,9 @@ function GameHUD.updateClass()
 end
 
 function GameHUD.updateObjective()
-	local text = ClientState.match("Objective") or ""
+	-- a power cut turns into the crew's current task
+	local powerTask = ClientState.inMatch() and ClientState.match("PowerOn") == false and ClientState.match("PowerTask") == true
+	local text = if powerTask then "TASK: turn the power back on at the MAIN BREAKER (electrical room, staff wing)" else (ClientState.match("Objective") or "")
 	objectiveCard.Visible = text ~= ""
 	if objectiveLabel.Text ~= text then
 		objectiveLabel.Text = string.upper(text)
@@ -634,8 +636,9 @@ function GameHUD.connect()
 		end
 		if attribute == "Day" or attribute == "MaxDays" then
 			GameHUD.updateDay()
-		elseif attribute == "TimeLeft" or attribute == "Frenzy" or attribute == "PowerOn" or attribute == "Alarm" then
+		elseif attribute == "TimeLeft" or attribute == "Frenzy" or attribute == "PowerOn" or attribute == "Alarm" or attribute == "PowerTask" then
 			GameHUD.updateTimer()
+			GameHUD.updateObjective()
 		elseif attribute == "Required" or attribute == "QuotaComplete" then
 			GameHUD.updateList()
 		elseif attribute == "Objective" then

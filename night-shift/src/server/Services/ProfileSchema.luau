@@ -7,10 +7,11 @@
 --   2  + notes (story archive)
 --   3  + xp, inventory, equipped, redeemed, class
 --   4  + per-category audio settings, highlight setting; schema stored as `schema`
+--   5  classes are shop items: the class a player already picked is kept (granted)
 
 local ProfileSchema = {}
 
-ProfileSchema.Current = 4
+ProfileSchema.Current = 5
 
 local function setDefault(t: any, k: string, v: any)
 	if t[k] == nil then
@@ -43,6 +44,16 @@ local STEPS: { [number]: (any) -> () } = {
 		-- v3 profiles stored the version in `version`; keep tokens sane
 		if type(p.tokens) ~= "number" or p.tokens < 0 then
 			p.tokens = 0
+		end
+	end,
+	[4] = function(p)
+		p.inventory = p.inventory or {}
+		p.equipped = p.equipped or {}
+		p.inventory.class_Universal = true
+		-- before v5 classes were free to pick: whoever already played one keeps it
+		if type(p.class) == "string" and p.class ~= "" and p.class ~= "Universal" then
+			p.inventory["class_" .. p.class] = true
+			setDefault(p.equipped, "Class", "class_" .. p.class)
 		end
 	end,
 }

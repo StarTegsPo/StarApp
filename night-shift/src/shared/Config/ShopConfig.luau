@@ -1,10 +1,13 @@
 --!strict
 -- ShopConfig: cosmetics bought with Night Tokens (earned by playing) or
--- granted by promo codes. Cosmetics never change gameplay.
+-- granted by promo codes. Cosmetics never change gameplay; classes do (see
+-- ClassConfig) and are bought here too.
 --   kind "Flashlight": beam colour of your flashlight (seen by everyone)
 --   kind "Badge":      title shown next to your name in the lobby
 
-export type Item = { id: string, kind: string, name: string, price: number, color: Color3?, description: string }
+export type Item = { id: string, kind: string, name: string, price: number, color: Color3?, description: string, classId: string? }
+
+local ClassConfig = require(script.Parent.ClassConfig)
 
 local ShopConfig = {}
 
@@ -23,12 +26,24 @@ ShopConfig.Items = {
 	{ id = "badge_tester", kind = "Badge", name = "Night Tester", price = -1, description = "Promo-code exclusive." },
 } :: { Item }
 
+-- classes are shop items too (kind "Class"): bought once, equipped from the inventory
+for _, classId in ClassConfig.Order do
+	local def = ClassConfig.get(classId)
+	table.insert(ShopConfig.Items, { id = "class_" .. classId, kind = "Class", name = def.name, price = def.price, color = def.color, description = def.role, classId = classId })
+end
+
+function ShopConfig.classItemId(classId: string): string
+	return "class_" .. classId
+end
+
 ShopConfig.ById = {} :: { [string]: Item }
 for _, item in ShopConfig.Items do
 	ShopConfig.ById[item.id] = item
 end
 
-ShopConfig.Defaults = { Flashlight = "beam_warm", Badge = "badge_none" }
+ShopConfig.Defaults = { Flashlight = "beam_warm", Badge = "badge_none", Class = "class_Universal" }
+-- owned by everyone without buying
+ShopConfig.Free = { beam_warm = true, badge_none = true, class_Universal = true }
 
 -- XP / level curve: level n needs 100 * (n-1)^2 total xp
 function ShopConfig.levelFor(xp: number): number

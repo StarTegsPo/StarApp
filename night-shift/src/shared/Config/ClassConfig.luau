@@ -2,7 +2,8 @@
 -- ClassConfig: player roles. Data-driven: gameplay systems ask
 -- ClassConfig.mod(classId, key, default) for the values they care about, so a
 -- new class is just a new entry here (no system needs rewriting).
--- Every class has a real advantage AND a real limitation; none is required to win.
+-- Classes are bought in the shop and equipped from the inventory. They only
+-- give advantages (no drawbacks); none is required to win.
 --
 -- modifier keys (default 1 / false):
 --   staminaDrain, staminaRegen   sprint cost / recovery multipliers
@@ -23,7 +24,8 @@ export type ClassDef = {
 	color: Color3,
 	role: string,
 	passive: string,
-	limitation: string,
+	details: { string }, -- shown in the shop's class view (big, readable)
+	price: number, -- Night Tokens in the shop (0 = everyone owns it)
 	mods: { [string]: any },
 }
 
@@ -33,39 +35,39 @@ ClassConfig.Order = { "Universal", "Scout", "Technician", "Courier", "Observer" 
 
 ClassConfig.Classes = {
 	Universal = {
-		id = "Universal", name = "NIGHT CREW", icon = "NC", color = Color3.fromRGB(200, 200, 205),
+		id = "Universal", name = "NIGHT CREW", icon = "NC", color = Color3.fromRGB(200, 200, 205), price = 0,
 		role = "Fits any plan.",
 		passive = "Steadier breathing and a better battery: sprinting costs 10% less, flashlight lasts 15% longer.",
-		limitation = "No special tools or information.",
+		details = { "Sprinting costs 10% less stamina", "Flashlight battery lasts 15% longer", "Free - every new crew member has it" },
 		mods = { staminaDrain = 0.9, batteryDrain = 0.85 },
 	},
 	Scout = {
-		id = "Scout", name = "SCOUT", icon = "SC", color = Color3.fromRGB(110, 190, 120),
+		id = "Scout", name = "SCOUT", icon = "SC", color = Color3.fromRGB(110, 190, 120), price = 300,
 		role = "Finds the products.",
-		passive = "Sees product markers twice as far and the outlines of needed products through shelves.",
-		limitation = "Light on their feet but out of breath fast: sprinting costs 25% more.",
-		mods = { markerRange = 2, xray = true, staminaDrain = 1.25 },
+		passive = "Sees the outlines of needed products through shelves even on Nightmare, markers twice as far, and sprints longer.",
+		details = { "Needed products outlined through shelves (also on Nightmare)", "Product markers visible twice as far on Nightmare", "Sprinting costs 15% less stamina" },
+		mods = { markerRange = 2, xray = true, staminaDrain = 0.85 },
 	},
 	Technician = {
-		id = "Technician", name = "TECHNICIAN", icon = "TE", color = Color3.fromRGB(230, 180, 60),
+		id = "Technician", name = "TECHNICIAN", icon = "TE", color = Color3.fromRGB(230, 180, 60), price = 400,
 		role = "Keeps the store running.",
 		passive = "Restores power quickly and quietly, can silence alarms at the breaker, repairs faulty equipment fast.",
-		limitation = "Heavy toolbelt: can carry only 2 items by hand.",
-		mods = { technician = true, breakerNoise = 0.3, carry = 2 },
+		details = { "Turns the power back on in a fraction of the time", "The breaker is 70% quieter when you throw it", "Can silence store alarms", "Repairs jammed checkouts fast" },
+		mods = { technician = true, breakerNoise = 0.3 },
 	},
 	Courier = {
-		id = "Courier", name = "COURIER", icon = "CO", color = Color3.fromRGB(110, 160, 230),
+		id = "Courier", name = "COURIER", icon = "CO", color = Color3.fromRGB(110, 160, 230), price = 350,
 		role = "Moves the goods.",
-		passive = "Carries 5 items by hand; pushes carts 15% faster with a 40% quieter squeak.",
-		limitation = "Slow to catch their breath: stamina regenerates 30% slower.",
-		mods = { carry = 5, cartSpeed = 1.15, cartNoise = 0.6, staminaRegen = 0.7 },
+		passive = "Pushes the cart 15% faster with a 40% quieter squeak and catches their breath 20% faster.",
+		details = { "Moves 15% faster with the cart", "Cart squeak is 40% quieter", "Stamina recovers 20% faster" },
+		mods = { cartSpeed = 1.15, cartNoise = 0.6, staminaRegen = 1.2 },
 	},
 	Observer = {
-		id = "Observer", name = "OBSERVER", icon = "OB", color = Color3.fromRGB(200, 110, 210),
+		id = "Observer", name = "OBSERVER", icon = "OB", color = Color3.fromRGB(200, 110, 210), price = 500,
 		role = "Reads the creature.",
-		passive = "Gets a report of what the creature is doing and roughly where, every few seconds, and can warn the team.",
-		limitation = "Distracted: own footsteps are 15% louder.",
-		mods = { intel = true, footstepNoise = 1.15 },
+		passive = "Gets a report of what the creature is doing and roughly where, every few seconds, and has quieter footsteps.",
+		details = { "Every few seconds: what the creature is doing, where and how far", "Own footsteps are 10% quieter", "Flashlight battery lasts 10% longer" },
+		mods = { intel = true, footstepNoise = 0.9, batteryDrain = 0.9 },
 	},
 } :: { [string]: ClassDef }
 
