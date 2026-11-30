@@ -38,5 +38,7 @@ UIConfig.CornerRadius = UDim.new(0, 6)
 UIConfig.ReferenceResolution = Vector2.new(1366, 768)
 UIConfig.MinScale = 0.4 -- phones in landscape need ~0.5
 UIConfig.MaxScale = 1.3
+UIConfig.PhoneDesignHeight = 560 -- phones: design area height in UI pixels
+UIConfig.PhoneDesignWidth = 900
 
 return UIConfig

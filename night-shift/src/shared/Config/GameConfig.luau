@@ -110,7 +110,8 @@ GameConfig.RespawnDelay = 1.6
 ----------------------------------------------------------------------
 -- Products / carts
 ----------------------------------------------------------------------
-GameConfig.CarryCapacity = 3 -- items a player can hold without a cart
+GameConfig.CarryCapacity = 3 -- (legacy) items held without a cart when HandCarry is on
+GameConfig.HandCarry = false -- no hand inventory: every product goes straight into your cart
 GameConfig.PickupRange = 11
 GameConfig.CartAutoLoadRange = 14 -- picked items go straight into a cart this close
 GameConfig.CartLoadRange = 10
@@ -129,7 +130,7 @@ GameConfig.Movement = {
 	Walk = 12,
 	Run = 17,
 	Sprint = 22,
-	PushMultiplier = 0.8, -- pushing a cart slows you down
+	PushMultiplier = 0.95, -- the cart is always in your hands: it barely slows you down
 	SprintAfter = 1.1, -- seconds of holding run before sprint kicks in
 	StaminaMax = 100,
 	SprintDrain = 16, -- per second

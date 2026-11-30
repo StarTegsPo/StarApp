@@ -34,6 +34,8 @@ local store: { [string]: any } = {
 		productHighlights = true,
 		jumpscares = true,
 		language = "auto",
+		runMode = "hold",
+		sneakMode = "toggle",
 	},
 	lobby = nil,
 	screen = "Menu", -- Menu | Lobby | Game | Spectate

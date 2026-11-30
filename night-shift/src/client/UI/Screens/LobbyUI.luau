@@ -350,6 +350,11 @@ function LobbyUI.update(snapshot: any)
 	if not root then
 		return
 	end
+	-- the big countdown only exists while MY room is counting down
+	-- (fixes it staying on screen after creating / leaving a shift)
+	if countdownLabel and (not snapshot.myRoom or snapshot.myRoom.status ~= "Countdown") then
+		countdownLabel.Visible = false
+	end
 	renderRooms(snapshot.rooms or {})
 	if snapshot.myRoom then
 		renderRoom(snapshot.myRoom)

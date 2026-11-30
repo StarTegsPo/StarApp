@@ -23,9 +23,15 @@ local token = 0
 function Transition.build(playerGui: PlayerGui)
 	gui = Components.screen("Transition", 100, playerGui)
 	cover = create("Frame", { Name = "Cover", Size = UDim2.fromScale(1, 1), BackgroundColor3 = C.Black, BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, Parent = gui })
-	title = Components.label({ Name = "Title", Text = "", Font = F.Title, TextSize = 72, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 90), Position = UDim2.fromScale(0, 0.4), TextTransparency = 1, Parent = cover })
-	line = create("Frame", { Size = UDim2.fromOffset(0, 2), Position = UDim2.fromScale(0.5, 0.53), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = C.Red, BorderSizePixel = 0, Parent = cover })
-	subtitle = Components.label({ Name = "Subtitle", Text = "", Font = F.Body, TextSize = 20, TextColor3 = C.TextDim, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 30), Position = UDim2.fromScale(0, 0.56), TextTransparency = 1, Parent = cover })
+	-- the card scales with the screen (phones) and the red line always sits
+	-- BELOW the title - it can never cross the text
+	local card = create("Frame", { Name = "Card", Size = UDim2.new(1, 0, 0, 170), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, Parent = cover })
+	create("UIAspectRatioConstraint", { AspectRatio = 1366 / 170, DominantAxis = Enum.DominantAxis.Width, Parent = card })
+	title = Components.label({ Name = "Title", Text = "", Font = F.Title, TextScaled = true, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 0.52), Position = UDim2.fromScale(0, 0), TextTransparency = 1, Parent = card })
+	create("UITextSizeConstraint", { MaxTextSize = 72, Parent = title })
+	line = create("Frame", { Size = UDim2.fromOffset(0, 2), Position = UDim2.fromScale(0.5, 0.6), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = C.Red, BorderSizePixel = 0, Parent = card })
+	subtitle = Components.label({ Name = "Subtitle", Text = "", Font = F.Body, TextScaled = true, TextColor3 = C.TextDim, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 0.2), Position = UDim2.fromScale(0, 0.7), TextTransparency = 1, Parent = card })
+	create("UITextSizeConstraint", { MaxTextSize = 22, Parent = subtitle })
 end
 
 local function typewriter(label: TextLabel, text: string, myToken: number)
@@ -63,7 +69,7 @@ function Transition.play(titleText: string, subtitleText: string?, duration: num
 			return
 		end
 		AudioPlayer.play("CountdownGo", nil, 0.6, AudioPlayer.Groups.UI)
-		Components.tween(line, TweenInfo.new(0.8, Enum.EasingStyle.Quint), { Size = UDim2.fromOffset(420, 2) })
+		Components.tween(line, TweenInfo.new(0.8, Enum.EasingStyle.Quint), { Size = UDim2.new(0.3, 0, 0, 2) })
 		typewriter(title, titleText, myToken)
 		if token ~= myToken then
 			return

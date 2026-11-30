@@ -111,6 +111,12 @@ function HidingManager:ForceExit(player: Player, reason: string?)
 			player.Character:PivotTo(exit.CFrame)
 		end
 	end
+	if reason == "player" then
+		-- out of the locker: your cart (left right outside) is back in your hands
+		task.delay(0.25, function()
+			S.CartManager:RegrabIfNear(player, 25)
+		end)
+	end
 	if reason == "player" and exit then
 		S.NoiseManager:Emit(exit.Position, NoiseConfig.Impulses.HideExit, player, "Hide")
 		AudioPlayer.play("HideEnter", exit, 0.8)

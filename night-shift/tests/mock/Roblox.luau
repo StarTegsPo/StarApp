@@ -321,6 +321,7 @@ end
 function methods:WaitForChild(name) return self:FindFirstChild(name) end
 function methods:FindFirstChildOfClass(cls) for _, c in rawget(self, "__children") do if c.ClassName == cls then return c end end return nil end
 function methods:FindFirstChildWhichIsA(cls) for _, c in rawget(self, "__children") do if c:IsA(cls) then return c end end return nil end
+function methods:FindFirstAncestor(name) local p = self.Parent while p do if p.Name == name then return p end p = p.Parent end return nil end
 function methods:FindFirstAncestorWhichIsA(cls) local p = self.Parent while p do if p:IsA(cls) or p.ClassName == cls then return p end p = p.Parent end return nil end
 function methods:FindFirstAncestorOfClass(cls) local p = self.Parent while p do if p.ClassName == cls then return p end p = p.Parent end return nil end
 function methods:SetAttribute(k, v) rawget(self, "__attrs")[k] = v end

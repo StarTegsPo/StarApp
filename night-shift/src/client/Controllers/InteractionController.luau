@@ -1,8 +1,8 @@
 --!strict
 -- InteractionController: input + interaction UI.
---   PC:      Shift run · C/Ctrl sneak (toggle) · F flashlight · G throw ·
+--   PC:      Shift run · C/Ctrl sneak (toggle) · F flashlight ·
 --            Q release cart · E leave hiding spot · P pause · Q/E spectate
---   Mobile:  on-screen RUN / SNEAK / LIGHT / THROW / CART / EXIT buttons
+--   Mobile:  on-screen RUN / SNEAK / LIGHT / CART / EXIT buttons
 --   Prompts: custom-styled ProximityPrompts (key chip, action, hold bar),
 --            tappable on touch screens.
 
@@ -29,6 +29,37 @@ local sneakToggled = false
 local sentMode = ""
 local promptGuis: { [ProximityPrompt]: BillboardGui } = {}
 
+local function controlMode(key: string, default: string): string
+	local settings = ClientState.get("settings")
+	local value = if type(settings) == "table" then settings[key] else nil
+	return if value == "hold" or value == "toggle" then value else default
+end
+-- press / release of the run or sneak control, honouring Hold / Toggle
+local function runInput(down: boolean)
+	if controlMode("runMode", "hold") == "toggle" then
+		if down then
+			runHeld = not runHeld
+		end
+	else
+		runHeld = down
+	end
+	if runHeld then
+		sneakToggled = false
+	end
+end
+local function sneakInput(down: boolean)
+	if controlMode("sneakMode", "toggle") == "toggle" then
+		if down then
+			sneakToggled = not sneakToggled
+		end
+	else
+		sneakToggled = down
+	end
+	if sneakToggled then
+		runHeld = false
+	end
+end
+
 local function updateMovement()
 	local mode = if runHeld then "Run" elseif sneakToggled then "Sneak" else "Walk"
 	if mode ~= sentMode then
@@ -51,15 +82,9 @@ local function toggleFlashlight()
 	end
 end
 
-local function throwItem()
-	if inGame() then
-		Net.fire("DropItem")
-	end
-end
-
 local function releaseCart()
-	if inGame() and player:GetAttribute("Pushing") then
-		Net.fire("CartAction", "Release")
+	if inGame() then
+		Net.fire("CartAction", "Toggle") -- let go of the cart / take it back
 	end
 end
 
@@ -84,15 +109,13 @@ local function onInputBegan(input: InputObject, processed: boolean)
 	end
 	local key = input.KeyCode
 	if key == Enum.KeyCode.LeftShift or key == Enum.KeyCode.RightShift or key == Enum.KeyCode.ButtonL3 then
-		runHeld = true
+		runInput(true)
 		updateMovement()
 	elseif key == Enum.KeyCode.C or key == Enum.KeyCode.LeftControl or key == Enum.KeyCode.ButtonR3 then
-		sneakToggled = not sneakToggled
+		sneakInput(true)
 		updateMovement()
 	elseif key == Enum.KeyCode.F or key == Enum.KeyCode.DPadUp then
 		toggleFlashlight()
-	elseif key == Enum.KeyCode.G or key == Enum.KeyCode.DPadDown then
-		throwItem()
 	elseif key == Enum.KeyCode.Q then
 		if ClientState.get("screen") == "Spectate" then
 			S.SpectateController:Cycle(-1)
@@ -116,7 +139,10 @@ local function onInputEnded(input: InputObject)
 		Net.fire("HoldBreath", false)
 	end
 	if key == Enum.KeyCode.LeftShift or key == Enum.KeyCode.RightShift or key == Enum.KeyCode.ButtonL3 then
-		runHeld = false
+		runInput(false)
+		updateMovement()
+	elseif key == Enum.KeyCode.C or key == Enum.KeyCode.LeftControl or key == Enum.KeyCode.ButtonR3 then
+		sneakInput(false)
 		updateMovement()
 	end
 end
@@ -150,28 +176,30 @@ local function buildMobile()
 		return
 	end
 	local run = mobileButton(container, "RUN", UDim2.new(1, -50, 1, -50), 84)
-	run.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch then
-			runHeld = true
-			run.BackgroundColor3 = C.Red
-			updateMovement()
-		end
-	end)
-	run.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch then
-			runHeld = false
-			run.BackgroundColor3 = C.Background
-			updateMovement()
-		end
-	end)
 	local sneak = mobileButton(container, "SNEAK", UDim2.new(1, -150, 1, -30), 64)
-	sneak.Activated:Connect(function()
-		sneakToggled = not sneakToggled
+	local function paint()
+		run.BackgroundColor3 = if runHeld then C.Red else C.Background
 		sneak.BackgroundColor3 = if sneakToggled then C.Red else C.Background
-		updateMovement()
-	end)
+	end
+	-- Settings > Run button / Sneak button: Hold or Tap to toggle
+	for _, entry in { { run, runInput }, { sneak, sneakInput } } do
+		local button, handler = entry[1] :: GuiButton, entry[2] :: (boolean) -> ()
+		button.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.Touch then
+				handler(true)
+				paint()
+				updateMovement()
+			end
+		end)
+		button.InputEnded:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.Touch then
+				handler(false)
+				paint()
+				updateMovement()
+			end
+		end)
+	end
 	mobileButton(container, "LIGHT", UDim2.new(1, -40, 1, -150), 58).Activated:Connect(toggleFlashlight)
-	mobileButton(container, "THROW", UDim2.new(1, -120, 1, -120), 58).Activated:Connect(throwItem)
 	local cart = mobileButton(container, "CART", UDim2.new(1, -210, 1, -100), 58)
 	cart.Activated:Connect(releaseCart)
 	local exit = mobileButton(container, "EXIT", UDim2.new(1, -150, 1, -200), 70)

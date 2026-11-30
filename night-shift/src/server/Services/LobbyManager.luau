@@ -305,6 +305,11 @@ handlers.Leave = function(player, _payload)
 	if room and room.status == "Launching" then
 		return
 	end
+	local before = registry:roomOf(player)
+	if before then
+		countdownTokens[before.id] = (countdownTokens[before.id] or 0) + 1
+	end
+	Net.fireClient("Countdown", player, -1) -- the leaver's screen clears too
 	local left, disbanded = registry:leave(player)
 	if left then
 		local queueIndex = table.find(queue, left)

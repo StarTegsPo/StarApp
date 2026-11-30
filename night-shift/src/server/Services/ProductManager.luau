@@ -551,10 +551,15 @@ function ProductManager:TryPickup(player: Player, uid: string)
 		return
 	end
 	-- choose destination: nearby cart first, then hands
-	local cart = S.CartManager:NearestCart(root.Position, GameConfig.CartAutoLoadRange, player)
-	local hands = carried[player] or {}
-	if not cart and #hands >= S.ClassService:Mod(player, "carry", GameConfig.CarryCapacity) then
-		Net.fireClient("Notify", player, "Your hands are full! Load them into a cart.", "warning", 2.5)
+	-- products go straight into YOUR cart (no hand inventory, 5 per cart)
+	local cart = S.CartManager:CartFor(player, GameConfig.CartAutoLoadRange)
+	if not cart then
+		Net.fireClient("Notify", player, "Grab your cart (E) - products go straight into it.", "warning", 2.5)
+		AudioPlayer.play("UIError", root)
+		return
+	end
+	if not S.CartManager:Reserve(cart) then
+		Net.fireClient("Notify", player, string.format("Your cart is full (%d/%d) - scan it at the checkout by the exit.", GameConfig.CartCapacity, GameConfig.CartCapacity), "warning", 3)
 		AudioPlayer.play("UIError", root)
 		return
 	end
@@ -567,33 +572,22 @@ function ProductManager:TryPickup(player: Player, uid: string)
 	AudioPlayer.play("PickupItem", handle)
 	S.NoiseManager:Emit(handle.Position, NoiseConfig.Impulses.ItemPickup, player, "Interact")
 	Net.fireClient("PickupFx", player, record.id)
-	if cart then
-		pending[record.id] = (pending[record.id] or 0) + 1
-		animateTo(record.model, function()
-			return S.CartManager:BasketPosition(cart)
-		end, function()
-			pending[record.id] = math.max(0, (pending[record.id] or 0) - 1)
-			record.model:Destroy()
-			if S.CartManager:AddItem(cart, record.id) then
-				ProductManager:RegisterCarted(record.id)
-				S.NoiseManager:Emit(S.CartManager:BasketPosition(cart) or root.Position, NoiseConfig.Impulses.CartLoad, player, "Cart")
-			else
-				table.insert(hands, record.id)
-				carried[player] = hands
-			end
-			publish()
-		end)
-	else
-		table.insert(hands, record.id)
-		carried[player] = hands
+	pending[record.id] = (pending[record.id] or 0) + 1
+	-- the product flies off the shelf and drops into the basket
+	animateTo(record.model, function()
+		return S.CartManager:BasketPosition(cart)
+	end, function()
+		pending[record.id] = math.max(0, (pending[record.id] or 0) - 1)
+		record.model:Destroy()
+		if S.CartManager:AddItem(cart, record.id) then
+			ProductManager:RegisterCarted(record.id)
+			S.NoiseManager:Emit(S.CartManager:BasketPosition(cart) or root.Position, NoiseConfig.Impulses.CartLoad, player, "Cart")
+		else
+			-- the cart vanished mid-flight (shift ended): the product stays needed
+			warn("[ProductManager] cart gone while loading " .. record.id)
+		end
 		publish()
-		animateTo(record.model, function()
-			local r = S.CharacterService:GetRoot(player)
-			return if r then r.Position + Vector3.new(0, 1.5, 0) else nil
-		end, function()
-			record.model:Destroy()
-		end)
-	end
+	end)
 end
 
 -- Load everything a player carries into a cart.
@@ -719,6 +713,7 @@ function ProductManager:Start()
 		if counter then
 			local prompt = Instance.new("ProximityPrompt")
 			prompt.Name = "ScanPrompt"
+			prompt.Enabled = GameConfig.HandCarry -- carts are scanned by rolling them into the lane
 			prompt.ActionText = "Scan items"
 			prompt.ObjectText = "Checkout"
 			prompt.KeyboardKeyCode = Enum.KeyCode.R

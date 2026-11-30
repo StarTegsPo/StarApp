@@ -18,6 +18,9 @@ local panel: Frame
 local content: ScrollingFrame
 local controller: any
 local onClosed: () -> () = function() end
+local onLeave: () -> () = function() end
+local leaveButton: TextButton? = nil
+local confirmLeave: Frame
 
 local function heading(text: string, order: number)
 	Components.label({ Text = text, Font = F.Heading, TextSize = 13, TextColor3 = C.RedBright, Size = UDim2.new(1, 0, 0, 26), LayoutOrder = order, Parent = content })
@@ -59,6 +62,14 @@ local function rebuild()
 	end, function(v)
 		controller:Set("sensitivity", v)
 	end, 11)
+	local modeNames = { "Hold", "Tap to toggle" }
+	local modeIds = { "hold", "toggle" }
+	Components.selector(content, "Run button", modeNames, modeNames[table.find(modeIds, s.runMode or "hold") or 1], function(v)
+		controller:Set("runMode", modeIds[table.find(modeNames, v) or 1])
+	end, 12)
+	Components.selector(content, "Sneak button", modeNames, modeNames[table.find(modeIds, s.sneakMode or "toggle") or 2], function(v)
+		controller:Set("sneakMode", modeIds[table.find(modeNames, v) or 1])
+	end, 13)
 	heading("GRAPHICS", 20)
 	Components.selector(content, "Quality", { "Low", "Medium", "High" }, s.quality, function(v)
 		controller:Set("quality", v)
@@ -120,11 +131,34 @@ function SettingsUI.build(parent: Frame, settingsController: any)
 	Components.button({ text = "DONE", style = "primary", size = UDim2.fromOffset(180, 46), position = UDim2.new(1, -28, 1, -20), anchor = Vector2.new(1, 1), parent = panel, onClick = function()
 		SettingsUI.hide()
 	end })
+	-- in a shift the settings replace the pause menu: leave the shift from here
+	leaveButton = Components.button({ text = "LEAVE SHIFT", style = "danger", size = UDim2.fromOffset(180, 46), position = UDim2.new(0, 28, 1, -20), anchor = Vector2.new(0, 1), parent = panel, onClick = function()
+		confirmLeave.Visible = true
+		Components.show(confirmLeave)
+	end })
+	confirmLeave = Components.panel({ Size = UDim2.fromOffset(380, 190), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), Visible = false, ZIndex = 8, Parent = root })
+	Components.label({ Text = "Leave the shift? Your crew will continue without you.", Font = F.Body, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, -40, 0, 60), Position = UDim2.fromOffset(20, 24), Parent = confirmLeave })
+	Components.button({ text = "STAY", size = UDim2.fromOffset(150, 46), position = UDim2.new(0.5, -8, 1, -24), anchor = Vector2.new(1, 1), parent = confirmLeave, onClick = function()
+		Components.hide(confirmLeave)
+	end })
+	Components.button({ text = "LEAVE", style = "danger", size = UDim2.fromOffset(150, 46), position = UDim2.new(0.5, 8, 1, -24), anchor = Vector2.new(0, 1), parent = confirmLeave, onClick = function()
+		Components.hide(confirmLeave, true)
+		SettingsUI.hide()
+		onLeave()
+	end })
+end
+
+function SettingsUI.setLeaveHandler(fn: () -> ())
+	onLeave = fn
 end
 
 function SettingsUI.show(closedCallback: (() -> ())?)
 	onClosed = closedCallback or function() end
 	rebuild()
+	if leaveButton then
+		leaveButton.Visible = ClientState.inMatch()
+		confirmLeave.Visible = false
+	end
 	root.Visible = true
 	Components.show(panel)
 end

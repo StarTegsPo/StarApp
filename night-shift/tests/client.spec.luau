@@ -146,6 +146,18 @@ T.test("UI scale: the largest window fits on every common screen", function()
 	end
 	T.ok(Components.scaleFor(844, 390, 1) > 0.45, "phone UI is not microscopic")
 end)
+T.test("phones: readable UI scale, tall windows shrink themselves to fit", function()
+	local Components = requireModule(UI.Components)
+	for _, sz in { { 844, 390 }, { 667, 375 }, { 800, 360 }, { 932, 430 } } do
+		local s = Components.scaleFor(sz[1], sz[2], 1, true)
+		T.ok(s >= 0.6, string.format("%dx%d phone scale %.2f", sz[1], sz[2], s))
+		-- a 760x680 window inside the phone design area after its own fit scale
+		local design = R.Vector2.new(sz[1] / s, sz[2] / s)
+		local fit = math.min((design.X - 16) / 760, (design.Y - 16) / 680, 1)
+		T.ok(680 * fit * s <= sz[2] and 760 * fit * s <= sz[1], "window fits " .. sz[1] .. "x" .. sz[2])
+	end
+	T.eq(Components.scaleFor(1366, 768, 1, true), Components.scaleFor(1366, 768, 1, false), "tablets / PCs unchanged")
+end)
 
 T.test("language switch: Russian everywhere in the UI, English restored", function()
 	local function findText(root, text)

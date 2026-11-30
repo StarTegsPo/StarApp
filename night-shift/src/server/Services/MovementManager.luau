@@ -163,7 +163,7 @@ local function step(dt: number)
 			end
 			if player:GetAttribute("Pushing") then
 				local load = player:GetAttribute("CartLoad") or 0
-				speed *= M.PushMultiplier * (1 - 0.18 * load) * S.ClassService:Mod(player, "cartSpeed", 1)
+				speed *= M.PushMultiplier * (1 - 0.05 * load) * S.ClassService:Mod(player, "cartSpeed", 1)
 			end
 			if S.MatchState.get("Phase") ~= "Day" then
 				speed = math.min(speed, M.Walk)

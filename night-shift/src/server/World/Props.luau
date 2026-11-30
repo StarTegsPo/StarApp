@@ -637,16 +637,27 @@ end
 ----------------------------------------------------------------------
 -- Shopping cart (physical). Returns the model with a "Base" primary part.
 ----------------------------------------------------------------------
+-- Shopping cart (origin = floor under the cart's centre, handle towards +Z).
+-- Compact and low: carried in front of the player, the basket rim stays
+-- below eye level and the wire walls are see-through, so it barely blocks
+-- the view. Five product slots (GameConfig.CartCapacity).
+Props.CartSlots = {
+	CFrame.new(-0.55, 2.35, -0.9), CFrame.new(0.55, 2.35, -0.9),
+	CFrame.new(-0.55, 2.35, 0.25), CFrame.new(0.55, 2.35, 0.25),
+	CFrame.new(0, 2.35, 1.3),
+}
 function Props.cart(parent: Instance, cf: CFrame, index: number): Model
 	local model = Builder.model("Cart_" .. index, parent)
-	local metal = Color3.fromRGB(175, 178, 182)
+	local wire = Color3.fromRGB(196, 200, 206)
+	local red = Color3.fromRGB(190, 28, 32)
 	local base = Builder.part({
 		Name = "Base",
-		Size = Vector3.new(3.2, 1.0, 5.2),
-		CFrame = cf * CFrame.new(0, 1.0, 0),
-		Color = Color3.fromRGB(60, 60, 64),
+		Size = Vector3.new(2.2, 0.25, 3.6),
+		CFrame = cf * CFrame.new(0, 0.75, 0),
+		Color = Color3.fromRGB(70, 72, 78),
 		Material = Enum.Material.Metal,
 		Anchored = false,
+		CanCollide = false,
 		CanTouch = true,
 		Parent = model,
 	})
@@ -666,23 +677,45 @@ function Props.cart(parent: Instance, cf: CFrame, index: number): Model
 		weld.Parent = p
 		return p
 	end
-	local basketCF = cf * CFrame.new(0, 3.4, 0)
-	-- collision hull of the basket (single box, invisible) keeps physics stable
-	welded({ Name = "Hull", Size = Vector3.new(3.4, 2.6, 5.4), CFrame = basketCF, Transparency = 1, CanCollide = true })
-	welded({ Name = "BasketBottom", Size = Vector3.new(3.2, 0.15, 5), CFrame = basketCF * CFrame.new(0, -1.2, 0), Color = metal, Material = Enum.Material.Metal, Transparency = 0.25 })
-	for _, side in { -1, 1 } do
-		welded({ Name = "BasketSide", Size = Vector3.new(0.1, 2.4, 5), CFrame = basketCF * CFrame.new(side * 1.6, 0, 0), Color = metal, Material = Enum.Material.Metal, Transparency = 0.45 })
-		welded({ Name = "Rail", Size = Vector3.new(0.18, 0.18, 5.2), CFrame = basketCF * CFrame.new(side * 1.62, 1.2, 0), Color = metal, Material = Enum.Material.Metal })
-		welded({ Name = "Leg", Size = Vector3.new(0.2, 2.2, 0.2), CFrame = cf * CFrame.new(side * 1.4, 1.6, 2.2), Color = metal, Material = Enum.Material.Metal })
-		welded({ Name = "Leg", Size = Vector3.new(0.2, 2.2, 0.2), CFrame = cf * CFrame.new(side * 1.4, 1.6, -2.2), Color = metal, Material = Enum.Material.Metal })
+	local at = function(x: number, y: number, z: number): CFrame
+		return cf * CFrame.new(x, y, z)
 	end
-	welded({ Name = "BasketFront", Size = Vector3.new(3.2, 2.4, 0.1), CFrame = basketCF * CFrame.new(0, 0, -2.5), Color = metal, Material = Enum.Material.Metal, Transparency = 0.45 })
-	welded({ Name = "BasketBack", Size = Vector3.new(3.2, 2.4, 0.1), CFrame = basketCF * CFrame.new(0, 0, 2.5), Color = metal, Material = Enum.Material.Metal, Transparency = 0.45 })
-	welded({ Name = "Handle", Size = Vector3.new(3.4, 0.3, 0.3), CFrame = cf * CFrame.new(0, 5.1, 3.2), Color = Color3.fromRGB(170, 30, 30), Material = Enum.Material.SmoothPlastic })
+	-- invisible collision hull: the cart bumps into shelves (crash = noise)
+	welded({ Name = "Hull", Size = Vector3.new(2.5, 1.7, 3.9), CFrame = at(0, 2.35, 0), Transparency = 1, CanCollide = true })
+	-- basket: solid floor, wire walls made of a frame + thin bars
+	welded({ Name = "BasketBottom", Size = Vector3.new(2.3, 0.08, 3.6), CFrame = at(0, 1.75, 0), Color = wire, Material = Enum.Material.DiamondPlate })
 	for _, side in { -1, 1 } do
-		welded({ Name = "HandleArm", Size = Vector3.new(0.15, 0.15, 1), CFrame = cf * CFrame.new(side * 1.55, 4.9, 2.75), Color = metal, Material = Enum.Material.Metal })
+		welded({ Name = "Rail", Size = Vector3.new(0.12, 0.12, 3.7), CFrame = at(side * 1.15, 3.1, 0), Color = wire, Material = Enum.Material.Metal })
+		welded({ Name = "RailLow", Size = Vector3.new(0.08, 0.08, 3.6), CFrame = at(side * 1.15, 2.4, 0), Color = wire, Material = Enum.Material.Metal, Transparency = 0.2 })
+		for b = -3, 3 do
+			welded({ Name = "Bar", Size = Vector3.new(0.05, 1.35, 0.05), CFrame = at(side * 1.15, 2.43, b * 0.55), Color = wire, Material = Enum.Material.Metal, Transparency = 0.15 })
+		end
+		-- chassis + caster wheels
+		welded({ Name = "Frame", Size = Vector3.new(0.12, 0.12, 3.8), CFrame = at(side * 0.95, 0.65, 0), Color = Color3.fromRGB(90, 92, 98), Material = Enum.Material.Metal })
+		welded({ Name = "Leg", Size = Vector3.new(0.1, 1.1, 0.1), CFrame = at(side * 1.05, 1.2, 1.7), Color = wire, Material = Enum.Material.Metal })
+		welded({ Name = "Leg", Size = Vector3.new(0.1, 1.1, 0.1), CFrame = at(side * 1.05, 1.2, -1.7), Color = wire, Material = Enum.Material.Metal })
 	end
-	-- wheels: separate parts joined with Motor6D so the client can spin them locally
+	for _, z in { -1.8, 1.8 } do
+		welded({ Name = "RailEnd", Size = Vector3.new(2.3, 0.12, 0.12), CFrame = at(0, 3.1, z), Color = wire, Material = Enum.Material.Metal })
+		for b = -2, 2 do
+			welded({ Name = "Bar", Size = Vector3.new(0.05, 1.35, 0.05), CFrame = at(b * 0.45, 2.43, z), Color = wire, Material = Enum.Material.Metal, Transparency = 0.15 })
+		end
+	end
+	-- bottom tray
+	welded({ Name = "Tray", Size = Vector3.new(1.9, 0.06, 3.2), CFrame = at(0, 0.95, 0), Color = wire, Material = Enum.Material.DiamondPlate, Transparency = 0.3 })
+	-- red plastic handle with grip, low enough to stay at the bottom of the view
+	local handle = welded({ Name = "Handle", Size = Vector3.new(2.3, 0.22, 0.22), CFrame = at(0, 3.35, 2.25), Color = red, Material = Enum.Material.SmoothPlastic })
+	handle.Shape = Enum.PartType.Cylinder
+	handle.Size = Vector3.new(2.3, 0.24, 0.24)
+	for _, side in { -1, 1 } do
+		welded({ Name = "HandleArm", Size = Vector3.new(0.1, 0.1, 0.55), CFrame = at(side * 1.1, 3.25, 2.0), Color = wire, Material = Enum.Material.Metal })
+	end
+	-- fold-down child seat flap and the store logo plate on the front
+	welded({ Name = "SeatFlap", Size = Vector3.new(1.6, 0.05, 0.6), CFrame = at(0, 2.9, 1.55) * CFrame.Angles(math.rad(-25), 0, 0), Color = red, Material = Enum.Material.SmoothPlastic, Transparency = 0.1 })
+	local plate = welded({ Name = "Plate", Size = Vector3.new(1.3, 0.5, 0.04), CFrame = at(0, 2.7, -1.84), Color = red })
+	Builder.surfaceText(plate, Enum.NormalId.Front, "CART " .. index, { color = Color3.new(1, 1, 1), font = Enum.Font.GothamBold })
+	welded({ Name = "Bumper", Size = Vector3.new(2.4, 0.2, 0.2), CFrame = at(0, 0.7, -1.95), Color = Color3.fromRGB(40, 40, 44), Material = Enum.Material.Rubber })
+	-- caster wheels (Motor6D so the client can spin them)
 	local wheelIndex = 0
 	for _, sx in { -1, 1 } do
 		for _, sz in { -1, 1 } do
@@ -690,8 +723,8 @@ function Props.cart(parent: Instance, cf: CFrame, index: number): Model
 			local wheel = Builder.part({
 				Name = "Wheel" .. wheelIndex,
 				Shape = Enum.PartType.Cylinder,
-				Size = Vector3.new(0.35, 0.9, 0.9),
-				CFrame = cf * CFrame.new(sx * 1.4, 0.45, sz * 2.2),
+				Size = Vector3.new(0.25, 0.6, 0.6),
+				CFrame = at(sx * 1.0, 0.3, sz * 1.7),
 				Color = Color3.fromRGB(25, 25, 25),
 				Material = Enum.Material.Rubber,
 				Anchored = false,
@@ -713,9 +746,6 @@ function Props.cart(parent: Instance, cf: CFrame, index: number): Model
 	local contents = Instance.new("Model") -- a Model so the client can outline it with one Highlight
 	contents.Name = "Contents"
 	contents.Parent = model
-	-- number plate
-	local plate = welded({ Name = "Plate", Size = Vector3.new(1.4, 0.6, 0.05), CFrame = basketCF * CFrame.new(0, 0.3, -2.58), Color = Color3.fromRGB(160, 30, 30) })
-	Builder.surfaceText(plate, Enum.NormalId.Front, "CART " .. index, { color = Color3.new(1, 1, 1), font = Enum.Font.GothamBold })
 	model.PrimaryPart = base
 	model:SetAttribute("CartIndex", index)
 	model:SetAttribute("Items", 0)

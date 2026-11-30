@@ -39,6 +39,8 @@ export type Settings = {
 	productHighlights: boolean,
 	jumpscares: boolean,
 	language: string, -- "auto" | "en" | "ru"
+	runMode: string, -- "hold" | "toggle"
+	sneakMode: string, -- "hold" | "toggle"
 }
 
 local DEFAULT_SETTINGS: Settings = {
@@ -57,6 +59,8 @@ local DEFAULT_SETTINGS: Settings = {
 	productHighlights = true,
 	jumpscares = true,
 	language = "auto",
+	runMode = "hold",
+	sneakMode = "toggle",
 }
 
 local function defaultProfile()
@@ -497,6 +501,8 @@ function DataManager:SetSettings(player: Player, incoming: any)
 		productHighlights = if type(incoming.productHighlights) == "boolean" then incoming.productHighlights else (current.productHighlights ~= false),
 		jumpscares = if type(incoming.jumpscares) == "boolean" then incoming.jumpscares else (current.jumpscares ~= false),
 		language = if incoming.language == "auto" or incoming.language == "en" or incoming.language == "ru" then incoming.language else (current.language or "auto"),
+		runMode = if incoming.runMode == "hold" or incoming.runMode == "toggle" then incoming.runMode else (current.runMode or "hold"),
+		sneakMode = if incoming.sneakMode == "hold" or incoming.sneakMode == "toggle" then incoming.sneakMode else (current.sneakMode or "toggle"),
 	}
 	profile.settings = nextSettings
 	markDirty(player)

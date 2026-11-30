@@ -108,17 +108,17 @@ function UIController:TogglePause()
 	if not ClientState.inMatch() or ResultsUI.isVisible() then
 		return
 	end
+	-- there is no pause in a co-op shift: P / the gear button opens the
+	-- settings (with LEAVE SHIFT) and closes them again
 	if SettingsUI.isVisible() then
 		SettingsUI.hide()
 		return
 	end
-	if PauseMenu.isVisible() then
-		PauseMenu.hide()
+	PauseMenu.hide()
+	ClientState.set("paused", true)
+	SettingsUI.show(function()
 		ClientState.set("paused", false)
-	else
-		PauseMenu.show()
-		ClientState.set("paused", true)
-	end
+	end)
 end
 
 function UIController:ShowDeathScreen(info: any, survivors: number)
@@ -281,6 +281,10 @@ function UIController:Start()
 		end,
 	})
 	SettingsUI.build(settingsRoot, S.SettingsController)
+	SettingsUI.setLeaveHandler(function()
+		ClientState.set("paused", false)
+		Net.fire("LeaveMatch")
+	end)
 	ResultsUI.build(resultsRoot)
 	for _, root in { menuRoot, lobbyRoot, pauseRoot, resultsRoot, settingsRoot } do
 		addModal(root:FindFirstChildWhichIsA("Frame") :: Frame)

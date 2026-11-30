@@ -423,6 +423,25 @@ T.test("cart rules: 5 products, a crash is the loudest noise; safe zone + drop-i
 	T.ok(sign ~= nil, "SAFE ZONE billboard built")
 end)
 
+T.test("cart: exactly 5 slots, reservations count, scanning frees a slot", function()
+	local GameConfig = requireModule(Shared.Config.GameConfig)
+	S.CartManager:SpawnForDay(1)
+	local model = R.workspace:FindFirstChild("Carts"):GetChildren()[1]
+	T.ok(model ~= nil, "a cart exists")
+	for i = 1, GameConfig.CartCapacity do
+		T.ok(S.CartManager:Reserve(model), "slot " .. i)
+	end
+	T.eq(S.CartManager:Reserve(model), false, "sixth product does not fit")
+	for _ = 1, GameConfig.CartCapacity do
+		T.ok(S.CartManager:AddItem(model, "Milk"))
+	end
+	T.eq(model:GetAttribute("Items"), 5)
+	T.eq(S.CartManager:FreeSlots(model), 0)
+	T.eq(#model:FindFirstChild("Contents"):GetChildren(), 5, "five products visible in the basket")
+	T.eq(GameConfig.HandCarry, false, "no hand inventory")
+	S.CartManager:Clear()
+end)
+
 -- monster hearing behaviour --------------------------------------------
 local Difficulty = requireModule(Shared.Config.DifficultyConfig)
 local fakePlayer = setmetatable({ Name = "Tester", Parent = true }, { __index = function() return nil end })

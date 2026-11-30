@@ -401,8 +401,9 @@ function Components.show(frame: GuiObject, offsetY: number?)
 	if not scale then
 		scale = create("UIScale", { Name = "ShowScale", Parent = frame })
 	end
-	(scale :: UIScale).Scale = 0.97
-	Components.tween(scale :: UIScale, UIConfig.Tween.Normal, { Scale = 1 })
+	local fit = Components.fitScale(frame)
+	;(scale :: UIScale).Scale = 0.97 * fit
+	Components.tween(scale :: UIScale, UIConfig.Tween.Normal, { Scale = fit })
 	Components.tween(frame, UIConfig.Tween.Normal, { Position = home })
 	fadeDescendants(frame, true, UIConfig.Tween.Normal)
 	AudioPlayer.play("UIOpen", nil, nil, AudioPlayer.Groups.UI)
@@ -464,11 +465,35 @@ end
 -- is the smaller of the two ratios -> every window always fits on screen
 -- (phones, tablets, ultrawide). The player's UI-scale setting can shrink the
 -- UI or grow it, but never beyond what fits. Pure: unit-tested.
-function Components.scaleFor(viewportX: number, viewportY: number, userScale: number?): number
+-- Phones (touch, short side < 600): the 1366x768 layout would be shrunk to
+-- ~0.5 and become unreadable, so phones use a 560 px tall design instead;
+-- windows taller than that fit themselves (Components.fitScale).
+function Components.scaleFor(viewportX: number, viewportY: number, userScale: number?, touch: boolean?): number
 	local ref = UIConfig.ReferenceResolution
+	local short = math.min(viewportX, viewportY)
+	if touch and short < 600 then
+		local phone = math.clamp(math.min(viewportY / UIConfig.PhoneDesignHeight, viewportX / UIConfig.PhoneDesignWidth), 0.5, 1)
+		return math.clamp(phone * (userScale or 1), 0.45, 1.1)
+	end
 	local fit = math.min(viewportX / ref.X, viewportY / ref.Y)
 	local base = math.clamp(fit, UIConfig.MinScale, UIConfig.MaxScale)
 	return math.max(0.3, math.min(base * (userScale or 1), fit))
+end
+
+-- extra shrink for one window so it fits the root's design area
+function Components.fitScale(frame: GuiObject): number
+	local root = frame:FindFirstAncestor("Root")
+	local design = root and root:GetAttribute("DesignSize")
+	if typeof(design) ~= "Vector2" then
+		return 1
+	end
+	local size = frame.Size
+	local w = size.X.Offset + size.X.Scale * design.X
+	local h = size.Y.Offset + size.Y.Scale * design.Y
+	if w <= 0 or h <= 0 then
+		return 1
+	end
+	return math.clamp(math.min((design.X - 16) / w, (design.Y - 16) / h, 1), 0.4, 1)
 end
 
 -- Responsive root for a ScreenGui (PC / laptop / tablet / phone).
@@ -490,9 +515,18 @@ function Components.responsiveRoot(gui: ScreenGui, extraScale: () -> number): Fr
 		if viewport.X < 10 or viewport.Y < 10 then
 			viewport = camera.ViewportSize
 		end
-		local s = Components.scaleFor(viewport.X, viewport.Y, extraScale())
+		local UserInputService = game:GetService("UserInputService")
+		local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+		local s = Components.scaleFor(viewport.X, viewport.Y, extraScale(), touch)
 		scale.Scale = s
 		root.Size = UDim2.fromScale(1 / s, 1 / s)
+		root:SetAttribute("DesignSize", Vector2.new(viewport.X / s, viewport.Y / s))
+		-- re-fit open windows (rotation, resize)
+		for _, d in root:GetDescendants() do
+			if d:IsA("UIScale") and d.Name == "ShowScale" and d.Parent and d.Parent:IsA("GuiObject") then
+				d.Scale = Components.fitScale(d.Parent :: GuiObject)
+			end
+		end
 	end
 	update()
 	local camera = workspace.CurrentCamera

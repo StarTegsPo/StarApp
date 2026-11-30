@@ -45,6 +45,7 @@ local livesFrame: Frame
 local pips: { Frame } = {}
 local staminaFill: Frame
 local boostLabel: TextLabel
+local cartCountLabel: TextLabel? = nil
 local boostTicking = false
 local batteryFill: Frame
 local batteryLabel: TextLabel
@@ -152,10 +153,11 @@ function GameHUD.build(parent: Frame)
 		segments[i] = seg
 	end
 
-	-- HANDS (carried items) -----------------------------------------------
-	local hands = create("Frame", { Size = UDim2.fromOffset(3 * 52, 46), Position = UDim2.new(0.5, 0, 1, -98), AnchorPoint = Vector2.new(0.5, 1), BackgroundTransparency = 1, Parent = root })
+	-- CART (no hand inventory: what is in YOUR cart, 5 slots) -------------
+	local hands = create("Frame", { Name = "CartSlots", Size = UDim2.fromOffset(GameConfig.CartCapacity * 52, 46), Position = UDim2.new(0.5, 0, 1, -98), AnchorPoint = Vector2.new(0.5, 1), BackgroundTransparency = 1, Parent = root })
 	Components.list(6, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Center).Parent = hands
-	for i = 1, GameConfig.CarryCapacity do
+	cartCountLabel = Components.label({ Name = "CartCount", Text = "CART 0 / 5", Font = F.Bold, TextSize = 12, TextColor3 = C.TextDim, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, 0, 0, 16), Position = UDim2.new(0, 0, 0, -20), Parent = hands })
+	for i = 1, GameConfig.CartCapacity do
 		local slot = card({ Size = UDim2.fromOffset(46, 46), LayoutOrder = i, Parent = hands })
 		Components.label({ Name = "Text", Text = "", Font = F.Bold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = slot })
 		handSlots[i] = slot
@@ -212,7 +214,7 @@ function GameHUD.build(parent: Frame)
 
 	-- MOBILE --------------------------------------------------------------
 	GameHUD.MobileContainer = create("Frame", { Name = "Mobile", Size = UDim2.fromOffset(260, 260), Position = UDim2.new(1, -24, 1, -130), AnchorPoint = Vector2.new(1, 1), BackgroundTransparency = 1, Visible = UserInputService.TouchEnabled, Parent = root })
-	GameHUD.PauseButton = Components.button({ text = "II", size = UDim2.fromOffset(44, 44), position = UDim2.new(0, 266, 0, 68), style = "ghost", parent = root })
+	GameHUD.PauseButton = Components.button({ text = "⚙", size = UDim2.fromOffset(44, 44), position = UDim2.new(0, 266, 0, 68), style = "ghost", parent = root })
 	GameHUD.PauseButton.Visible = UserInputService.TouchEnabled
 end
 
@@ -407,15 +409,18 @@ function GameHUD.caption(text: string)
 end
 
 function GameHUD.updateHands()
-	local carrying = ClientState.carrying()
+	-- how full YOUR cart is (the server keeps the CartCount attribute)
+	local count = player:GetAttribute("CartCount") or 0
+	if cartCountLabel then
+		cartCountLabel.Text = string.format("CART %d / %d", count, GameConfig.CartCapacity)
+		cartCountLabel.TextColor3 = if count >= GameConfig.CartCapacity then C.Amber else C.TextDim
+	end
 	for i, slot in handSlots do
-		local id = carrying[i]
-		local product = id and ProductConfig.get(id)
 		local text = slot:FindFirstChild("Text") :: TextLabel
-		if product then
-			text.Text = product.icon
-			slot.BackgroundColor3 = product.color:Lerp(C.Black, 0.35)
-			slot.BackgroundTransparency = 0.05
+		if i <= count then
+			text.Text = ""
+			slot.BackgroundColor3 = if count >= GameConfig.CartCapacity then C.Amber else C.Green
+			slot.BackgroundTransparency = 0.15
 		else
 			text.Text = ""
 			slot.BackgroundColor3 = C.Background
@@ -483,14 +488,13 @@ function GameHUD.updateHints()
 		table.insert(lines, "<b>[Space]</b> hold breath  ·  <b>[E]</b> leave hiding spot")
 	else
 		table.insert(lines, "<b>[C]</b> sneak   <b>[Shift]</b> run   <b>[F]</b> flashlight")
-		if (player:GetAttribute("CarryCount") or 0) > 0 then
-			table.insert(lines, "<b>[G]</b> throw item   <b>[R]</b> load into a cart / scan at a checkout")
-		end
 		if player:GetAttribute("Pushing") then
-			table.insert(lines, "<b>[Q]</b> release cart  ·  carts squeak - go slow")
+			table.insert(lines, "<b>[Q]</b> let go of the cart  ·  don't crash it - it's LOUD")
+		else
+			table.insert(lines, "<b>[Q]</b> take your cart back")
 		end
 	end
-	table.insert(lines, "<b>[P]</b> pause")
+	table.insert(lines, "<b>[P]</b> settings")
 	hintsLabel.Text = table.concat(lines, "\n")
 end
 
@@ -655,7 +659,7 @@ function GameHUD.connect()
 	for _, attribute in { "Hidden", "Breath", "HoldingBreath", "MonsterNear" } do
 		player:GetAttributeChangedSignal(attribute):Connect(GameHUD.updateBreath)
 	end
-	for _, attribute in { "Carrying", "CarryCount", "Hidden", "Pushing" } do
+	for _, attribute in { "Carrying", "CarryCount", "Hidden", "Pushing", "CartCount" } do
 		player:GetAttributeChangedSignal(attribute):Connect(function()
 			GameHUD.updateHands()
 			GameHUD.updateHints()
