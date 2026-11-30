@@ -41,6 +41,7 @@ export type Settings = {
 	language: string, -- "auto" | "en" | "ru"
 	masterVolume: number,
 	musicEnabled: boolean,
+	effects: boolean, -- dust / steam / fog particles
 	runMode: string, -- "hold" | "toggle"
 	sneakMode: string, -- "hold" | "toggle"
 }
@@ -65,6 +66,7 @@ local DEFAULT_SETTINGS: Settings = {
 	sneakMode = "toggle",
 	masterVolume = 1,
 	musicEnabled = true,
+	effects = true,
 }
 
 local function defaultProfile()
@@ -520,6 +522,7 @@ function DataManager:SetSettings(player: Player, incoming: any)
 		language = if incoming.language == "auto" or incoming.language == "en" or incoming.language == "ru" then incoming.language else (current.language or "auto"),
 		masterVolume = clamp(incoming.masterVolume, 0, 1, current.masterVolume or 1),
 		musicEnabled = if type(incoming.musicEnabled) == "boolean" then incoming.musicEnabled else (current.musicEnabled ~= false),
+		effects = if type(incoming.effects) == "boolean" then incoming.effects else (current.effects ~= false),
 		runMode = if incoming.runMode == "hold" or incoming.runMode == "toggle" then incoming.runMode else (current.runMode or "hold"),
 		sneakMode = if incoming.sneakMode == "hold" or incoming.sneakMode == "toggle" then incoming.sneakMode else (current.sneakMode or "toggle"),
 	}

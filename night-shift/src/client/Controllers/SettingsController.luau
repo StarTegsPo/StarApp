@@ -75,7 +75,7 @@ function SettingsController:Apply()
 	-- the "particles" quality flag really controls particle effects
 	for _, emitter in game:GetService("CollectionService"):GetTagged("QualityParticles") do
 		if emitter:IsA("ParticleEmitter") then
-			emitter.Enabled = quality.particles
+			emitter.Enabled = quality.particles and settings.effects ~= false
 		end
 	end
 	local playerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -110,7 +110,7 @@ function SettingsController:Start()
 	-- particle emitters created later (new rooms / lobby) follow the setting too
 	game:GetService("CollectionService"):GetInstanceAddedSignal("QualityParticles"):Connect(function(emitter)
 		if emitter:IsA("ParticleEmitter") then
-			emitter.Enabled = self:QualityProfile().particles
+			emitter.Enabled = self:QualityProfile().particles and self:Get().effects ~= false
 		end
 	end)
 	local settingsApplied = false

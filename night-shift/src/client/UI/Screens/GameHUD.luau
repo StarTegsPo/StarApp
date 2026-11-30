@@ -63,6 +63,10 @@ local evacCard: Frame
 local evacLabel: TextLabel
 local evacFill: Frame
 local classBadge: TextLabel
+local compactList = false
+local listExpandToken = 0
+local powerChip: TextLabel
+local dangerChip: TextLabel
 local objectiveCard: Frame
 local listBar: Frame
 local breathCard: Frame
@@ -105,23 +109,36 @@ function GameHUD.build(parent: Frame)
 	root = create("Frame", { Name = "GameHUD", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = parent })
 
 	-- DAY + TIMER ---------------------------------------------------------
-	local dayCard = card({ Size = UDim2.fromOffset(230, 78), Position = UDim2.fromOffset(24, 68), Parent = root })
-	dayLabel = Components.label({ Text = "DAY 1 / 5", Font = F.Title, TextSize = 26, Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(14, 8), Parent = dayCard })
+	-- one card: shift + timer + class (top row), power + danger (status row)
+	local dayCard = card({ Name = "ShiftCard", Size = UDim2.fromOffset(250, 108), Position = UDim2.fromOffset(24, 68), Parent = root })
+	dayLabel = Components.label({ Text = "DAY 1 / 5", Font = F.Title, TextSize = 26, TextScaled = true, Size = UDim2.new(1, -120, 0, 30), Position = UDim2.fromOffset(14, 8), Parent = dayCard })
+	create("UITextSizeConstraint", { MaxTextSize = 26, Parent = dayLabel })
 	timerLabel = Components.label({ Text = "00:00", Font = F.Mono, TextSize = 26, TextColor3 = C.White, Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(14, 40), Parent = dayCard })
 	statusLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 12, TextColor3 = C.Amber, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(10, 42), Parent = dayCard })
 
 	-- OBJECTIVE (always tells the crew what to do next) -------------------
-	objectiveCard = card({ Size = UDim2.fromOffset(0, 34), AutomaticSize = Enum.AutomaticSize.X, Position = UDim2.fromOffset(24, 154), Parent = root })
+	objectiveCard = card({ Size = UDim2.fromOffset(0, 34), AutomaticSize = Enum.AutomaticSize.X, Position = UDim2.fromOffset(24, 184), Parent = root })
 	Components.padding(0, 12).Parent = objectiveCard
 	create("Frame", { Size = UDim2.new(0, 3, 1, -12), Position = UDim2.new(0, -8, 0, 6), BackgroundColor3 = C.RedBright, BorderSizePixel = 0, Parent = objectiveCard })
 	objectiveLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 14, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 34), TextWrapped = false, Parent = objectiveCard })
 	-- class badge + Observer intel
-	classBadge = Components.label({ Text = "", Font = F.Heading, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = C.Background, BackgroundTransparency = 0.25, Size = UDim2.fromOffset(110, 20), Position = UDim2.fromOffset(144, 72), Parent = root })
+	classBadge = Components.label({ Text = "", Font = F.Heading, TextSize = 11, TextScaled = true, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = C.PanelLight, BackgroundTransparency = 0.2, Size = UDim2.fromOffset(96, 20), Position = UDim2.new(1, -106, 0, 12), Parent = dayCard })
+	create("UITextSizeConstraint", { MaxTextSize = 11, Parent = classBadge })
 	Components.corner(4).Parent = classBadge
-	intelLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 13, TextColor3 = Color3.fromRGB(220, 150, 230), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 20), Position = UDim2.fromOffset(28, 196), TextWrapped = false, Parent = root })
+	-- status row: electricity + danger (always visible, compact)
+	local function chip(name: string, x: number): TextLabel
+		local c = Components.label({ Name = name, Text = "", Font = F.Heading, TextSize = 11, TextScaled = true, TextXAlignment = Enum.TextXAlignment.Center, BackgroundColor3 = C.Background, BackgroundTransparency = 0.1, Size = UDim2.new(0.5, -17, 0, 22), Position = UDim2.new(x, if x == 0 then 14 else 3, 1, -30), Parent = dayCard })
+		create("UITextSizeConstraint", { MaxTextSize = 12, Parent = c })
+		Components.corner(4).Parent = c
+		Components.stroke(C.Stroke, 1, 0.4).Parent = c
+		return c
+	end
+	powerChip = chip("PowerChip", 0)
+	dangerChip = chip("DangerChip", 0.5)
+	intelLabel = Components.label({ Text = "", Font = F.Bold, TextSize = 13, TextColor3 = Color3.fromRGB(220, 150, 230), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 20), Position = UDim2.fromOffset(28, 226), TextWrapped = false, Parent = root })
 
 	-- SHOPPING LIST -------------------------------------------------------
-	listFrame = card({ Size = UDim2.fromOffset(290, 60), AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.new(1, -24, 0, 68), AnchorPoint = Vector2.new(1, 0), Parent = root })
+	listFrame = card({ Name = "ShoppingList", Size = UDim2.fromOffset(290, 60), AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.new(1, -24, 0, 68), AnchorPoint = Vector2.new(1, 0), Parent = root })
 	Components.padding(12).Parent = listFrame
 	Components.list(6).Parent = listFrame
 	listHeader = Components.label({ Text = "SHOPPING LIST", Font = F.Heading, TextSize = 15, Size = UDim2.new(1, 0, 0, 20), LayoutOrder = 1, Parent = listFrame })
@@ -132,9 +149,25 @@ function GameHUD.build(parent: Frame)
 	listRows = create("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 2, Parent = listFrame })
 	Components.list(4).Parent = listRows
 	listStatus = Components.label({ Text = "", Font = F.Bold, TextSize = 13, TextColor3 = C.Green, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 3, Parent = listFrame })
+	-- phones: the list is collapsed to its header + progress so it never runs
+	-- into the touch buttons; tap it to see the items for a few seconds
+	local listToggle = create("TextButton", { Name = "ListToggle", Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 5, Parent = listFrame })
+	listToggle.Activated:Connect(function()
+		if compactList then
+			listExpandToken += 1
+			local token = listExpandToken
+			listRows.Visible = true
+			task.delay(6, function()
+				if token == listExpandToken and compactList then
+					listRows.Visible = false
+				end
+			end)
+		end
+	end)
+	GameHUD.setCompactList(UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled)
 
 	-- NOISE METER ---------------------------------------------------------
-	noiseHolder = card({ Size = UDim2.fromOffset(420, 64), Position = UDim2.new(0.5, 0, 1, -24), AnchorPoint = Vector2.new(0.5, 1), Parent = root })
+	noiseHolder = card({ Name = "NoiseMeter", Size = UDim2.fromOffset(420, 64), Position = UDim2.new(0.5, 0, 1, -24), AnchorPoint = Vector2.new(0.5, 1), Parent = root })
 	noiseGlow = noiseHolder:FindFirstChildOfClass("UIStroke") :: UIStroke
 	Components.label({ Text = "NOISE", Font = F.Heading, TextSize = 13, TextColor3 = C.TextDim, Size = UDim2.fromOffset(80, 16), Position = UDim2.fromOffset(14, 8), Parent = noiseHolder })
 	noiseLevelLabel = Components.label({ Text = "SILENT", Font = F.Heading, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, -28, 0, 16), Position = UDim2.fromOffset(14, 8), Parent = noiseHolder })
@@ -164,7 +197,7 @@ function GameHUD.build(parent: Frame)
 	end
 
 	-- LIVES / STAMINA / BATTERY ------------------------------------------
-	livesFrame = card({ Size = UDim2.fromOffset(250, 104), Position = UDim2.new(0, 24, 1, -24), AnchorPoint = Vector2.new(0, 1), Parent = root })
+	livesFrame = card({ Name = "LivesCard", Size = UDim2.fromOffset(250, 104), Position = UDim2.new(0, 24, 1, -24), AnchorPoint = Vector2.new(0, 1), Parent = root })
 	Components.label({ Text = "LIVES", Font = F.Heading, TextSize = 12, TextColor3 = C.TextDim, Size = UDim2.fromOffset(80, 14), Position = UDim2.fromOffset(14, 8), Parent = livesFrame })
 	for i = 1, 5 do
 		local pip = create("Frame", { Name = "Pip" .. i, Size = UDim2.fromOffset(20, 20), Position = UDim2.fromOffset(22 + (i - 1) * 34, 38), AnchorPoint = Vector2.new(0.5, 0.5), Rotation = 45, BackgroundColor3 = C.RedBright, BorderSizePixel = 0, Parent = livesFrame })
@@ -221,6 +254,43 @@ end
 ----------------------------------------------------------------------
 -- updates
 ----------------------------------------------------------------------
+-- compact (phones): shopping list rows hidden until the list is tapped
+function GameHUD.setCompactList(compact: boolean)
+	compactList = compact
+	if listRows then
+		listRows.Visible = not compact
+	end
+end
+
+-- electricity + danger chips (4x per second from the render loop)
+local statusAcc = 0
+function GameHUD.updateStatus()
+	if not powerChip then
+		return
+	end
+	local powerOn = ClientState.match("PowerOn") ~= false
+	powerChip.Text = if powerOn then "POWER ON" else "POWER OUT"
+	powerChip.TextColor3 = if powerOn then C.TextDim else C.RedBright
+	local threat = ClientState.match("MonsterThreat") or 0
+	local danger = ClientState.get("danger") or 0
+	local text, color
+	if threat >= 3 and danger > 0.25 then
+		text, color = "HUNTED", C.RedBright
+	elseif danger > 0.45 then
+		text, color = "IT'S CLOSE", C.RedBright
+	elseif threat >= 1 or danger > 0.2 then
+		text, color = "ALERT", C.Amber
+	else
+		text, color = "CALM", C.Green
+	end
+	dangerChip.Text = text
+	dangerChip.TextColor3 = color
+	local stroke = dangerChip:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		stroke.Color = if color == C.Green then C.Stroke else color
+	end
+end
+
 function GameHUD.updateDay()
 	local day = ClientState.match("Day") or 1
 	dayLabel.Text = string.format("DAY %d / %d", day, ClientState.match("MaxDays") or 5)
@@ -670,6 +740,11 @@ function GameHUD.connect()
 	end
 	RunService.RenderStepped:Connect(function(dt)
 		GameHUD.renderNoise(ClientState.get("noise") or 0, dt)
+		statusAcc += dt
+		if statusAcc >= 0.25 then
+			statusAcc = 0
+			GameHUD.updateStatus()
+		end
 	end)
 end
 

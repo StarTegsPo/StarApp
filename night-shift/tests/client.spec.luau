@@ -215,5 +215,57 @@ T.test("ambience pool: only the nearest sources in range play", function()
 	T.eq(#Amb.rank(list, R.Vector3.new(100, 0, 0), 4), 4, "pool size respected")
 end)
 
+T.test("HUD layout: no overlapping elements on phones, tablets and PCs", function()
+	local Components = requireModule(UI.Components)
+	local hudRoot = playerGui:FindFirstChild("GameHUD"):FindFirstChild("Root"):FindFirstChild("GameHUD")
+	local function rect(frame, design, height)
+		assert(frame, "frame missing")
+		local pos, size = frame.Position, frame.Size
+		local anchor = frame.AnchorPoint
+		if type(anchor) ~= "table" or anchor.X == nil then anchor = R.Vector2.new(0, 0) end
+		local function u(v) -- mock UDim2 (XS, XO, YS, YO)
+			return v.XS or 0, v.XO or 0, v.YS or 0, v.YO or 0
+		end
+		local pxs, pxo, pys, pyo = u(pos)
+		local sxs, sxo, sys, syo = u(size)
+		local w = sxo + sxs * design.X
+		local h = height or (syo + sys * design.Y)
+		local x = pxo + pxs * design.X - anchor.X * w
+		local y = pyo + pys * design.Y - anchor.Y * h
+		return { x = x, y = y, w = w, h = h }
+	end
+	local function overlap(a, b)
+		return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
+	end
+	local GameHUD = requireModule(UI.Screens.GameHUD)
+	for _, sz in { { 844, 390, true }, { 667, 375, true }, { 932, 430, true }, { 1180, 820, true }, { 1366, 768, false }, { 1920, 1080, false } } do
+		local s = Components.scaleFor(sz[1], sz[2], 1, sz[3])
+		local design = R.Vector2.new(sz[1] / s, sz[2] / s)
+		local touch = sz[3] and math.min(sz[1], sz[2]) < 600
+		GameHUD.setCompactList(touch)
+		local rects = {
+			shift = rect(hudRoot:FindFirstChild("ShiftCard"), design),
+			list = rect(hudRoot:FindFirstChild("ShoppingList"), design, if touch then 70 else 300), -- 8 items expanded ~ 300
+			noise = rect(hudRoot:FindFirstChild("NoiseMeter"), design),
+			lives = rect(hudRoot:FindFirstChild("LivesCard"), design),
+			cart = rect(hudRoot:FindFirstChild("CartSlots"), design),
+		}
+		if touch then
+			rects.buttons = rect(hudRoot:FindFirstChild("Mobile"), design)
+		end
+		local names = {}
+		for k in rects do table.insert(names, k) end
+		table.sort(names)
+		for i = 1, #names do
+			for j = i + 1, #names do
+				T.ok(not overlap(rects[names[i]], rects[names[j]]), string.format("%dx%d: %s overlaps %s", sz[1], sz[2], names[i], names[j]))
+			end
+			local r = rects[names[i]]
+			T.ok(r.x >= 0 and r.y >= 0 and r.x + r.w <= design.X + 0.5 and r.y + r.h <= design.Y + 0.5, string.format("%dx%d: %s off screen", sz[1], sz[2], names[i]))
+		end
+	end
+	GameHUD.setCompactList(false)
+end)
+
 local failures = T.summary()
 if failures > 0 then error("client tests failed") end

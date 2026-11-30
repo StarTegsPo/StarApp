@@ -36,6 +36,32 @@
 загрузите свой звук (1.5–2 с, пронзительный) и впишите его id в `Sounds.MonsterScreech`,
 слои можно убрать (`layers = nil`).
 
+## Анимации существа (6.0): `MonsterConfig.Animations`
+
+Слот на каждое поведение; пустой слот = процедурная анимация. Как только задан хотя бы один ID,
+`MonsterAnimator` проигрывает настоящие AnimationTrack с плавным переходом между состояниями
+и подгоняет скорость шагов под реальную скорость. Нужны анимации под риг The Stocker
+(Motor6D: Root, Waist, Spine, Neck, Skull, JawJoint, плечи / локти / кисти, бёдра / колени / лодыжки):
+
+| Слот | Когда играет | Характер |
+|---|---|---|
+| Walk | PATROL | тяжёлая сутулая ходьба, цикл |
+| FastWalk | INVESTIGATE, RETURN | быстрая крадущаяся ходьба, цикл |
+| Run | CHASE | низкий галоп, руки вперёд, цикл |
+| Turn | (поворот на месте) | разворот корпуса, разово |
+| Stop | IDLE | остановка, дыхание |
+| Listen | LISTENING | замирает, голова набок, цикл |
+| Suspicious | SUSPICIOUS | шея вытянута к звуку, цикл |
+| Search | SEARCHING, LOSING_TARGET | водит головой, щупает воздух, цикл |
+| Detect | начало CHASE | вскидывается и кричит, разово |
+| Attack | ATTACK, GRAB | замах и удар, разово |
+| Recover | RECOVER | трясёт головой, тяжело дышит |
+
+Новые звуковые ключи 6.0 (все — встроенные заглушки, описаны в `AudioAssetManifest`):
+`FridgeHum`, `VentHum`, `ElectricHum`, `ServerFans`, `Machinery`, `WarehouseWind`, `DistantClank`,
+музыка по состояниям `AudioConfig.Music.{Lobby, Preparation, Shopping, Suspense, MonsterNearby,
+Chase, Escape, Results}`.
+
 ## Анимации (Roblox Animation, R15)
 | Назначение | Где подключить | Сейчас |
 |---|---|---|

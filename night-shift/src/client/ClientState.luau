@@ -38,6 +38,7 @@ local store: { [string]: any } = {
 		sneakMode = "toggle",
 		masterVolume = 1,
 		musicEnabled = true,
+		effects = true,
 	},
 	lobby = nil,
 	screen = "Menu", -- Menu | Lobby | Game | Spectate
