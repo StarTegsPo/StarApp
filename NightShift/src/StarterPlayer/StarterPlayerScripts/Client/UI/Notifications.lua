@@ -26,6 +26,14 @@ local create = Components.create
 local Notifications = {}
 
 local queue = NotificationQueue.new()
+-- phones: at most 2 toasts at once (the screen is small; the rest queue up)
+do
+	local camera = workspace.CurrentCamera
+	local short = if camera then math.min(camera.ViewportSize.X, camera.ViewportSize.Y) else 1000
+	if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled and short < 600 then
+		(queue :: any).maxVisible = 2
+	end
+end
 local holder: Frame? = nil
 local cards: { [number]: Frame } = {}
 

@@ -309,7 +309,7 @@ function Props.fridge(parent: Instance, cf: CFrame, width: number, dept: string,
 	Builder.part({ Name = "Body", Size = Vector3.new(width, height, 0.6), CFrame = local_(cf, 0, height / 2, depth / 2 - 0.3), Color = style.body, Material = if wood then Enum.Material.WoodPlanks else Enum.Material.Metal, Parent = model })
 	Builder.decor({ Name = "Inside", Size = Vector3.new(width - 0.5, height - 2.7, 0.1), CFrame = local_(cf, 0, 1.05 + (height - 2.7) / 2, depth / 2 - 0.65), Color = style.liner, Material = if wood then Enum.Material.Wood else Enum.Material.SmoothPlastic, Parent = model })
 	for _, sx in { -1, 1 } do
-		Builder.decor({ Name = "Side", Size = Vector3.new(0.25, height, depth), CFrame = local_(cf, sx * (width / 2 - 0.125), height / 2, 0), Color = style.body, Material = if wood then Enum.Material.Wood else Enum.Material.Metal, Parent = model })
+		Builder.decor({ Name = "Side", Size = Vector3.new(0.25, height, depth), CFrame = local_(cf, sx * (width / 2 - 0.115), height / 2, 0), Color = style.body, Material = if wood then Enum.Material.Wood else Enum.Material.Metal, Parent = model })
 	end
 	local canopyDepth = if style.kind == "open" then depth + 0.4 else depth
 	Builder.part({ Name = "Top", Size = Vector3.new(width, 1.6, canopyDepth), CFrame = local_(cf, 0, height - 0.8, -(canopyDepth - depth) / 2), Color = style.body, Material = if wood then Enum.Material.Wood else Enum.Material.Metal, Parent = model })

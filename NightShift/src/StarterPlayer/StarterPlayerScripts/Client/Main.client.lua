@@ -10,6 +10,7 @@ local ORDER = {
 	"NoiseController",
 	"InteractionController",
 	"CameraController",
+	"BodyViewController", -- your own arms / legs in first person
 	"PlayerAnimator",
 	"PlayerAnimationController",
 	"AudioController",

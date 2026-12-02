@@ -338,7 +338,7 @@ function SupermarketBuilder.build(): Layout
 		if i % 2 == 1 then
 			for _, z in rows do
 				for _, sideZ in { -1, 1 } do
-					local endZ = z + sideZ * 41.3
+					local endZ = z + sideZ * 41.5 -- endcap back sits flush against the shelf end post (no coplanar faces)
 					local blocked = false
 					for _, h in hazardEnds do
 						if h[1] == i and math.abs(h[2] - endZ) < 4 then

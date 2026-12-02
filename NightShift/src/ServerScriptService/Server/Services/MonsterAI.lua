@@ -760,6 +760,23 @@ end
 ----------------------------------------------------------------------
 -- contact (touch) detection - the creature can feel what it bumps into
 ----------------------------------------------------------------------
+-- Fair contact: the claws must actually reach - no catching through a wall,
+-- a gondola or a freezer (distance alone let it grab players behind thin
+-- partition walls). A ray from its chest to the player's torso has to be clear.
+local function canStrike(proot: BasePart): boolean
+	if not root then
+		return false
+	end
+	local from = root.Position + Vector3.new(0, 2, 0)
+	local to = proot.Position
+	local direction = to - from
+	if direction.Magnitude < 0.5 then
+		return true
+	end
+	local hit = workspace:Raycast(from, direction, raycastParams)
+	return hit == nil or (hit.Position - to).Magnitude < 1.2
+end
+
 local function checkContact(): boolean
 	if not root or now() < attackCooldownUntil then
 		return false
@@ -775,7 +792,7 @@ local function checkContact(): boolean
 		local proot = S.CharacterService:GetRoot(player)
 		if proot then
 			local d = horizontalDistance(proot.Position, root.Position)
-			if d <= range and math.abs(proot.Position.Y - root.Position.Y) < 9 then
+			if d <= range and math.abs(proot.Position.Y - root.Position.Y) < 9 and canStrike(proot) then
 				startAttack(player)
 				return true
 			end
@@ -1032,7 +1049,7 @@ local function updateAttack()
 		local victim = attack.player
 		local proot = S.CharacterService:GetRoot(victim)
 		if proot and S.GameManager:IsPlayerActive(victim) and not victim:GetAttribute("Hidden") then
-			if horizontalDistance(proot.Position, root.Position) <= MonsterConfig.Attack.HitRange then
+			if horizontalDistance(proot.Position, root.Position) <= MonsterConfig.Attack.HitRange and canStrike(proot) then
 				S.HealthManager:Damage(victim, "Monster", root.Position)
 				lastAttackPosition = proot.Position
 				if not victim:GetAttribute("Alive") then

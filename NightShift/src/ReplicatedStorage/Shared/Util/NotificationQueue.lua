@@ -112,7 +112,7 @@ function NotificationQueue:update(now: number): { { any } }
 	end
 	while #self.queue > 0 do
 		local nextNote = self.queue[1]
-		if #self.visible >= NotificationQueue.MaxVisible then
+		if #self.visible >= ((self :: any).maxVisible or NotificationQueue.MaxVisible) then
 			-- preempt the lowest priority visible note that was readable long enough
 			local lowestIndex, lowest = nil, nil
 			for i, note in self.visible do
