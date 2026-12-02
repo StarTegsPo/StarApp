@@ -206,7 +206,9 @@ local function step(dt: number)
 			if speed > 2 then
 				movementLoudness += carried * NoiseConfig.CarryRattlePerItem
 			end
-			movementLoudness = math.max(movementLoudness, entry.extra)
+			-- extra continuous sources (cart wheels) ADD to the footsteps: with
+			-- max() a quiet rolling cart could never be heard over walking
+			movementLoudness += entry.extra
 			if alarm then
 				movementLoudness *= NoiseConfig.AlarmMasking
 			elseif MatchState.get("PAMusic") == true then

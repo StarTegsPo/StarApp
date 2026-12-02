@@ -260,8 +260,13 @@ local function addCart(model: Instance)
 				table.insert(wheels, d)
 			end
 		end
-		-- no rolling squeak: a cart is only heard when it crashes into something
-		local roll: Sound? = nil
+		-- rolling wheels: volume and pitch follow the speed (heard by players;
+		-- the creature hears it through NoiseConfig.Impulses.CartRolling)
+		local roll: Sound? = AudioPlayer.create("CartRoll", base)
+		if roll then
+			roll.Volume = 0
+			roll:Play()
+		end
 		table.insert(carts, { model = model, base = base, wheels = wheels, roll = roll, angle = 0 })
 	end)
 end

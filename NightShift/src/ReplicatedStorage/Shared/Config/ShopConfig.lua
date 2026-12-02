@@ -4,8 +4,10 @@
 -- ClassConfig) and are bought here too.
 --   kind "Flashlight": beam colour of your flashlight (seen by everyone)
 --   kind "Badge":      title shown next to your name in the lobby
+--   kind "CartSkin":   paint of your shopping cart (wire frame = color,
+--                      handle / seat / plate = accent). Looks only.
 
-export type Item = { id: string, kind: string, name: string, price: number, color: Color3?, description: string, classId: string? }
+export type Item = { id: string, kind: string, name: string, price: number, color: Color3?, accent: Color3?, material: Enum.Material?, description: string, classId: string? }
 
 local ClassConfig = require(script.Parent.ClassConfig)
 
@@ -24,6 +26,13 @@ ShopConfig.Items = {
 	{ id = "badge_pilot", kind = "Badge", name = "Cart Pilot", price = 250, description = "Squeak-free since day one." },
 	{ id = "badge_helper", kind = "Badge", name = "Here To Help", price = 900, description = "...right?" },
 	{ id = "badge_tester", kind = "Badge", name = "Night Tester", price = -1, description = "Promo-code exclusive." },
+	-- cart skins (visual only: same size, collision, speed and capacity)
+	{ id = "cart_classic", kind = "CartSkin", name = "Store Issue", price = 0, color = Color3.fromRGB(196, 200, 206), accent = Color3.fromRGB(190, 28, 32), description = "Chrome wire, red handle." },
+	{ id = "cart_midnight", kind = "CartSkin", name = "Midnight", price = 200, color = Color3.fromRGB(38, 40, 46), accent = Color3.fromRGB(40, 170, 160), description = "Powder-coated black, teal grip." },
+	{ id = "cart_mint", kind = "CartSkin", name = "Diner Mint", price = 250, color = Color3.fromRGB(150, 215, 190), accent = Color3.fromRGB(245, 240, 225), description = "Fifties chrome-and-mint." },
+	{ id = "cart_rust", kind = "CartSkin", name = "Back Lot", price = 300, color = Color3.fromRGB(130, 82, 52), accent = Color3.fromRGB(70, 70, 66), material = Enum.Material.CorrodedMetal, description = "Found it in the parking lot." },
+	{ id = "cart_flame", kind = "CartSkin", name = "Hot Rod", price = 450, color = Color3.fromRGB(30, 30, 32), accent = Color3.fromRGB(240, 120, 30), description = "Black frame, orange handle." },
+	{ id = "cart_gold", kind = "CartSkin", name = "Employee Of The Month", price = 900, color = Color3.fromRGB(212, 170, 70), accent = Color3.fromRGB(30, 30, 32), material = Enum.Material.Foil, description = "Gold wire. You earned it." },
 } :: { Item }
 
 -- classes are shop items too (kind "Class"): bought once, equipped from the inventory
@@ -41,9 +50,9 @@ for _, item in ShopConfig.Items do
 	ShopConfig.ById[item.id] = item
 end
 
-ShopConfig.Defaults = { Flashlight = "beam_warm", Badge = "badge_none", Class = "class_Universal" }
+ShopConfig.Defaults = { Flashlight = "beam_warm", Badge = "badge_none", Class = "class_Universal", CartSkin = "cart_classic" }
 -- owned by everyone without buying
-ShopConfig.Free = { beam_warm = true, badge_none = true, class_Universal = true }
+ShopConfig.Free = { beam_warm = true, badge_none = true, class_Universal = true, cart_classic = true }
 
 -- XP / level curve: level n needs 100 * (n-1)^2 total xp
 function ShopConfig.levelFor(xp: number): number

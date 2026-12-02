@@ -19,6 +19,7 @@ local ORDER = {
 	"MonsterAnimator",
 	"LightingController",
 	"EnvironmentController",
+	"CartFeelController", -- held cart inertia + solid hull (after EnvironmentController: wheels)
 	"ProductMarkers",
 	"SpectateController",
 	"FearController",

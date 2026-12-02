@@ -54,6 +54,10 @@ end
 function ShopService:ApplyCosmetics(player: Player)
 	local beam = ShopConfig.ById[S.DataManager:Equipped(player, "Flashlight")]
 	player:SetAttribute("BeamColor", if beam and beam.color then beam.color else Color3.fromRGB(255, 244, 220))
+	player:SetAttribute("CartSkin", S.DataManager:Equipped(player, "CartSkin"))
+	if S.CartManager and S.CartManager.ApplySkinFor then
+		S.CartManager:ApplySkinFor(player)
+	end
 end
 
 function ShopService:Init(services)

@@ -23,6 +23,7 @@ local Props = require(script.Parent.Parent.World.Props)
 local ProductModels = require(script.Parent.Parent.World.ProductModels)
 local Builder = require(script.Parent.Parent.World.Builder)
 local MapLayout = require(Shared.Config.MapLayout)
+local ShopConfig = require(Shared.Config.ShopConfig)
 
 local SCAN_INTERVAL = 0.55 -- seconds per scanned product
 local SCAN_NOISE = 0.17 -- each beep is a small sound event at the register
@@ -67,6 +68,36 @@ local function stateOf(model: Model): CartState?
 	return nil
 end
 
+
+----------------------------------------------------------------------
+-- cosmetic cart skins (ShopConfig kind "CartSkin"): colours / material only,
+-- never size, collision, speed or capacity
+----------------------------------------------------------------------
+local WIRE_PARTS = { Rail = true, RailLow = true, Bar = true, Leg = true, RailEnd = true, BasketBottom = true, Tray = true, HandleArm = true, Frame = true }
+local ACCENT_PARTS = { Handle = true, SeatFlap = true, Plate = true }
+
+local function applySkin(model: Model, skinId: string?)
+	local item = ShopConfig.ById[skinId or ""] or ShopConfig.ById[ShopConfig.Defaults.CartSkin]
+	if not item or model:GetAttribute("Skin") == item.id then
+		return
+	end
+	model:SetAttribute("Skin", item.id)
+	for _, d in model:GetChildren() do
+		if d:IsA("BasePart") then
+			if WIRE_PARTS[d.Name] and item.color then
+				d.Color = if d.Name == "Frame" then item.color:Lerp(Color3.new(0, 0, 0), 0.25) else item.color
+				d.Material = item.material or (if d.Name == "BasketBottom" or d.Name == "Tray" then Enum.Material.DiamondPlate else Enum.Material.Metal)
+			elseif ACCENT_PARTS[d.Name] and item.accent then
+				d.Color = item.accent
+			end
+		end
+	end
+end
+
+local function skinOf(player: Player?): string?
+	local id = player and player:GetAttribute("CartSkin")
+	return if type(id) == "string" then id else nil
+end
 
 -- the owner's HUD shows how full their cart is (CartCount / CartCapacity)
 local function updateOwnerCount(cart: CartState)
@@ -194,7 +225,19 @@ function CartManager:Push(player: Player, cart: CartState, force: boolean?)
 	player:SetAttribute("Pushing", true)
 	player:SetAttribute("CartLoad", self:LoadFactor(cart))
 	cart.model:SetAttribute("Owner", cart.model:GetAttribute("Owner") or player.UserId)
+	if cart.model:GetAttribute("Owner") == player.UserId then
+		applySkin(cart.model, skinOf(player))
+	end
 	updatePrompts(cart)
+end
+
+-- re-paint the player's own cart (they equipped another skin)
+function CartManager:ApplySkinFor(player: Player)
+	for _, cart in carts do
+		if cart.model:GetAttribute("Owner") == player.UserId and cart.model.Parent then
+			applySkin(cart.model, skinOf(player))
+		end
+	end
 end
 
 local function createCart(index: number, cf: CFrame): CartState
@@ -823,8 +866,7 @@ local function step(dt: number)
 				end
 			end
 		end
-		-- rolling makes NO noise: only a crash (above) is heard. The loudness
-		-- of rolling stays configurable (NoiseConfig.Impulses.CartRolling = 0).
+		-- rolling wheels: quiet continuous noise (NoiseConfig.Impulses.CartRolling)
 		if NoiseConfig.Impulses.CartRolling > 0 and speed > 3 and noiseOwner then
 			S.NoiseManager:AddContinuous(noiseOwner, NoiseConfig.Impulses.CartRolling * (1 + load * 0.6) * math.clamp(speed / 18, 0, 1.4) * S.ClassService:Mod(noiseOwner, "cartNoise", 1) * S.UpgradeService:Mod("cartNoise", 1))
 		end

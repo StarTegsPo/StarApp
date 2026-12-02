@@ -26,9 +26,14 @@ NoiseConfig.Impulses = {
 	ItemDrop = 0.6, -- multiplied by product weight (min 0.35)
 	ItemPickup = 0.06,
 	CartLoad = 0.12,
-	CartBumpMin = 1, -- a cart crashing into anything is the loudest sound in the store
+	-- a crash scales with speed: a nudge at walking pace is clearly audible,
+	-- ramming a shelf at a sprint is the loudest sound in the store
+	CartBumpMin = 0.5,
 	CartBumpMax = 1,
-	CartRolling = 0, -- rolling is silent; only crashes (CartBump) make noise
+	-- rolling wheels: a quiet continuous sound (scaled by speed and load in
+	-- CartManager). Well below walking (0.24): careful pushing stays safe,
+	-- racing a loaded cart through the aisles is not
+	CartRolling = 0.05,
 	DoorOpen = 0.32,
 	DoorSlam = 0.55,
 	HideEnter = 0.22,

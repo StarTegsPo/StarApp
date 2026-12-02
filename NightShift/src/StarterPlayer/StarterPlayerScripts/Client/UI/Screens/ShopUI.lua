@@ -37,7 +37,7 @@ local mode = "Shop" -- Shop | Inventory
 local modeButtons: { [string]: TextButton } = {}
 local tabButtons: { [string]: TextButton } = {}
 
-local TABS = { { "Class", "CLASSES" }, { "Tools", "SHIFT TOOLS" }, { "Flashlight", "BEAMS" }, { "Badge", "BADGES" } }
+local TABS = { { "Class", "CLASSES" }, { "Tools", "SHIFT TOOLS" }, { "Flashlight", "BEAMS" }, { "CartSkin", "CARTS" }, { "Badge", "BADGES" } }
 local DEFAULT_STATUS = "Classes give advantages only. Cosmetics never change gameplay. Tools cost SHAPLIKI."
 local statusToken = 0
 
@@ -290,7 +290,7 @@ function ShopUI.build(parent: Frame)
 	local tabs = create("Frame", { Size = UDim2.new(1, -48, 0, 34), Position = UDim2.fromOffset(24, 138), BackgroundTransparency = 1, Parent = panel })
 	Components.list(8, Enum.FillDirection.Horizontal).Parent = tabs
 	for i, entry in TABS do
-		tabButtons[entry[1]] = Components.button({ text = entry[2], size = UDim2.fromOffset(152, 32), textSize = 13, layoutOrder = i, parent = tabs, onClick = function()
+		tabButtons[entry[1]] = Components.button({ text = entry[2], size = UDim2.new(1 / #TABS, -7, 0, 32), textSize = 13, layoutOrder = i, parent = tabs, onClick = function()
 			tab = entry[1]
 			render()
 		end })
