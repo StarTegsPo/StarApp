@@ -26,7 +26,7 @@ local ProductModels = require(script.Parent.Parent.World.ProductModels)
 local ProductManager = {}
 local S: any
 
-type ProductRecord = { uid: string, id: string, model: Model, state: string, needed: boolean }
+type ProductRecord = { uid: string, id: string, model: Model, state: string, needed: boolean, home: CFrame }
 
 local rng = Random.new()
 local folder: Folder? = nil
@@ -230,6 +230,9 @@ local function spawnPoints(department: string): { Attachment }
 end
 
 local usedSpawns: { [Attachment]: boolean } = {}
+-- bumped by Clear(): work that outlives a day (a product still flying into a
+-- cart) checks it so it never touches the next day's store
+local generation = 0
 
 local function freeCount(department: string): number
 	local n = 0
@@ -277,7 +280,7 @@ local function createProduct(product: ProductConfig.Product, cf: CFrame, needed:
 	model:SetAttribute("Needed", needed)
 	model:SetAttribute("DisplayName", product.displayName)
 	CollectionService:AddTag(model, "Product")
-	local record: ProductRecord = { uid = uid, id = product.id, model = model, state = "Available", needed = needed }
+	local record: ProductRecord = { uid = uid, id = product.id, model = model, state = "Available", needed = needed, home = cf }
 	records[uid] = record
 	if needed then
 		local prompt = Instance.new("ProximityPrompt")
@@ -331,6 +334,7 @@ function ProductManager:Clear()
 	end
 	records = {}
 	usedSpawns = {}
+	generation += 1
 	if neededModel and otherModel then
 		neededModel:ClearAllChildren()
 		otherModel:ClearAllChildren()
@@ -596,6 +600,8 @@ function ProductManager:TryPickup(player: Player, uid: string)
 	S.NoiseManager:Emit(handle.Position, NoiseConfig.Impulses.ItemPickup, player, "Interact")
 	Net.fireClient("PickupFx", player, record.id)
 	pending[record.id] = (pending[record.id] or 0) + 1
+	local pickupGeneration = generation
+	local shelfCFrame = record.home
 	-- the product flies off the shelf and drops into the basket
 	animateTo(record.model, function()
 		return S.CartManager:BasketPosition(cart)
@@ -605,9 +611,15 @@ function ProductManager:TryPickup(player: Player, uid: string)
 		if S.CartManager:AddItem(cart, record.id) then
 			ProductManager:RegisterCarted(record.id)
 			S.NoiseManager:Emit(S.CartManager:BasketPosition(cart) or root.Position, NoiseConfig.Impulses.CartLoad, player, "Cart")
-		else
-			-- the cart vanished mid-flight (shift ended): the product stays needed
-			warn("[ProductManager] cart gone while loading " .. record.id)
+		elseif pickupGeneration == generation then
+			-- the cart vanished mid-flight but the day goes on: the product is
+			-- still needed, so it goes back where it was taken from (before
+			-- this fix it was destroyed and the quota became impossible)
+			warn("[ProductManager] cart gone while loading " .. record.id .. "; returning it to the shelf")
+			local product = ProductConfig.get(record.id)
+			if product then
+				createProduct(product, shelfCFrame, true)
+			end
 		end
 		publish()
 	end)

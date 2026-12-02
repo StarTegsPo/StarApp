@@ -128,6 +128,13 @@ local store: DataStore? = nil
 local backupStore: DataStore? = nil -- periodic copies used to recover corrupted profiles
 local leaderboardStore: OrderedDataStore? = nil
 local storesAvailable = true
+-- Rewards for players who left before a shift paid out (see GrantOffline /
+-- claimPending below). Both are forward-declared HERE: Init() assigns the
+-- store and Load() spawns claimPending, and both functions are defined above
+-- the place where these used to be declared (a Luau scope bug: Init wrote a
+-- global, GrantOffline read a nil local, Load spawned a nil function).
+local pendingStore: DataStore? = nil
+local claimPending: (Player) -> ()
 local leaderboardCache: { any } = {}
 local leaderboardFetchedAt = -math.huge
 
@@ -523,7 +530,6 @@ end
 -- stored in a separate DataStore and paid on their next load, still once per
 -- reward id (their profile is locked by another server meanwhile, so it is
 -- never written directly).
-local pendingStore: DataStore? = nil
 function DataManager:GrantOffline(userId: number, rewardId: string, amount: number)
 	if not pendingStore or userId <= 0 or amount <= 0 then
 		return
@@ -548,7 +554,7 @@ function DataManager:GrantOffline(userId: number, rewardId: string, amount: numb
 	end)
 end
 
-local function claimPending(player: Player)
+claimPending = function(player: Player)
 	if not pendingStore then
 		return
 	end

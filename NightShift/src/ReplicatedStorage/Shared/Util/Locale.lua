@@ -37,7 +37,7 @@ Locale.Exact = {
 	["<b>[Space]</b> hold breath  ·  <b>[E]</b> leave hiding spot"] = "<b>[Space]</b> задержать дыхание  ·  <b>[E]</b> выйти из укрытия",
 	["<font color=\"#CD2D30\">DEAD</font>"] = "<font color=\"#CD2D30\">МЁРТВ</font>",
 	["???"] = "???",
-	["A CO-OP HORROR SHIFT  ·  1-4 PLAYERS"] = "КООПЕРАТИВНЫЙ ХОРРОР  ·  1–4 ИГРОКА",
+	["A CO-OP HORROR SHIFT  ·  1-6 PLAYERS"] = "КООПЕРАТИВНЫЙ ХОРРОР  ·  1–6 ИГРОКОВ",
 	["A broken pipe fills the store with steam."] = "Прорванная труба наполняет магазин паром.",
 	["A compressor in the cold wing is rattling."] = "В холодильном крыле грохочет компрессор.",
 	["A quarter more of the ceiling lights are dead. Batteries are placed 50% more often."] = "Ещё четверть потолочных ламп не работает. Батарейки встречаются на 50% чаще.",

@@ -84,7 +84,7 @@ function MainMenu.build(parent: Frame, callbacks: Callbacks)
 	menu = create("Frame", { Name = "Menu", Size = UDim2.fromOffset(420, 630), Position = UDim2.new(0, 90, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5), BackgroundTransparency = 1, Parent = root })
 	titleLabel = Components.label({ Text = GameConfig.GameName, Font = F.Title, TextSize = 82, Size = UDim2.new(1, 200, 0, 90), TextColor3 = C.White, TextWrapped = false, Parent = menu })
 	create("UIStroke", { Color = C.RedDark, Thickness = 2, Transparency = 0.3, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual, Parent = titleLabel })
-	Components.label({ Text = "A CO-OP HORROR SHIFT  ·  1-4 PLAYERS", Font = F.Bold, TextSize = 15, TextColor3 = C.RedBright, Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(4, 92), Parent = menu })
+	Components.label({ Text = "A CO-OP HORROR SHIFT  ·  1-6 PLAYERS", Font = F.Bold, TextSize = 15, TextColor3 = C.RedBright, Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(4, 92), Parent = menu })
 	local buttons = create("Frame", { Size = UDim2.new(1, 0, 0, 372), Position = UDim2.fromOffset(0, 150), BackgroundTransparency = 1, Parent = menu })
 	Components.list(12).Parent = buttons
 	Components.button({ text = "PLAY", style = "primary", size = UDim2.fromOffset(300, 54), textSize = 20, layoutOrder = 1, parent = buttons, onClick = callbacks.onPlay })

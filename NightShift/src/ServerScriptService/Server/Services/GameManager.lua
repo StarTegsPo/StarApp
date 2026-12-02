@@ -107,6 +107,15 @@ end
 ----------------------------------------------------------------------
 -- player placement
 ----------------------------------------------------------------------
+-- the place the crew goes back to: a separate lobby place, or the public
+-- servers of this same place (when this server was reserved for one crew)
+local function lobbyPlaceId(): number
+	if GameConfig.LobbyPlaceId ~= 0 then
+		return GameConfig.LobbyPlaceId
+	end
+	return if GameConfig.ReserveSamePlace then game.PlaceId else 0
+end
+
 function GameManager:SendToLobby(player: Player)
 	if not player.Parent then
 		return
@@ -125,14 +134,6 @@ function GameManager:SendToLobby(player: Player)
 	S.CharacterService:Spawn(player, spawns[math.random(1, #spawns)])
 end
 
--- the place the crew goes back to: a separate lobby place, or the public
--- servers of this same place (when this server was reserved for one crew)
-local function lobbyPlaceId(): number
-	if GameConfig.LobbyPlaceId ~= 0 then
-		return GameConfig.LobbyPlaceId
-	end
-	return if GameConfig.ReserveSamePlace then game.PlaceId else 0
-end
 GameManager.LobbyPlaceId = lobbyPlaceId
 
 -- single-server drop-in: a crew can join a running shift instead of waiting

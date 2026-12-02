@@ -433,7 +433,8 @@ function SupermarketBuilder.build(): Layout
 		Builder.decor({ Name = "Frost", Size = Vector3.new(14, 0.04, 9), CFrame = CFrame.new(pos) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), Color = Color3.fromRGB(210, 230, 245), Material = Enum.Material.Ice, Transparency = 0.4, Parent = decor })
 	end
 	-- exposed ventilation ducts under the ceiling
-	for _, x in { -330, -130, 70, 210 } do
+	-- (over shelf spines - x 70 used to hang right under an aisle light row)
+	for _, x in { -330, -123, 85, 215 } do
 		Builder.decor({ Name = "Duct", Shape = Enum.PartType.Cylinder, Size = Vector3.new(520, 3, 3), CFrame = CFrame.new(x, 23.6, 65) * CFrame.Angles(0, math.pi / 2, 0), Color = Color3.fromRGB(120, 122, 125), Material = Enum.Material.Metal, Parent = decor })
 	end
 
@@ -957,6 +958,97 @@ function SupermarketBuilder.build(): Layout
 		local marker = Builder.part({ Name = "CartSpawn" .. i, Size = Vector3.new(3, 0.1, 5), CFrame = cf, Transparency = 1, CanCollide = false, CanQuery = false, Parent = cartFolder })
 		marker.CastShadow = false
 	end
+	----------------------------------------------------------------------
+	-- ARCHITECTURAL DETAIL: light housings, open ceiling structure, baseboards
+	----------------------------------------------------------------------
+	-- every luminaire gets a metal housing (lip around the diffuser) and, on
+	-- long fixtures, parabolic louvres; housings never take part in the light
+	-- system (only the tagged diffuser is switched by the client)
+	for _, f in layout.lightFixtures do
+		local sx, sz = f.Size.X, f.Size.Z
+		-- sales-floor luminaires hang 2 studs lower on rods, under the joists
+		local p = f.Position
+		if p.X > -440 and p.X < 260 and p.Z > -200 and p.Z < 500 and p.Y > H - 1 then
+			f.CFrame -= Vector3.new(0, 2.0, 0)
+			local long = math.max(sx, sz)
+			for _, k in { -0.35, 0.35 } do
+				local offset = if sx > sz then Vector3.new(k * long, 0, 0) else Vector3.new(0, 0, k * long)
+				Builder.decor({ Name = "HangerRod", Shape = Enum.PartType.Cylinder, Size = Vector3.new(2.3, 0.08, 0.08), CFrame = CFrame.new(f.Position + offset + Vector3.new(0, 1.45, 0)) * CFrame.Angles(0, 0, math.pi / 2), Color = Color3.fromRGB(120, 122, 126), Material = Enum.Material.Metal, Parent = lights })
+			end
+		end
+		Builder.decor({ Name = "LightHousing", Size = Vector3.new(sx + 0.35, 0.28, sz + 0.35), CFrame = f.CFrame * CFrame.new(0, 0.2, 0), Color = Color3.fromRGB(205, 208, 212), Material = Enum.Material.Metal, Parent = lights })
+		local long = math.max(sx, sz)
+		if long >= 8 and f:GetAttribute("NoLight") ~= true then
+			local alongX = sx > sz
+			local count = math.floor(long / 3)
+			for i = 1, count - 1 do
+				local offset = -long / 2 + i * (long / count)
+				Builder.decor({
+					Name = "Louvre",
+					Size = if alongX then Vector3.new(0.08, 0.18, sz + 0.1) else Vector3.new(sx + 0.1, 0.18, 0.08),
+					CFrame = f.CFrame * CFrame.new(if alongX then offset else 0, -0.2, if alongX then 0 else offset),
+					Color = Color3.fromRGB(190, 194, 198),
+					Material = Enum.Material.Metal,
+					Parent = lights,
+				})
+			end
+		end
+	end
+	-- open ceiling structure over the sales floor: painted steel joists,
+	-- a sprinkler main and cable trays (all above the light fixtures)
+	local ceilingDecor = Builder.folder("Ceiling", decor)
+	for z = -190, 490, 25 do
+		Builder.decor({ Name = "Joist", Size = Vector3.new(700, 0.9, 0.45), Position = Vector3.new(-90, H - 0.45, z), Color = Color3.fromRGB(58, 60, 64), Material = Enum.Material.Metal, Parent = ceilingDecor })
+		Builder.decor({ Name = "JoistChord", Size = Vector3.new(700, 0.12, 0.9), Position = Vector3.new(-90, H - 0.95, z), Color = Color3.fromRGB(58, 60, 64), Material = Enum.Material.Metal, Parent = ceilingDecor })
+	end
+	for _, x in { -400, -250, -100, 50, 200 } do
+		Builder.decor({ Name = "SprinklerMain", Shape = Enum.PartType.Cylinder, Size = Vector3.new(690, 0.45, 0.45), CFrame = CFrame.new(x, H - 1.6, 150) * CFrame.Angles(0, math.pi / 2, 0), Color = Color3.fromRGB(170, 40, 36), Material = Enum.Material.Metal, Parent = ceilingDecor })
+		for z = -180, 480, 30 do
+			Builder.decor({ Name = "SprinklerHead", Size = Vector3.new(0.18, 0.5, 0.18), Position = Vector3.new(x, H - 2.0, z), Color = Color3.fromRGB(190, 170, 90), Material = Enum.Material.Metal, Parent = ceilingDecor })
+		end
+	end
+	for _, z in { -60, 140, 300 } do
+		Builder.decor({ Name = "CableTray", Size = Vector3.new(690, 0.25, 1.4), Position = Vector3.new(-90, H - 1.15, z), Color = Color3.fromRGB(150, 152, 156), Material = Enum.Material.DiamondPlate, Parent = ceilingDecor })
+	end
+	-- cove baseboards along the sales-floor walls (split at door openings)
+	local function baseboard(axis: string, fixed: number, from: number, to: number, side: number, openings: { { number } })
+		local cuts = { { from, from } }
+		for _, o in openings do
+			table.insert(cuts, { o[1] - o[2] / 2, o[1] + o[2] / 2 })
+		end
+		table.insert(cuts, { to, to })
+		table.sort(cuts, function(a, b)
+			return a[1] < b[1]
+		end)
+		for i = 1, #cuts - 1 do
+			local a, b = cuts[i][2], cuts[i + 1][1]
+			if b - a > 0.5 then
+				local mid, len = (a + b) / 2, b - a
+				local offset = fixed + side * 1.06
+				Builder.decor({
+					Name = "Baseboard",
+					Size = if axis == "X" then Vector3.new(len, 0.55, 0.1) else Vector3.new(0.1, 0.55, len),
+					Position = if axis == "X" then Vector3.new(mid, 0.33, offset) else Vector3.new(offset, 0.33, mid),
+					Color = Color3.fromRGB(52, 54, 58),
+					Material = Enum.Material.Rubber,
+					Parent = decor,
+				})
+			end
+		end
+	end
+	baseboard("X", -200, -440, 260, 1, { { -300, 14 }, { 0, 18 }, { 150, 12 } })
+	baseboard("Z", -440, -200, 500, 1, { { -100, 14 }, { 150, 14 }, { 450, 10 } })
+	baseboard("Z", 260, -200, 500, -1, { { -120, 10 }, { 100, 10 }, { 300, 10 }, { 440, 10 } })
+	-- polished sales floor: a light reflectance on the tiles. Roblox reflects the
+	-- environment (not the room), so it stays low: shine, not a mirror. A PBR
+	-- MaterialVariant (MaterialPass.Variants.StoreFloor) gives the real look.
+	for _, name in { "SalesFloor", "PromoFloor" } do
+		local floorPart = structure:FindFirstChild(name)
+		if floorPart and floorPart:IsA("BasePart") then
+			floorPart.Reflectance = 0.06
+		end
+	end
+
 	-- room identity + ambience sources, cold steam on the refrigeration,
 	-- then one material style over everything
 	RoomDressing.apply(root, H)

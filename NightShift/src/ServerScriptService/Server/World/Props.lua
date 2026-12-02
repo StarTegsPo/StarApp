@@ -4,6 +4,7 @@
 -- floor level. Convention: local -Z (cf.LookVector) is the prop's FRONT.
 
 local Builder = require(script.Parent.Builder)
+local StockModels = require(script.Parent.StockModels)
 
 local Props = {}
 
@@ -39,8 +40,6 @@ local DEPT_COLORS: { [string]: { Color3 } } = {
 }
 Props.DepartmentColors = DEPT_COLORS
 
--- what the shelf stock of a department looks like
-local STOCK_KIND: { [string]: string } = { Canned = "can", Drinks = "bottle", Snacks = "bag", Bakery = "loaf", Grains = "box", Household = "box" }
 
 -- Spawn sink: Props report product spawn points through this callback.
 export type SpawnSink = (department: string, worldCFrame: CFrame) -> ()
@@ -87,141 +86,145 @@ local SHELF_STYLES: { [string]: ShelfStyle } = {
 Props.ShelfStyles = SHELF_STYLES
 
 -- Double-sided gondola shelf. Length runs along local Z.
+-- Built like a real store gondola: base deck with toe kicks, a centre spine
+-- (the "Back" panel - ProductManager's reach check relies on that name) with
+-- slotted uprights every 8 studs, shelf boards with a front price channel and
+-- price tags, full-height end panels, and a crown on top. Stock is made of
+-- individual products (StockModels) grouped in brand facings.
+local SECTION = 8 -- studs between uprights (one shelf "bay")
+
+local function yawFor(side: number): CFrame
+	-- LookVector toward the customer on that side (+X for side 1, -X for -1)
+	return CFrame.Angles(0, -side * math.pi / 2, 0)
+end
+
 function Props.shelf(parent: Instance, cf: CFrame, length: number, dept: string, spawn: SpawnSink?): Model
 	local model = Builder.model("Shelf_" .. dept, parent)
 	Builder.tag(model, "NoClimb") -- shelf-like furniture: players may not stand on it
 	local rng = Builder.random()
 	local style = SHELF_STYLES[dept] or SHELF_STYLES.Grains
 	local depth, height = 5, style.height
-	Builder.part({ Name = "Kick", Size = Vector3.new(depth, 0.8, length), CFrame = local_(cf, 0, 0.4, 0), Color = style.frame, Parent = model })
-	Builder.part({ Name = "Back", Size = Vector3.new(0.3, height, length), CFrame = local_(cf, 0, height / 2, 0), Color = style.back, Material = style.backMaterial, Parent = model })
+	local frame = style.frame
+	local channel = Color3.fromRGB(232, 232, 226)
+	-- base deck + recessed toe kicks (structure the player collides with)
+	Builder.part({ Name = "Kick", Size = Vector3.new(depth - 0.3, 0.8, length), CFrame = local_(cf, 0, 0.4, 0), Color = frame, Parent = model })
 	for _, side in { -1, 1 } do
-		Builder.decor({ Name = "Post", Size = Vector3.new(depth, height + 0.2, 0.35), CFrame = local_(cf, 0, (height + 0.2) / 2, side * length / 2), Color = style.frame, Parent = model })
+		Builder.decor({ Name = "ToeKick", Size = Vector3.new(0.06, 0.55, length - 0.2), CFrame = local_(cf, side * (depth / 2 - 0.12), 0.3, 0), Color = Props.Colors.ShelfDark, Material = Enum.Material.Metal, Parent = model })
+		Builder.decor({ Name = "BaseLip", Size = Vector3.new(0.12, 0.22, length), CFrame = local_(cf, side * (depth / 2 - 0.05), 0.72, 0), Color = channel, Material = Enum.Material.SmoothPlastic, Parent = model })
 	end
-	if style.topper then
-		Builder.decor({ Name = "Topper", Size = Vector3.new(0.6, 0.7, length), CFrame = local_(cf, 0, height + 0.35, 0), Color = style.topper, Material = Enum.Material.SmoothPlastic, Parent = model })
+	-- centre spine
+	Builder.part({ Name = "Back", Size = Vector3.new(0.3, height, length), CFrame = local_(cf, 0, height / 2, 0), Color = style.back, Material = style.backMaterial, Parent = model })
+	local bays = math.max(1, math.floor(length / SECTION + 0.5))
+	local bay = length / bays
+	for b = 0, bays do
+		local z = -length / 2 + b * bay
+		Builder.decor({ Name = "Upright", Size = Vector3.new(0.5, height + 0.1, 0.28), CFrame = local_(cf, 0, (height + 0.1) / 2, z), Color = frame, Material = Enum.Material.Metal, Parent = model })
 	end
-	for li, y in style.levels do
-		if li > 1 then
-			Builder.part({ Name = "Level", Size = Vector3.new(depth, 0.2, length - 0.4), CFrame = local_(cf, 0, y - 0.1, 0), Color = C.ShelfMetal, Material = style.levelMaterial, Parent = model })
+	-- end panels (full depth, slightly taller) with a department colour stripe
+	for _, endSide in { -1, 1 } do
+		Builder.part({ Name = "Post", Size = Vector3.new(depth, height + 0.3, 0.3), CFrame = local_(cf, 0, (height + 0.3) / 2, endSide * (length / 2 + 0.15)), Color = frame, Material = Enum.Material.Metal, Parent = model })
+		if style.topper then
+			Builder.decor({ Name = "EndStripe", Size = Vector3.new(depth * 0.7, 0.5, 0.04), CFrame = local_(cf, 0, height - 0.6, endSide * (length / 2 + 0.32)), Color = style.topper, Parent = model })
 		end
 		for _, side in { -1, 1 } do
-			Builder.decor({ Name = "PriceStrip", Size = Vector3.new(0.08, 0.3, length - 0.4), CFrame = local_(cf, side * (depth / 2 + 0.04), y - 0.15, 0), Color = Color3.fromRGB(235, 235, 225), Parent = model })
-			-- product "facings": groups of one product type with varied widths,
-			-- heights and gaps (some sold out) -> a shelf that looks stocked by people
-			local usable = length - 0.8
-			local cursor = -length / 2 + 0.4
-			local weights = {}
-			local total = 0
-			for g = 1, style.facings do
-				weights[g] = rng:NextNumber(0.6, 1.4)
-				total += weights[g]
-			end
-			local levelGap = if style.levels[li + 1] then style.levels[li + 1] - y - 0.35 else height - y - 0.3
-			for g = 1, style.facings do
-				local span = usable * weights[g] / total
-				if rng:NextNumber() > style.emptyChance * 0.5 then
-					-- a FACING: a row of individual products of one kind (cans,
-					-- bottles, boxes, bags, loaves) standing at the front of the
-					-- shelf, leaving the very front lip free for the list items
-					local h = math.min(rng:NextNumber(style.facingHeight.Min, style.facingHeight.Max), levelGap)
-					local fill = span - rng:NextNumber(0.1, 0.35)
-					local baseColor = goodsColor(if dept == "Household" then "Household" else dept)
-					local kind = STOCK_KIND[dept] or "box"
-					local itemW = if kind == "can" then 0.72 elseif kind == "bottle" then 0.52 elseif kind == "loaf" then 1.05 elseif kind == "bag" then 0.85 else rng:NextNumber(0.75, 1.05)
-					local count = math.clamp(math.floor(fill / (itemW + 0.06)), 1, if li <= 2 then 3 else 2)
-					local step = fill / count
-					itemW = math.min(step - 0.06, itemW * (if kind == "can" or kind == "bottle" then 1.3 else 2.2))
-					local front = 1.65 -- distance of the facing front from the shelf centre
-					for k = 1, count do
-						local z = cursor + (span - fill) / 2 + (k - 0.5) * step
-						local color = baseColor:Lerp(Color3.new(1, 1, 1), rng:NextNumber(0, 0.08))
-						if kind == "can" or kind == "bottle" then
-							local d = itemW
-							local item = Builder.decor({
-								Name = "Stock",
-								Shape = Enum.PartType.Cylinder,
-								Size = Vector3.new(h, d, d),
-								CFrame = local_(cf, side * (front - d / 2), y + h / 2, z) * CFrame.Angles(0, 0, math.rad(90)),
-								Color = color,
-								Material = if kind == "can" then Enum.Material.Foil else Enum.Material.Glass,
-								Transparency = if kind == "bottle" then 0.2 else 0,
-								Parent = model,
-							})
-							local _ = item
-						else
-							local depth = if kind == "bag" then 0.55 else 1.3
-							local tilt = if kind == "bag" then rng:NextNumber(-0.25, -0.1) else 0
-							Builder.decor({
-								Name = "Stock",
-								Size = Vector3.new(depth, if kind == "loaf" then math.min(h, 0.7) else h, itemW),
-								CFrame = local_(cf, side * (front - depth / 2), y + (if kind == "loaf" then math.min(h, 0.7) else h) / 2, z) * CFrame.Angles(0, 0, side * tilt),
-								Color = color,
-								Material = style.stockMaterial,
-								Parent = model,
-							})
-						end
-					end
-					-- one printed band across the box faces of a facing
-					if kind == "box" and h > 0.55 then
-						Builder.decor({
-							Name = "Label",
-							Size = Vector3.new(0.04, h * rng:NextNumber(0.25, 0.4), fill * 0.98),
-							CFrame = local_(cf, side * (front + 0.02), y + h * rng:NextNumber(0.45, 0.6), cursor + span / 2),
-							Color = baseColor:Lerp(Color3.new(1, 1, 1), rng:NextNumber(0.45, 0.75)),
-							Material = Enum.Material.SmoothPlastic,
-							Parent = model,
-						})
-					end
+			Builder.decor({ Name = "CornerGuard", Size = Vector3.new(0.12, 1.4, 0.36), CFrame = local_(cf, side * (depth / 2 - 0.04), 0.7, endSide * (length / 2 + 0.15)), Color = Props.Colors.ShelfDark, Material = Enum.Material.Rubber, Parent = model })
+		end
+	end
+	-- crown: overhanging top cap + coloured header strip
+	Builder.decor({ Name = "Crown", Size = Vector3.new(depth * 0.55, 0.18, length + 0.6), CFrame = local_(cf, 0, height + 0.55, 0), Color = frame, Material = Enum.Material.Metal, Parent = model })
+	if style.topper then
+		Builder.decor({ Name = "Topper", Size = Vector3.new(0.6, 0.7, length), CFrame = local_(cf, 0, height + 0.1, 0), Color = style.topper, Material = Enum.Material.SmoothPlastic, Parent = model })
+	end
+	local front = 1.55 -- stock front edge from the spine; listed products stand in front of it (2.05)
+	local maxDepth = front - 0.17
+	for li, y in style.levels do
+		if li > 1 then
+			Builder.part({ Name = "Level", Size = Vector3.new(depth, 0.16, length - 0.2), CFrame = local_(cf, 0, y - 0.08, 0), Color = Props.Colors.ShelfMetal, Material = style.levelMaterial, Parent = model })
+		end
+		local levelGap = if style.levels[li + 1] then style.levels[li + 1] - y - 0.3 else height - y - 0.25
+		for _, side in { -1, 1 } do
+			-- price channel on the shelf edge (the old PriceStrip name keeps MaterialPass rules)
+			Builder.decor({ Name = "PriceStrip", Size = Vector3.new(0.1, 0.32, length - 0.2), CFrame = local_(cf, side * (depth / 2 + 0.02), y - 0.14, 0), Color = channel, Parent = model })
+			-- facings: brand groups of individual products, a bay at a time
+			for b = 0, bays - 1 do
+				local bayStart = -length / 2 + b * bay + 0.25
+				local usable = bay - 0.5
+				local groups = rng:NextInteger(1, if usable > 6 then 3 else 2)
+				local weights, total = {}, 0
+				for g = 1, groups do
+					weights[g] = rng:NextNumber(0.7, 1.3)
+					total += weights[g]
 				end
-				cursor += span
-			end
-			-- a knocked-over item lying on its side at the shelf edge
-			if rng:NextNumber() < 0.22 then
-				Builder.decor({
-					Name = "TippedItem",
-					Size = Vector3.new(rng:NextNumber(0.5, 0.9), rng:NextNumber(0.9, 1.4), rng:NextNumber(0.4, 0.7)),
-					CFrame = local_(cf, side * 1.9, y + 0.3, rng:NextNumber(-length / 2 + 1, length / 2 - 1)) * CFrame.Angles(0, rng:NextNumber(0, 6.28), math.rad(90)),
-					Color = goodsColor(dept),
-					Parent = model,
-				})
+				local cursor = bayStart
+				for g = 1, groups do
+					local span = usable * weights[g] / total
+					local center = cursor + span / 2
+					if rng:NextNumber() > style.emptyChance * 0.5 then
+						local rowCF = local_(cf, side * front, y, center) * yawFor(side)
+						-- rowCF RightVector runs along -Z for side -1: facing() centres on it, so no sign issue
+						StockModels.facing(model, rowCF, span - 0.12, levelGap, maxDepth, dept, rng)
+						-- one price tag per facing, clipped into the channel
+						local tag = Builder.decor({ Name = "PriceTag", Size = Vector3.new(0.04, 0.24, 0.46), CFrame = local_(cf, side * (depth / 2 + 0.08), y - 0.14, center - span / 2 + 0.4), Color = if rng:NextNumber() < 0.2 then Color3.fromRGB(250, 214, 40) else Color3.fromRGB(252, 252, 248), Parent = model })
+						local _ = tag
+					end
+					cursor += span
+				end
 			end
 			-- spawn points on the front lip of the three lower levels
 			if spawn and li <= 3 then
 				local slots = math.max(2, math.floor(length / 9))
 				for sIndex = 1, slots do
 					local z = -length / 2 + (sIndex - 0.5) * (length / slots) + rng:NextNumber(-1.2, 1.2)
-					spawn(dept, local_(cf, side * 2.05, y, z) * CFrame.Angles(0, if side > 0 then math.pi / 2 else -math.pi / 2, 0))
+					spawn(dept, local_(cf, side * 2.05, y, z) * yawFor(side))
 				end
 			end
 		end
 	end
-	-- mess in front of the shelf: smeared spills and fallen goods on the floor
+	-- life in the aisle: now and then a product knocked onto the floor
 	for _, side in { -1, 1 } do
-		if rng:NextNumber() < 0.3 then
+		if rng:NextNumber() < 0.18 then
 			local z = rng:NextNumber(-length / 2 + 2, length / 2 - 2)
-			local spillColor = goodsColor(dept):Lerp(Color3.fromRGB(40, 25, 20), 0.5)
-			Builder.decor({ Name = "Smear", Size = Vector3.new(rng:NextNumber(1.6, 3), 0.04, rng:NextNumber(2.5, 5)), CFrame = local_(cf, side * (depth / 2 + 1.6), 0.1, z) * CFrame.Angles(0, rng:NextNumber(0, 6.28), 0), Color = spillColor, Material = Enum.Material.Glass, Transparency = 0.35, Parent = model })
-			for _ = 1, rng:NextInteger(1, 3) do
-				Builder.decor({ Name = "FallenItem", Size = Vector3.new(rng:NextNumber(0.5, 1), rng:NextNumber(0.4, 1.1), rng:NextNumber(0.4, 0.8)), CFrame = local_(cf, side * (depth / 2 + rng:NextNumber(0.6, 2.6)), 0.35, z + rng:NextNumber(-2, 2)) * CFrame.Angles(rng:NextNumber(0, 1.6), rng:NextNumber(0, 6.28), rng:NextNumber(0, 1.6)), Color = goodsColor(dept), Parent = model })
-			end
+			local kind = StockModels.pickKind(dept, rng)
+			local scheme = StockModels.pickScheme(dept, rng)
+			local itemCF = local_(cf, side * (depth / 2 + rng:NextNumber(0.6, 2.2)), 0.05, z) * CFrame.Angles(0, rng:NextNumber(0, 6.28), 0)
+			-- build it upright in a scratch model, then tip it over onto its side
+			local scratch = Builder.model("Fallen", model)
+			StockModels.item(scratch, kind.kind, itemCF, kind.w, kind.d, rng:NextNumber(kind.h.Min, kind.h.Max), scheme, rng)
+			scratch.WorldPivot = itemCF -- pivot about the item's base, not the world origin
+			scratch:PivotTo(CFrame.new(itemCF.Position + Vector3.new(0, kind.w / 2, 0)) * CFrame.Angles(0, rng:NextNumber(0, 6.28), math.rad(90)))
 		end
 	end
 	return model
 end
 
--- Promotional end cap at the end of an aisle (faces cf.LookVector)
+-- Promotional end cap at the end of an aisle (faces cf.LookVector):
+-- a short shelf unit with three levels of stock, a header card and a sale tag.
 function Props.endcap(parent: Instance, cf: CFrame, dept: string, label: string?): Model
 	local model = Builder.model("Endcap", parent)
 	Builder.tag(model, "NoClimb") -- shelf-like furniture: players may not stand on it
 	local rng = Builder.random()
-	Builder.part({ Name = "Base", Size = Vector3.new(4.6, 2.2, 2.4), CFrame = local_(cf, 0, 1.1, 0), Color = Color3.fromRGB(150, 30, 34), Parent = model })
-	for row = 0, 1 do
-		Builder.decor({ Name = "Stack", Size = Vector3.new(4.0, 1.2, 1.9), CFrame = local_(cf, 0, 2.8 + row * 1.25, 0) * CFrame.Angles(0, rng:NextNumber(-0.05, 0.05), 0), Color = goodsColor(dept), Material = Enum.Material.Cardboard, Parent = model })
+	local style = SHELF_STYLES[dept] or SHELF_STYLES.Grains
+	local width, depth, height = 4.6, 2.2, 5.6
+	local promo = Color3.fromRGB(176, 28, 34)
+	Builder.part({ Name = "Base", Size = Vector3.new(width, 0.7, depth), CFrame = local_(cf, 0, 0.35, 0.1), Color = promo, Parent = model })
+	Builder.part({ Name = "Back", Size = Vector3.new(width, height, 0.2), CFrame = local_(cf, 0, height / 2, depth / 2), Color = style.back, Material = style.backMaterial, Parent = model })
+	for _, sx in { -1, 1 } do
+		Builder.decor({ Name = "Post", Size = Vector3.new(0.2, height, depth), CFrame = local_(cf, sx * (width / 2 - 0.1), height / 2, 0.1), Color = style.frame, Material = Enum.Material.Metal, Parent = model })
 	end
-	local sign = Builder.decor({ Name = "SaleSign", Size = Vector3.new(3.4, 1.4, 0.12), CFrame = local_(cf, 0, 6.4, 0), Color = Color3.fromRGB(245, 215, 50), Parent = model })
+	local levels = { 0.7, 2.35, 4.0 }
+	for li, y in levels do
+		if li > 1 then
+			Builder.decor({ Name = "Level", Size = Vector3.new(width - 0.4, 0.12, depth - 0.2), CFrame = local_(cf, 0, y - 0.06, 0.1), Color = Props.Colors.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
+		end
+		Builder.decor({ Name = "PriceStrip", Size = Vector3.new(width - 0.4, 0.26, 0.08), CFrame = local_(cf, 0, y - 0.12, -depth / 2 + 0.06), Color = Color3.fromRGB(250, 214, 40), Parent = model })
+		local gap = (if levels[li + 1] then levels[li + 1] else height) - y - 0.25
+		local rowCF = local_(cf, 0, y, -depth / 2 + 0.25)
+		StockModels.facing(model, rowCF, width - 0.6, gap, depth - 0.4, dept, rng)
+	end
+	local sign = Builder.decor({ Name = "SaleSign", Size = Vector3.new(3.6, 1.3, 0.1), CFrame = local_(cf, 0, height + 0.85, 0), Color = Color3.fromRGB(245, 215, 50), Parent = model })
 	Builder.surfaceText(sign, Enum.NormalId.Front, label or "SALE", { color = Color3.fromRGB(150, 20, 20), font = Enum.Font.GothamBlack })
-	Builder.decor({ Name = "Pole", Size = Vector3.new(0.12, 1.4, 0.12), CFrame = local_(cf, 0, 5.4, 0), Color = Color3.fromRGB(40, 40, 40), Parent = model })
+	Builder.surfaceText(sign, Enum.NormalId.Back, label or "SALE", { color = Color3.fromRGB(150, 20, 20), font = Enum.Font.GothamBlack })
+	Builder.decor({ Name = "Pole", Size = Vector3.new(0.1, 0.4, 0.1), CFrame = local_(cf, 0, height + 0.1, 0), Color = Color3.fromRGB(40, 40, 40), Parent = model })
 	return model
 end
 
@@ -277,81 +280,283 @@ function Props.awning(parent: Instance, cf: CFrame, length: number, color: Color
 end
 
 ----------------------------------------------------------------------
--- Wall fridge (multi-door), front faces cf.LookVector
+-- Refrigerated wall unit, front faces cf.LookVector.
+--   Dairy / Drinks / Frozen : reach-in cooler with glass doors, LED mullions
+--   Meat                    : open multideck deli case (no doors, air-curtain lip)
+--   Bakery                  : warm wooden bakery rack with baskets and a canopy
+-- Same footprint (width x 4.5 x 10) and the same spawn points as before:
+-- listed products stand on the front of the shelves at y 2.4 / 4.4 / 6.4.
+-- Every unit has ONE interior light strip tagged "LightFixture": the existing
+-- light system dims it with the store (blackouts, flicker, broken lights).
 ----------------------------------------------------------------------
+local FRIDGE_STYLE: { [string]: { kind: string, body: Color3, liner: Color3, light: Color3, trim: Color3 } } = {
+	Dairy = { kind = "doors", body = Color3.fromRGB(226, 229, 233), liner = Color3.fromRGB(214, 220, 226), light = Color3.fromRGB(225, 238, 255), trim = Color3.fromRGB(60, 110, 200) },
+	Drinks = { kind = "doors", body = Color3.fromRGB(42, 46, 54), liner = Color3.fromRGB(196, 202, 210), light = Color3.fromRGB(220, 236, 255), trim = Color3.fromRGB(40, 110, 200) },
+	Frozen = { kind = "doors", body = Color3.fromRGB(226, 229, 233), liner = Color3.fromRGB(205, 218, 232), light = Color3.fromRGB(210, 232, 255), trim = Color3.fromRGB(40, 90, 170) },
+	Meat = { kind = "open", body = Color3.fromRGB(58, 60, 66), liner = Color3.fromRGB(205, 205, 205), light = Color3.fromRGB(255, 236, 232), trim = Color3.fromRGB(170, 40, 40) },
+	Bakery = { kind = "bakery", body = Color3.fromRGB(120, 82, 50), liner = Color3.fromRGB(170, 122, 78), light = Color3.fromRGB(255, 214, 160), trim = Color3.fromRGB(230, 190, 110) },
+}
+
 function Props.fridge(parent: Instance, cf: CFrame, width: number, dept: string, spawn: SpawnSink?, headerColor: Color3?): Model
 	local model = Builder.model("Fridge_" .. dept, parent)
 	Builder.tag(model, "NoClimb") -- shelf-like furniture: players may not stand on it
-	local depth, height = 4.5, 10
-	Builder.part({ Name = "Body", Size = Vector3.new(width, height, 0.6), CFrame = local_(cf, 0, height / 2, depth / 2 - 0.3), Color = C.FridgeBody, Parent = model })
-	Builder.part({ Name = "Top", Size = Vector3.new(width, 1.6, depth), CFrame = local_(cf, 0, height - 0.8, 0), Color = C.FridgeBody, Parent = model })
-	Builder.part({ Name = "Bottom", Size = Vector3.new(width, 1, depth), CFrame = local_(cf, 0, 0.5, 0), Color = C.ShelfDark, Parent = model })
-	Builder.decor({ Name = "Inside", Size = Vector3.new(width - 0.2, height - 2.6, depth - 0.8), CFrame = local_(cf, 0, 1 + (height - 2.6) / 2, 0.2), Color = C.FridgeInside, Transparency = 0.3, Parent = model })
-	local header = Builder.decor({ Name = "Header", Size = Vector3.new(width - 0.4, 0.5, 0.1), CFrame = local_(cf, 0, height - 0.6, -depth / 2 - 0.05), Color = headerColor or Color3.fromRGB(140, 200, 255), Material = Enum.Material.Neon, Parent = model })
-	Builder.tag(header, "FridgeGlow")
-	-- glass doors
-	local doors = math.max(1, math.floor(width / 3.5))
-	local doorWidth = width / doors
-	for d = 1, doors do
-		local x = -width / 2 + (d - 0.5) * doorWidth
-		Builder.part({ Name = "Glass", Size = Vector3.new(doorWidth - 0.15, height - 2.6, 0.15), CFrame = local_(cf, x, 1 + (height - 2.6) / 2, -depth / 2 + 0.1), Color = C.Glass, Material = Enum.Material.Glass, Transparency = 0.72, Reflectance = 0.12, Parent = model })
-		Builder.decor({ Name = "Frame", Size = Vector3.new(0.15, height - 2.6, 0.25), CFrame = local_(cf, x - doorWidth / 2, 1 + (height - 2.6) / 2, -depth / 2 + 0.1), Color = C.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
-		Builder.decor({ Name = "Handle", Size = Vector3.new(0.12, 2.2, 0.2), CFrame = local_(cf, x + doorWidth / 2 - 0.4, 4.8, -depth / 2 - 0.05), Color = C.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
-	end
-	-- shelves + stock
 	local rng = Builder.random()
-	for _, y in { 2.4, 4.4, 6.4 } do
-		Builder.decor({ Name = "FridgeShelf", Size = Vector3.new(width - 0.3, 0.15, depth - 1), CFrame = local_(cf, 0, y - 0.08, 0.3), Color = C.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
-		local h = rng:NextNumber(0.9, 1.4)
-		Builder.decor({ Name = "Stock", Size = Vector3.new(width - 0.8, h, 1.4), CFrame = local_(cf, 0, y + h / 2, 1.0), Color = goodsColor(dept), Parent = model })
-		if spawn then
-			for s = 1, math.max(1, math.floor(width / 4)) do
-				local x = -width / 2 + (s - 0.5) * (width / math.max(1, math.floor(width / 4))) + rng:NextNumber(-0.6, 0.6)
+	local style = FRIDGE_STYLE[dept] or FRIDGE_STYLE.Dairy
+	local depth, height = 4.5, 10
+	local wood = style.kind == "bakery"
+	local front = -depth / 2
+	-- cabinet: back (Body: cold steam + hum attach here), sides, canopy, plinth
+	Builder.part({ Name = "Body", Size = Vector3.new(width, height, 0.6), CFrame = local_(cf, 0, height / 2, depth / 2 - 0.3), Color = style.body, Material = if wood then Enum.Material.WoodPlanks else Enum.Material.Metal, Parent = model })
+	Builder.decor({ Name = "Inside", Size = Vector3.new(width - 0.5, height - 2.7, 0.1), CFrame = local_(cf, 0, 1.05 + (height - 2.7) / 2, depth / 2 - 0.65), Color = style.liner, Material = if wood then Enum.Material.Wood else Enum.Material.SmoothPlastic, Parent = model })
+	for _, sx in { -1, 1 } do
+		Builder.decor({ Name = "Side", Size = Vector3.new(0.25, height, depth), CFrame = local_(cf, sx * (width / 2 - 0.125), height / 2, 0), Color = style.body, Material = if wood then Enum.Material.Wood else Enum.Material.Metal, Parent = model })
+	end
+	local canopyDepth = if style.kind == "open" then depth + 0.4 else depth
+	Builder.part({ Name = "Top", Size = Vector3.new(width, 1.6, canopyDepth), CFrame = local_(cf, 0, height - 0.8, -(canopyDepth - depth) / 2), Color = style.body, Material = if wood then Enum.Material.Wood else Enum.Material.Metal, Parent = model })
+	Builder.part({ Name = "Bottom", Size = Vector3.new(width, 1, depth), CFrame = local_(cf, 0, 0.5, 0), Color = if wood then style.body else Props.Colors.ShelfDark, Material = if wood then Enum.Material.Wood else Enum.Material.Metal, Parent = model })
+	if not wood then
+		-- ventilation grille on the plinth
+		for g = 0, 5 do
+			Builder.decor({ Name = "Grille", Size = Vector3.new(width - 0.8, 0.06, 0.05), CFrame = local_(cf, 0, 0.2 + g * 0.12, front - 0.02), Color = Color3.fromRGB(28, 30, 34), Material = Enum.Material.Metal, Parent = model })
+		end
+	end
+	-- illuminated header with the department colour
+	local header = Builder.decor({ Name = "Header", Size = Vector3.new(width - 0.4, 0.55, 0.1), CFrame = local_(cf, 0, height - 0.75, front - (canopyDepth - depth) - 0.05), Color = headerColor or style.trim, Material = Enum.Material.Neon, Parent = model })
+	Builder.tag(header, "FridgeGlow")
+	Builder.decor({ Name = "HeaderTrim", Size = Vector3.new(width, 0.12, 0.14), CFrame = local_(cf, 0, height - 0.42, front - (canopyDepth - depth) - 0.05), Color = Props.Colors.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
+	-- the interior light strip (one per unit, part of the store light system)
+	local strip = Builder.decor({ Name = "FridgeLight", Size = Vector3.new(width - 0.6, 0.1, 0.3), CFrame = local_(cf, 0, height - 1.67, front + 0.45), Color = style.light, Material = Enum.Material.Neon, Parent = model })
+	strip:SetAttribute("BaseColor", strip.Color)
+	local surface = Instance.new("SurfaceLight")
+	surface.Name = "Light"
+	surface.Face = Enum.NormalId.Bottom
+	surface.Angle = 150
+	surface.Range = 10
+	surface.Brightness = if wood then 1.3 else 1.8
+	surface.Color = style.light
+	surface.Shadows = false
+	surface.Parent = strip
+	strip:SetAttribute("BaseBrightness", surface.Brightness)
+	Builder.tag(strip, "LightFixture")
+	-- shelves + stock (decor) and listed-product spawn points
+	local levels = { 1.0, 2.4, 4.4, 6.4 }
+	for li, y in levels do
+		local shelfDepth = if style.kind == "open" then depth - 0.9 - li * 0.2 else depth - 1.0 -- open deli case: shelves step back
+		if li > 1 then
+			Builder.decor({ Name = "FridgeShelf", Size = Vector3.new(width - 0.5, 0.12, shelfDepth), CFrame = local_(cf, 0, y - 0.06, depth / 2 - 0.7 - shelfDepth / 2), Color = if wood then style.liner else Props.Colors.ShelfMetal, Material = if wood then Enum.Material.Wood else Enum.Material.Metal, Parent = model })
+			Builder.decor({ Name = "PriceStrip", Size = Vector3.new(width - 0.5, 0.22, 0.06), CFrame = local_(cf, 0, y - 0.1, depth / 2 - 0.7 - shelfDepth - 0.03), Color = if wood then Color3.fromRGB(240, 225, 190) else Color3.fromRGB(236, 236, 230), Parent = model })
+		end
+		local gap = (if levels[li + 1] then levels[li + 1] else height - 1.8) - y - 0.2
+		local stockFront = -0.12 -- listed products (z -0.7) stand in front of the decor stock
+		local stockDepth = depth / 2 - 0.7 - stockFront
+		local usable = width - 0.8
+		local groups = math.max(2, math.floor(usable / 4))
+		local span = usable / groups
+		for g = 1, groups do
+			local x = -usable / 2 + (g - 0.5) * span
+			if rng:NextNumber() < 0.93 then
+				local rowCF = local_(cf, x, y, stockFront)
+				if wood then
+					-- wicker basket under the bread
+					Builder.decor({ Name = "Basket", Size = Vector3.new(span - 0.3, 0.35, stockDepth), CFrame = rowCF * CFrame.new(0, 0.175, stockDepth / 2), Color = Color3.fromRGB(176, 136, 84), Material = Enum.Material.Fabric, Parent = model })
+					StockModels.facing(model, rowCF * CFrame.new(0, 0.35, 0), span - 0.4, gap - 0.35, stockDepth, "Bakery", rng)
+				else
+					StockModels.facing(model, rowCF, span - 0.2, gap, stockDepth, if dept == "Drinks" or dept == "Meat" or dept == "Frozen" then dept else "Dairy", rng)
+				end
+			end
+		end
+		if spawn and li > 1 then
+			local slots = math.max(1, math.floor(width / 4))
+			for s = 1, slots do
+				local x = -width / 2 + (s - 0.5) * (width / slots) + rng:NextNumber(-0.6, 0.6)
 				spawn(dept, local_(cf, x, y, -0.7))
 			end
 		end
 	end
+	if style.kind == "doors" then
+		local doors = math.max(1, math.floor(width / 3.5))
+		local doorWidth = width / doors
+		local doorH = height - 2.6
+		local doorY = 1 + doorH / 2
+		for d = 1, doors do
+			local x = -width / 2 + (d - 0.5) * doorWidth
+			Builder.part({ Name = "Glass", Size = Vector3.new(doorWidth - 0.3, doorH - 0.3, 0.1), CFrame = local_(cf, x, doorY, front + 0.1), Color = Props.Colors.Glass, Material = Enum.Material.Glass, Transparency = 0.8, Reflectance = 0.1, Parent = model })
+			-- door frame: stiles + rails (aluminium), gasket line, handle
+			for _, sx in { -1, 1 } do
+				Builder.decor({ Name = "Frame", Size = Vector3.new(0.16, doorH, 0.18), CFrame = local_(cf, x + sx * (doorWidth / 2 - 0.08), doorY, front + 0.1), Color = Props.Colors.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
+			end
+			for _, sy in { -1, 1 } do
+				Builder.decor({ Name = "Frame", Size = Vector3.new(doorWidth, 0.18, 0.18), CFrame = local_(cf, x, doorY + sy * (doorH / 2 - 0.09), front + 0.1), Color = Props.Colors.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
+			end
+			Builder.decor({ Name = "DoorHandle", Size = Vector3.new(0.1, 3.2, 0.1), CFrame = local_(cf, x + doorWidth / 2 - 0.42, 4.9, front - 0.12), Color = Color3.fromRGB(205, 208, 212), Material = Enum.Material.Metal, Parent = model })
+			for _, hy in { 3.4, 6.4 } do
+				Builder.decor({ Name = "HandleMount", Size = Vector3.new(0.1, 0.1, 0.22), CFrame = local_(cf, x + doorWidth / 2 - 0.42, hy, front - 0.02), Color = Color3.fromRGB(205, 208, 212), Material = Enum.Material.Metal, Parent = model })
+			end
+			-- LED mullion between doors
+			if d < doors then
+				Builder.decor({ Name = "Mullion", Size = Vector3.new(0.12, doorH - 0.4, 0.06), CFrame = local_(cf, x + doorWidth / 2, doorY, front + 0.22), Color = style.light, Material = Enum.Material.Neon, Transparency = 0.15, Parent = model })
+			end
+		end
+	elseif style.kind == "open" then
+		-- air-curtain lip and a stainless bumper rail; mirrored canopy underside
+		Builder.decor({ Name = "AirCurtain", Size = Vector3.new(width - 0.4, 0.5, 0.35), CFrame = local_(cf, 0, 1.25, front + 0.25), Color = Color3.fromRGB(40, 42, 48), Material = Enum.Material.Metal, Parent = model })
+		Builder.decor({ Name = "Bumper", Size = Vector3.new(width, 0.3, 0.2), CFrame = local_(cf, 0, 1.2, front - 0.08), Color = Color3.fromRGB(200, 204, 210), Material = Enum.Material.Metal, Reflectance = 0.1, Parent = model })
+		Builder.decor({ Name = "TrimStripe", Size = Vector3.new(width, 0.25, 0.05), CFrame = local_(cf, 0, 0.75, front - 0.02), Color = style.trim, Parent = model })
+	else
+		-- bakery: canopy fascia with a scalloped valance
+		local scallops = math.floor(width / 1.6)
+		for i = 0, scallops - 1 do
+			local scallop = Builder.decor({ Name = "Valance", Size = Vector3.new(1.5, 0.5, 0.5), CFrame = local_(cf, -width / 2 + 0.8 + i * (width / scallops), height - 1.85, front - 0.05), Color = if i % 2 == 0 then style.trim else Color3.fromRGB(245, 238, 225), Material = Enum.Material.Fabric, Parent = model })
+			local mesh = Instance.new("SpecialMesh")
+			mesh.MeshType = Enum.MeshType.Sphere
+			mesh.Scale = Vector3.new(1, 1, 0.3)
+			mesh.Parent = scallop
+		end
+		Builder.decor({ Name = "TrimStripe", Size = Vector3.new(width, 0.25, 0.05), CFrame = local_(cf, 0, 0.75, front - 0.02), Color = style.trim, Material = Enum.Material.Wood, Parent = model })
+	end
 	return model
 end
 
 ----------------------------------------------------------------------
--- Chest freezer island. Length along local Z.
+-- Open "coffin" freezer island. Length along local Z.
+-- Listed products lie INSIDE the well (reachable over the low glass guard).
 ----------------------------------------------------------------------
 function Props.chestFreezer(parent: Instance, cf: CFrame, length: number, dept: string, spawn: SpawnSink?): Model
 	local model = Builder.model("ChestFreezer", parent)
 	Builder.tag(model, "NoClimb") -- shelf-like furniture: players may not stand on it
+	local rng = Builder.random()
 	local width, height = 5, 3.2
-	Builder.part({ Name = "Body", Size = Vector3.new(width, height, length), CFrame = local_(cf, 0, height / 2, 0), Color = C.FridgeBody, Parent = model })
-	Builder.decor({ Name = "Trim", Size = Vector3.new(width + 0.1, 0.3, length + 0.1), CFrame = local_(cf, 0, 0.15, 0), Color = Color3.fromRGB(40, 90, 160), Parent = model })
-	Builder.part({ Name = "Lid", Size = Vector3.new(width - 0.3, 0.12, length - 0.3), CFrame = local_(cf, 0, height + 0.06, 0), Color = C.Glass, Material = Enum.Material.Glass, Transparency = 0.6, Reflectance = 0.15, Parent = model })
-	Builder.decor({ Name = "Stock", Size = Vector3.new(width - 0.8, 0.6, length - 0.8), CFrame = local_(cf, 0, height - 0.5, 0), Color = goodsColor(dept), Parent = model })
+	local wellFloor = height - 1.1
+	Builder.part({ Name = "Body", Size = Vector3.new(width, wellFloor, length), CFrame = local_(cf, 0, wellFloor / 2, 0), Color = Props.Colors.FridgeBody, Material = Enum.Material.Metal, Parent = model })
+	-- the walls of the well (collide: the cart bumps into the island)
+	for _, sx in { -1, 1 } do
+		Builder.part({ Name = "FreezerWall", Size = Vector3.new(0.3, height - wellFloor, length), CFrame = local_(cf, sx * (width / 2 - 0.15), wellFloor + (height - wellFloor) / 2, 0), Color = Props.Colors.FridgeBody, Material = Enum.Material.Metal, Parent = model })
+		Builder.decor({ Name = "Guard", Size = Vector3.new(0.08, 0.8, length - 0.4), CFrame = local_(cf, sx * (width / 2 - 0.1), height + 0.4, 0), Color = Props.Colors.Glass, Material = Enum.Material.Glass, Transparency = 0.7, Reflectance = 0.1, Parent = model })
+		Builder.decor({ Name = "GuardRail", Size = Vector3.new(0.14, 0.1, length - 0.3), CFrame = local_(cf, sx * (width / 2 - 0.1), height + 0.82, 0), Color = Props.Colors.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
+		Builder.decor({ Name = "Bumper", Size = Vector3.new(0.2, 0.28, length + 0.1), CFrame = local_(cf, sx * (width / 2 + 0.06), 0.55, 0), Color = Color3.fromRGB(40, 90, 160), Material = Enum.Material.Rubber, Parent = model })
+	end
+	for _, sz in { -1, 1 } do
+		Builder.part({ Name = "EndWall", Size = Vector3.new(width, height - wellFloor, 0.3), CFrame = local_(cf, 0, wellFloor + (height - wellFloor) / 2, sz * (length / 2 - 0.15)), Color = Props.Colors.FridgeBody, Material = Enum.Material.Metal, Parent = model })
+	end
+	Builder.decor({ Name = "Trim", Size = Vector3.new(width + 0.1, 0.3, length + 0.1), CFrame = local_(cf, 0, 0.15, 0), Color = Color3.fromRGB(40, 90, 160), Material = Enum.Material.Metal, Parent = model })
+	Builder.decor({ Name = "Liner", Size = Vector3.new(width - 0.6, 0.05, length - 0.6), CFrame = local_(cf, 0, wellFloor + 0.03, 0), Color = Color3.fromRGB(205, 218, 232), Parent = model })
+	-- dividers make bins; each bin holds one product line, lying flat
+	local bins = math.max(2, math.floor(length / 6))
+	local binLen = (length - 0.6) / bins
+	for b = 1, bins - 1 do
+		Builder.decor({ Name = "Divider", Size = Vector3.new(width - 0.6, 0.6, 0.06), CFrame = local_(cf, 0, wellFloor + 0.3, -length / 2 + 0.3 + b * binLen), Color = Props.Colors.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
+	end
+	for b = 1, bins do
+		local zc = -length / 2 + 0.3 + (b - 0.5) * binLen
+		-- stock rows run along X inside the bin, leaving a free lane in the middle for listed products
+		for _, sx in { -1, 1 } do
+			-- label side faces the centre lane, depth runs out to the wall
+			local rowCF = local_(cf, sx * 0.7, wellFloor + 0.05, zc) * CFrame.Angles(0, sx * math.pi / 2, 0)
+			StockModels.facing(model, rowCF, binLen - 0.4, 0.9, 1.3, dept, rng)
+		end
+	end
+	-- frost on the guard rails + the inner cold light
+	local strip = Builder.decor({ Name = "FridgeLight", Size = Vector3.new(0.1, 0.1, length - 1), CFrame = local_(cf, 0, height + 0.9, 0), Color = Color3.fromRGB(215, 235, 255), Material = Enum.Material.Neon, Transparency = 0.2, Parent = model })
+	strip:SetAttribute("BaseColor", strip.Color)
+	local surface = Instance.new("SurfaceLight")
+	surface.Name = "Light"
+	surface.Face = Enum.NormalId.Bottom
+	surface.Angle = 120
+	surface.Range = 5
+	surface.Brightness = 1.2
+	surface.Color = Color3.fromRGB(215, 235, 255)
+	surface.Shadows = false
+	surface.Parent = strip
+	strip:SetAttribute("BaseBrightness", surface.Brightness)
+	Builder.tag(strip, "LightFixture")
+	Builder.decor({ Name = "LightBar", Size = Vector3.new(0.12, 0.9, 0.12), CFrame = local_(cf, 0, height + 0.45, length / 2 - 0.4), Color = Props.Colors.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
+	Builder.decor({ Name = "LightBar", Size = Vector3.new(0.12, 0.9, 0.12), CFrame = local_(cf, 0, height + 0.45, -length / 2 + 0.4), Color = Props.Colors.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
 	if spawn then
-		local rng = Builder.random()
 		for s = 1, math.max(2, math.floor(length / 6)) do
 			local z = -length / 2 + s * (length / (math.floor(length / 6) + 1))
-			spawn(dept, local_(cf, rng:NextNumber(-1.2, 1.2), height + 0.12, z))
+			spawn(dept, local_(cf, rng:NextNumber(-0.3, 0.3), wellFloor + 0.08, z) * CFrame.Angles(0, if rng:NextNumber() < 0.5 then math.pi / 2 else -math.pi / 2, 0))
 		end
 	end
 	return model
 end
 
 ----------------------------------------------------------------------
--- Produce stand (angled table with fruit)
+-- Produce stand: a wooden market table with two angled crates of loose
+-- fruit / veg, a lower crate shelf, price cards and a sign post.
 ----------------------------------------------------------------------
+local PRODUCE = {
+	{ name = "Apples", color = Color3.fromRGB(190, 30, 35), size = 0.62, shape = "ball" },
+	{ name = "Green apples", color = Color3.fromRGB(150, 196, 70), size = 0.6, shape = "ball" },
+	{ name = "Oranges", color = Color3.fromRGB(240, 140, 30), size = 0.6, shape = "ball" },
+	{ name = "Lemons", color = Color3.fromRGB(245, 222, 70), size = 0.5, shape = "oval" },
+	{ name = "Tomatoes", color = Color3.fromRGB(210, 40, 30), size = 0.5, shape = "ball" },
+	{ name = "Potatoes", color = Color3.fromRGB(170, 130, 80), size = 0.55, shape = "oval" },
+	{ name = "Onions", color = Color3.fromRGB(190, 120, 70), size = 0.55, shape = "ball" },
+	{ name = "Limes", color = Color3.fromRGB(90, 160, 50), size = 0.42, shape = "ball" },
+	{ name = "Peppers", color = Color3.fromRGB(240, 190, 30), size = 0.55, shape = "oval" },
+	{ name = "Cabbage", color = Color3.fromRGB(120, 170, 90), size = 0.95, shape = "ball" },
+}
+
 function Props.produceStand(parent: Instance, cf: CFrame, spawn: SpawnSink?): Model
 	local model = Builder.model("ProduceStand", parent)
 	Builder.tag(model, "NoClimb") -- shelf-like furniture: players may not stand on it
 	local rng = Builder.random()
-	Builder.part({ Name = "Base", Size = Vector3.new(7, 2.6, 10), CFrame = local_(cf, 0, 1.3, 0), Color = C.Wood, Material = Enum.Material.WoodPlanks, Parent = model })
+	local wood = Props.Colors.Wood
+	-- table body: a slatted wooden cabinet with legs
+	Builder.part({ Name = "Base", Size = Vector3.new(7, 2.6, 10), CFrame = local_(cf, 0, 1.3, 0), Color = wood:Lerp(Color3.new(0, 0, 0), 0.25), Material = Enum.Material.WoodPlanks, Parent = model })
+	for _, sx in { -1, 1 } do
+		for s = 0, 3 do
+			Builder.decor({ Name = "Slat", Size = Vector3.new(0.06, 0.5, 9.9), CFrame = local_(cf, sx * 3.52, 0.45 + s * 0.6, 0), Color = wood, Material = Enum.Material.Wood, Parent = model })
+		end
+		-- lower open crate shelf with sacks / extra stock
+		local low = PRODUCE[rng:NextInteger(1, #PRODUCE)]
+		for i = 0, 3 do
+			local sack = Builder.decor({ Name = "Sack", Size = Vector3.new(1.2, 0.9, 1.6), CFrame = local_(cf, sx * 3.0, 0.45, -3.6 + i * 2.4) * CFrame.Angles(0, rng:NextNumber(-0.2, 0.2), 0), Color = Color3.fromRGB(170, 140, 95), Material = Enum.Material.Fabric, Parent = model })
+			local mesh = Instance.new("SpecialMesh")
+			mesh.MeshType = Enum.MeshType.Sphere
+			mesh.Parent = sack
+			Builder.decor({ Name = "SackTop", Shape = Enum.PartType.Ball, Size = Vector3.one * low.size, CFrame = sack.CFrame * CFrame.new(0, 0.4, 0), Color = low.color, Parent = model })
+		end
+	end
 	for _, side in { -1, 1 } do
 		local crate = Builder.part({ Name = "Crate", Size = Vector3.new(3.2, 0.8, 9.4), CFrame = local_(cf, side * 1.7, 3.0, 0) * CFrame.Angles(0, 0, side * math.rad(12)), Color = Color3.fromRGB(140, 100, 60), Material = Enum.Material.Wood, Parent = model })
-		local fruitColor = Builder.pick({ Color3.fromRGB(190, 30, 35), Color3.fromRGB(245, 215, 60), Color3.fromRGB(240, 140, 30), Color3.fromRGB(90, 160, 50) })
-		for i = 1, 5 do
-			Builder.decor({ Name = "Fruit", Shape = Enum.PartType.Ball, Size = Vector3.one * rng:NextNumber(0.9, 1.3), CFrame = crate.CFrame * CFrame.new(rng:NextNumber(-0.9, 0.9), 0.75, -4.6 + i * 1.6), Color = fruitColor, Parent = model })
+		-- crate rims (slats around the edge)
+		for _, rz in { -1, 1 } do
+			Builder.decor({ Name = "CrateRim", Size = Vector3.new(3.2, 0.35, 0.15), CFrame = crate.CFrame * CFrame.new(0, 0.5, rz * 4.62), Color = Color3.fromRGB(160, 118, 72), Material = Enum.Material.Wood, Parent = model })
+		end
+		Builder.decor({ Name = "CrateRim", Size = Vector3.new(0.15, 0.35, 9.4), CFrame = crate.CFrame * CFrame.new(side * 1.53, 0.5, 0), Color = Color3.fromRGB(160, 118, 72), Material = Enum.Material.Wood, Parent = model })
+		-- two produce types per crate, heaped loose (two layers, the front half
+		-- of each crate is left a bit lower so listed products stay visible)
+		for half = -1, 1, 2 do
+			local p = PRODUCE[rng:NextInteger(1, #PRODUCE)]
+			local cols = math.max(2, math.floor(2.8 / (p.size * 0.95)))
+			local rowsN = math.max(3, math.floor(4.3 / (p.size * 0.95)))
+			for layer = 0, 1 do
+				for r = 0, rowsN - 1 do
+					for c = 0, cols - 1 do
+						if layer == 1 and rng:NextNumber() < 0.45 then
+							continue
+						end
+						local px = -1.4 + (c + 0.5) * (2.8 / cols) + rng:NextNumber(-0.06, 0.06)
+						local pz = half * 2.35 + (r - (rowsN - 1) / 2) * (4.3 / rowsN) + rng:NextNumber(-0.06, 0.06)
+						local fruit = Builder.decor({ Name = "Fruit", Shape = Enum.PartType.Ball, Size = Vector3.one * p.size * rng:NextNumber(0.9, 1.08), CFrame = crate.CFrame * CFrame.new(px, 0.4 + p.size * 0.45 + layer * p.size * 0.7, pz), Color = p.color:Lerp(Color3.new(0, 0, 0), rng:NextNumber(0, 0.12)), Material = Enum.Material.SmoothPlastic, Parent = model })
+						if p.shape == "oval" then
+							local mesh = Instance.new("SpecialMesh")
+							mesh.MeshType = Enum.MeshType.Sphere
+							mesh.Scale = Vector3.new(0.85, 0.85, 1.25)
+							mesh.Parent = fruit
+						end
+					end
+				end
+			end
+			-- price card on a stick at the crate's outer edge
+			local card = Builder.decor({ Name = "PriceCard", Size = Vector3.new(0.05, 0.7, 1.1), CFrame = crate.CFrame * CFrame.new(side * 1.75, 1.0, half * 2.35) * CFrame.Angles(0, 0, side * math.rad(-12)), Color = Color3.fromRGB(250, 248, 236), Parent = model })
+			Builder.surfaceText(card, if side > 0 then Enum.NormalId.Right else Enum.NormalId.Left, string.upper(p.name) .. "\n$" .. string.format("%.2f", rng:NextNumber(0.5, 3.5)) .. " /lb", { color = Color3.fromRGB(30, 90, 40), font = Enum.Font.GothamBold, light = 1, pixelsPerStud = 50 })
 		end
 		if spawn then
-			spawn("Produce", crate.CFrame * CFrame.new(0, 0.45, -2.5))
-			spawn("Produce", crate.CFrame * CFrame.new(0, 0.45, 2.5))
+			-- on top of the heap (fruit is up to ~1.2 studs deep), not buried in it
+			spawn("Produce", crate.CFrame * CFrame.new(0, 1.25, -2.5))
+			spawn("Produce", crate.CFrame * CFrame.new(0, 1.25, 2.5))
 		end
 	end
 	return model
@@ -370,8 +575,33 @@ function Props.register(parent: Instance, cf: CFrame, laneNumber: number): Model
 	Builder.surfaceText(screen, Enum.NormalId.Left, "LANE CLOSED", { color = Color3.fromRGB(200, 60, 50), background = Color3.fromRGB(10, 10, 12), backgroundTransparency = 0, font = Enum.Font.Code, light = 0 })
 	Builder.decor({ Name = "ScreenStand", Size = Vector3.new(0.3, 1.2, 0.3), CFrame = local_(cf, 1.4, 3.8, 4.6), Color = C.ShelfDark, Parent = model })
 	Builder.part({ Name = "CandyRack", Size = Vector3.new(1.2, 5, 4), CFrame = local_(cf, -2.6, 2.5, 3), Color = C.ShelfDark, Parent = model })
+	-- impulse rack: four small shelves of sweets / gum facing the queue
+	local rng = Builder.random()
 	for i = 1, 4 do
-		Builder.decor({ Name = "Candy", Size = Vector3.new(0.4, 0.7, 3.6), CFrame = local_(cf, -2.0, 0.6 + i * 1.05, 3), Color = goodsColor("Snacks"), Parent = model })
+		local y = 0.35 + i * 1.05
+		Builder.decor({ Name = "Level", Size = Vector3.new(0.3, 0.06, 3.8), CFrame = local_(cf, -1.9, y - 0.03, 3), Color = C.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
+		-- flat bars / packs in the gap between the rack face (x -2.0) and the counter
+		StockModels.facing(model, local_(cf, -1.78, y, 3) * CFrame.Angles(0, -math.pi / 2, 0), 3.5, 0.75, 0.22, "Snacks", rng)
+	end
+	-- belt end roller, divider bar, stainless edges
+	Builder.decor({ Name = "BeltRoller", Shape = Enum.PartType.Cylinder, Size = Vector3.new(2.6, 0.22, 0.22), CFrame = local_(cf, 0, 3.42, 1.55), Color = Color3.fromRGB(150, 152, 156), Material = Enum.Material.Metal, Parent = model })
+	Builder.decor({ Name = "Divider", Size = Vector3.new(0.18, 0.18, 1.6), CFrame = local_(cf, 0.6, 3.6, -3.5) * CFrame.Angles(0, math.rad(90), 0), Color = Color3.fromRGB(40, 40, 44), Parent = model })
+	for _, sx in { -1, 1 } do
+		Builder.decor({ Name = "CounterEdge", Size = Vector3.new(0.12, 0.2, 14), CFrame = local_(cf, sx * 1.72, 3.4, 0), Color = C.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
+	end
+	Builder.decor({ Name = "KickPlate", Size = Vector3.new(3.55, 0.5, 14.05), CFrame = local_(cf, 0, 0.25, 0), Color = Color3.fromRGB(30, 30, 34), Material = Enum.Material.Metal, Parent = model })
+	-- card reader on a short stem, cash drawer + keypad, receipt printer
+	Builder.decor({ Name = "ReaderStem", Size = Vector3.new(0.12, 0.7, 0.12), CFrame = local_(cf, -1.2, 3.75, 3.9), Color = C.ShelfDark, Parent = model })
+	local reader = Builder.decor({ Name = "CardReader", Size = Vector3.new(0.55, 0.75, 0.18), CFrame = local_(cf, -1.2, 4.3, 3.9) * CFrame.Angles(math.rad(-20), math.rad(90), 0), Color = Color3.fromRGB(28, 28, 32), Parent = model })
+	Builder.decor({ Name = "ReaderScreen", Size = Vector3.new(0.4, 0.3, 0.02), CFrame = reader.CFrame * CFrame.new(0, 0.15, -0.1), Color = Color3.fromRGB(40, 90, 120), Material = Enum.Material.Neon, Transparency = 0.4, Parent = model })
+	Builder.decor({ Name = "Drawer", Size = Vector3.new(1.6, 0.45, 1.6), CFrame = local_(cf, 1.0, 3.62, 5.4), Color = Color3.fromRGB(36, 36, 40), Parent = model })
+	Builder.decor({ Name = "Keypad", Size = Vector3.new(0.9, 0.1, 0.6), CFrame = local_(cf, 1.0, 3.9, 5.2) * CFrame.Angles(math.rad(12), 0, 0), Color = Color3.fromRGB(55, 55, 60), Parent = model })
+	Builder.decor({ Name = "Printer", Size = Vector3.new(0.6, 0.45, 0.7), CFrame = local_(cf, 0.2, 3.62, 6.3), Color = Color3.fromRGB(230, 230, 228), Parent = model })
+	-- bagging carousel at the far end
+	Builder.decor({ Name = "BagCarousel", Shape = Enum.PartType.Cylinder, Size = Vector3.new(2.6, 0.18, 0.18), CFrame = local_(cf, 0, 4.7, 6.5) * CFrame.Angles(0, 0, math.pi / 2), Color = C.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
+	for b = 0, 2 do
+		local a = b * math.pi * 2 / 3
+		Builder.decor({ Name = "Bag", Size = Vector3.new(0.9, 1.3, 0.04), CFrame = local_(cf, math.cos(a) * 0.55, 5.2, 6.5 + math.sin(a) * 0.55) * CFrame.Angles(0, -a, 0), Color = Color3.fromRGB(238, 238, 234), Material = Enum.Material.Plastic, Transparency = 0.35, Parent = model })
 	end
 	local pole = Builder.decor({ Name = "LanePole", Size = Vector3.new(0.3, 9, 0.3), CFrame = local_(cf, 1.2, 4.5, -6.5), Color = C.ShelfDark, Material = Enum.Material.Metal, Parent = model })
 	local sign = Builder.decor({ Name = "LaneSign", Size = Vector3.new(0.4, 1.8, 1.8), CFrame = pole.CFrame * CFrame.new(0, 5.2, 0), Color = Color3.fromRGB(25, 25, 28), Parent = model })
