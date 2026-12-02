@@ -73,6 +73,7 @@ function RoundManager:OnQuotaComplete()
 	MatchState.set("Escape", true)
 	S.EventManager:SetLightFlag("final", true)
 	S.MonsterAI:SetModifier("restless", true)
+	S.MonsterAI:SetModifier("lit", false) -- the run for the exit is always dangerous
 	Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "LIST COMPLETE - EVERYONE back to the EXIT by the entrance!", "success", 6)
 	S.EventManager:Broadcast("QuotaComplete", {})
 end
@@ -275,18 +276,21 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 					spawnHunter(dayIndex, difficulty, t0, S.GameManager:GetAlivePlayers())
 					S.MonsterAI:SetGrace(4)
 				end
+				-- lights on: it roams and listens, but is duller (MonsterConfig.Phase)
+				S.MonsterAI:SetModifier("lit", true)
 				Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "Something is walking the aisles. It is blind - it hunts by SOUND.", "warning", 6)
 			elseif stage == "Shopping" and (inStage >= dayConfig.shopping * (difficulty.calmMultiplier or 1) or progress >= 0.5) then
 				setStage("Tension")
 				stageStarted = now
 				S.EventManager:SetLightFlag("tension", true)
 				S.EventManager:StartTensionCues()
-				Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "Something is moving in the back rooms...", "warning", 5)
+				Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "The lights are failing. It is getting restless...", "warning", 5)
 			elseif stage == "Tension" and (inStage >= dayConfig.tension * (difficulty.calmMultiplier or 1) or progress >= 0.75) then
 				setStage("Hunt")
 				stageStarted = now
 				S.EventManager:StopTensionCues()
 				S.EventManager:SetLightFlag("tension", false)
+				S.MonsterAI:SetModifier("lit", false) -- the dark belongs to it: full hearing
 				S.EventManager:Blackout()
 				task.delay((difficulty.huntGraceSeconds or GameConfig.HuntGraceSeconds) * 0.5, function()
 					if dayRunning and (stage == "Hunt" or stage == "Escape") then
@@ -308,6 +312,7 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 				frenzy = true
 				MatchState.set("Frenzy", true)
 				-- out of time: the hunt starts now if it hasn't yet
+				S.MonsterAI:SetModifier("lit", false)
 				if not S.MonsterAI:IsActive() then
 					S.EventManager:Blackout()
 					spawnHunter(dayIndex, difficulty, t0, S.GameManager:GetAlivePlayers())

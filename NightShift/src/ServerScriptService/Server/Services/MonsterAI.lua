@@ -57,7 +57,7 @@ local MOVING_STATES = { PATROL = true, INVESTIGATE = true, SEARCHING = true, CHA
 local state = ST.Patrol
 local day = 1
 local difficulty: any = nil
-local modifiers = { frenzy = false, powerOut = false, restless = false }
+local modifiers = { frenzy = false, powerOut = false, restless = false, lit = false }
 local graceUntil = 0
 
 local memory: { Memory } = {}
@@ -184,6 +184,9 @@ local function speedMultiplier(): number
 	if modifiers.restless and (state == ST.Patrol or state == ST.Return) then
 		m *= 1.25
 	end
+	if modifiers.lit and (state == ST.Patrol or state == ST.Return) then
+		m *= MonsterConfig.Phase.LitPatrolSpeed
+	end
 	return m
 end
 
@@ -199,6 +202,9 @@ local function sensitivity(): number
 	end
 	if modifiers.powerOut then
 		s *= MonsterConfig.Hearing.PowerOutageBonus
+	end
+	if modifiers.lit then
+		s *= MonsterConfig.Phase.LitHearing
 	end
 	s *= MonsterConfig.Hearing.SelfNoise[state] or 1
 	s *= pm("hearing")
@@ -217,7 +223,7 @@ local function chaseThresholdBase(): number
 end
 
 local function chaseThreshold(): number
-	return chaseThresholdBase() * pm("chaseThreshold")
+	return chaseThresholdBase() * pm("chaseThreshold") * (if modifiers.lit then MonsterConfig.Phase.LitChaseThreshold else 1)
 end
 
 local function playSound(key: string, volume: number?)
@@ -1197,6 +1203,7 @@ function MonsterAI:Spawn(dayNumber: number, difficultyPreset: any, avoidPosition
 	modifiers.frenzy = false
 	modifiers.powerOut = false
 	modifiers.restless = false
+	modifiers.lit = false
 	-- choose the spawn farthest from the players
 	refreshActiveWaypoints()
 	local spawns = {}

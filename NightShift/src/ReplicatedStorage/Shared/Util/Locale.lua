@@ -642,6 +642,7 @@ Locale.Exact = {
 	["Soda"] = "Газировка",
 	["Sodium"] = "Натриевый",
 	["Something is moving in the back rooms..."] = "В подсобках что-то шевелится...",
+	["The lights are failing. It is getting restless..."] = "Свет барахлит. Оно становится беспокойным...",
 	["Something is walking the aisles. It is blind - it hunts by SOUND."] = "Между рядами кто-то ходит. Оно слепое — охотится на ЗВУК.",
 	["Something lives in the store. It is blind - but it hears EVERYTHING. Footsteps, carts, dropped items, doors. The louder you are, the farther it hears you."] = "В магазине кто-то живёт. Оно слепое — но слышит ВСЁ: шаги, тележки, упавшие товары, двери. Чем громче вы, тем дальше оно вас слышит.",
 	["Something went wrong. Please try again."] = "Что-то пошло не так. Попробуйте ещё раз.",

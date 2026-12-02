@@ -118,7 +118,11 @@ end
 --   SessionOnly no DataStore (Studio without API access): playable, never saved
 --   Failed      loading failed: playable with a temporary profile, never saved
 -- saveState (UI): "Saved" | "Saving" | "Unsaved" | "Error" | "Off"
-type Session = { profile: any, state: string, dirty: boolean, lastSave: number, failures: number, saveState: string }
+-- saving: a write is in flight (saves of one profile never overlap)
+-- released: the session lock was given up on leave - no write may follow
+-- changeId: bumped by every markDirty; a save only clears `dirty` when no
+--           change happened while it was writing
+type Session = { profile: any, state: string, dirty: boolean, lastSave: number, failures: number, saveState: string, saving: boolean?, released: boolean?, changeId: number? }
 
 DataManager.ProfileReady = Signal.new() -- (player, state) fired once the profile is usable
 DataManager.StatChanged = Signal.new() -- (player, stat, newValue, delta) - achievements / daily tasks
@@ -335,9 +339,24 @@ function DataManager:Save(player: Player, force: boolean?, release: boolean?)
 	if not session or session.state ~= "Ready" or not store then
 		return false -- never write a temporary / failed / loading profile over real data
 	end
+	if session.released then
+		return false -- the lock was released on leave: a late autosave would re-lock it
+	end
 	if not session.dirty and not force and not release then
 		return true
 	end
+	-- one write at a time: an autosave still in flight when the player leaves
+	-- must finish BEFORE the releasing save, otherwise it could land after it
+	-- and lock the profile again (the next server would then wait / kick)
+	local waited = 0
+	while session.saving and waited < 30 do
+		waited += task.wait(0.1)
+	end
+	if session.released then
+		return false
+	end
+	session.saving = true
+	local changeAt = session.changeId or 0
 	setSaveState(player, session, "Saving")
 	local snapshot = table.clone(session.profile)
 	snapshot.stats = table.clone(session.profile.stats)
@@ -355,10 +374,15 @@ function DataManager:Save(player: Player, force: boolean?, release: boolean?)
 		end)
 		return true
 	end)
+	session.saving = false
 	if ok and status == "saved" then
 		session.failures = 0
-		setSaveState(player, session, "Saved")
-		session.dirty = false
+		if release then
+			session.released = true
+		end
+		-- something changed while we were writing: keep it dirty for the next save
+		session.dirty = (session.changeId or 0) ~= changeAt
+		setSaveState(player, session, if session.dirty then "Unsaved" else "Saved")
 		session.lastSave = os.clock()
 		session.profile._version = (tonumber(session.profile._version) or 0) + 1
 		-- periodic backup copy used to recover from corrupted data
@@ -401,6 +425,7 @@ local function markDirty(player: Player)
 	local session = sessions[player]
 	if session and session.state ~= "Loading" then
 		session.dirty = true
+		session.changeId = (session.changeId or 0) + 1
 		if session.state == "Ready" and session.saveState == "Saved" then
 			setSaveState(player, session, "Unsaved")
 		end
@@ -558,24 +583,48 @@ claimPending = function(player: Player)
 	if not pendingStore then
 		return
 	end
-	local claimed: { any } = {}
-	local ok = retry("claim pending " .. player.Name, function()
-		(pendingStore :: DataStore):UpdateAsync("pending_" .. player.UserId, function(old)
-			claimed = if type(old) == "table" then old else {}
-			return {}
-		end)
-		return true
+	-- 1) read (do NOT clear yet): if this server dies before the profile is
+	--    saved, the rewards are still waiting in the pending store
+	local okRead, data = retry("read pending " .. player.Name, function()
+		return (pendingStore :: DataStore):GetAsync("pending_" .. player.UserId)
 	end)
-	if not ok then
+	if not okRead or type(data) ~= "table" or #data == 0 then
 		return
 	end
-	for _, e in claimed do
+	-- 2) credit; each reward id is paid at most once (profile.rewardLog), so a
+	--    second claim after a crash or a parallel server can't pay twice
+	local handled: { [string]: boolean } = {}
+	for _, e in data do
 		if type(e) == "table" and type(e.id) == "string" and type(e.shapliki) == "number" then
+			handled[e.id] = true
 			if DataManager:AddShapliki(player, e.shapliki, e.id) then
 				Net.fireClient("Notify", player, "Reward from your last shift: +" .. e.shapliki .. " shapliki", "reward", 6)
 			end
 		end
 	end
+	if next(handled) == nil or not player.Parent then
+		return
+	end
+	-- 3) persist the profile first, 4) then remove exactly the entries paid
+	--    (entries granted meanwhile by another server stay for the next join)
+	if not DataManager:Save(player, true) then
+		return
+	end
+	retry("clear pending " .. player.Name, function()
+		(pendingStore :: DataStore):UpdateAsync("pending_" .. player.UserId, function(old)
+			if type(old) ~= "table" then
+				return nil
+			end
+			local keep = {}
+			for _, e in old do
+				if not (type(e) == "table" and handled[e.id]) then
+					table.insert(keep, e)
+				end
+			end
+			return keep
+		end)
+		return true
+	end)
 end
 
 -- admin panel: take tokens away (never below 0). Returns the amount taken.

@@ -102,6 +102,16 @@ MonsterConfig.Patrol = {
 	MinDistance = 60,
 }
 
+-- Shift phases (RoundManager): while the store LIGHTS ARE ON (Shopping /
+-- Tension) the creature roams and listens, but it is duller - only clearly
+-- loud play (crashes, sprinting, drops) turns into a chase. After the
+-- blackout (Hunt / Escape) it hunts at full strength.
+MonsterConfig.Phase = {
+	LitHearing = 0.75, -- hearing multiplier while the lights are on
+	LitChaseThreshold = 1.3, -- threat needed to start a chase x this
+	LitPatrolSpeed = 0.9, -- calmer patrol / return pace
+}
+
 MonsterConfig.Behaviour = {
 	IdleChance = 0.08, -- chance to stop at a patrol point (it keeps moving)
 	IdleDuration = { 1.5, 3 },
