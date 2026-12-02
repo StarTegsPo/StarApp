@@ -128,6 +128,10 @@ GameConfig.ExtraProductRatio = 0 -- spare needed copies; 0 = exactly the list (8
 GameConfig.DecoyProducts = 25 -- products that are NOT on the list (cannot be taken)
 GameConfig.BatteriesPerDay = 5
 GameConfig.ClockOutRange = 12
+-- Decorative shelf stock (StockModels): 1 = real product widths (densest,
+-- ~70-80k decor parts in the store). Raise to 1.3-1.6 if the store loads too
+-- slowly on low-end devices: fewer, slightly wider items per facing.
+GameConfig.ShelfStockScale = 1
 
 ----------------------------------------------------------------------
 -- Movement (server-enforced WalkSpeeds)

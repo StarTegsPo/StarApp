@@ -13,6 +13,7 @@
 -- item shows to the customer (its label side).
 
 local Builder = require(script.Parent.Builder)
+local GameConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.GameConfig)
 
 local StockModels = {}
 
@@ -271,12 +272,13 @@ function StockModels.facing(parent: Instance, rowCF: CFrame, span: number, maxHe
 		return 0
 	end
 	local gap = 0.04
-	local count = math.floor((span + gap) / (kind.w + gap))
+	local w = kind.w * math.max(1, GameConfig.ShelfStockScale or 1)
+	local count = math.floor((span + gap) / (w + gap))
 	if count < 1 then
 		return 0
 	end
-	local used = count * kind.w + (count - 1) * gap
-	local start = -used / 2 + kind.w / 2
+	local used = count * w + (count - 1) * gap
+	local start = -used / 2 + w / 2
 	local d = math.min(kind.d, maxDepth)
 	local parts = 0
 	-- items that are taller than deep stand one behind the other: draw the
@@ -286,9 +288,9 @@ function StockModels.facing(parent: Instance, rowCF: CFrame, span: number, maxHe
 		if rng:NextNumber() < 0.04 then
 			continue
 		end
-		local x = start + i * (kind.w + gap)
+		local x = start + i * (w + gap)
 		local itemCF = rowCF * CFrame.new(x + rng:NextNumber(-0.02, 0.02), 0, d / 2 + rng:NextNumber(0, 0.06)) * CFrame.Angles(0, rng:NextNumber(-0.04, 0.04), 0)
-		parts += StockModels.item(parent, kind.kind, itemCF, kind.w, d, h, scheme, rng)
+		parts += StockModels.item(parent, kind.kind, itemCF, w, d, h, scheme, rng)
 	end
 	local behind = maxDepth - d
 	if behind > 0.4 then
