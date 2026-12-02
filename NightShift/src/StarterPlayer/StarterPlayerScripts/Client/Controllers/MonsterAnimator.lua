@@ -187,7 +187,7 @@ local function animate(rig: Rig, dt: number)
 	local v = rig.root.AssemblyLinearVelocity
 	local speed = Vector3.new(v.X, 0, v.Z).Magnitude
 	local moving = math.clamp(speed / 10, 0, 1.6)
-	local stride = if state == "CHASE" then 0.42 else 0.55
+	local stride = if state == "CHASE" then MonsterConfig.Gait.chaseStride else MonsterConfig.Gait.walkStride
 	rig.phase += dt * speed * stride
 	local p = rig.phase
 	local swing = math.sin(p)
@@ -227,6 +227,15 @@ local function animate(rig: Rig, dt: number)
 	local breathRate = if state == "RECOVER" then 3.2 else 1.3
 	local breath = math.sin(t * breathRate) * 0.06 * pz.breath
 
+	-- whole body: drops onto each footfall and rises between them; the
+	-- dragging right leg makes every second step heavier (lurching rhythm)
+	local limp = MonsterConfig.Gait.limp * (if state == "CHASE" then 0.4 else 1)
+	local footfall = math.abs(math.sin(p))
+	local heavySide = if math.sin(p) > 0 then 1 else 1 - limp
+	local bob = (footfall * 0.45 - 0.22) * math.clamp(moving, 0, 1.2) * heavySide
+	local hipSway = math.sin(p) * rad(6) * math.clamp(moving, 0, 1)
+	pose(rig, "Root", CFrame.new(0, bob, 0) * CFrame.Angles(0, hipSway * 0.5, hipSway + math.sin(p) * limp * rad(5) * math.clamp(moving, 0, 1)))
+
 	-- spine / torso
 	local sway = math.sin(p * 0.5) * 0.12 * moving
 	local rear = if state == "ATTACK" and since < 0.45 then -rad(25) * (since / 0.45) elseif state == "ATTACK" and since < 0.7 then -rad(25) + rad(45) * ((since - 0.45) / 0.25) else 0
@@ -240,6 +249,8 @@ local function animate(rig: Rig, dt: number)
 		local localDir = rig.root.CFrame:PointToObjectSpace(focus)
 		desiredYaw = math.clamp(math.atan2(-localDir.X, -localDir.Z), -1.1, 1.1)
 	end
+	-- the head turns FIRST, the body follows: look into the turn
+	desiredYaw = math.clamp(desiredYaw + math.clamp(yawRate * 0.25, -0.6, 0.6), -1.2, 1.2)
 	rig.headYaw += (desiredYaw - rig.headYaw) * math.clamp(dt * 3, 0, 1)
 	local headPitch, headYaw, headRoll = 0, rig.headYaw, 0
 	if state == "LISTENING" then
@@ -298,7 +309,8 @@ local function animate(rig: Rig, dt: number)
 	for _, side in { -1, 1 } do
 		local prefix = if side < 0 then "Left" else "Right"
 		local s = if side < 0 then swing2 else swing
-		pose(rig, prefix .. "Hip", CFrame.Angles(s * legSwing - pz.lean * rad(15) - crouch, 0, 0))
+		local legAmp = if side > 0 then 1 - limp * 0.5 else 1 -- the dragging leg swings less
+		pose(rig, prefix .. "Hip", CFrame.Angles(s * legSwing * legAmp - pz.lean * rad(15) - crouch, 0, if side > 0 then rad(4) * limp else 0))
 		pose(rig, prefix .. "Knee", CFrame.Angles(math.max(0, -math.cos(p + (if side < 0 then math.pi else 0))) * legSwing * 1.2 + pz.lean * rad(10) + crouch * 1.6, 0, 0))
 		pose(rig, prefix .. "Ankle", CFrame.Angles(-s * legSwing * 0.4 - crouch * 0.6, 0, 0))
 	end

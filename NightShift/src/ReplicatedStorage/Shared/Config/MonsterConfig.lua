@@ -40,6 +40,18 @@ MonsterConfig.Speed = {
 	RETURN = { base = 14, perDay = 0.5 },
 }
 
+-- Gait shared by the server (footstep sounds) and MonsterAnimator (legs):
+-- the leg cycle advances `stride` radians per stud walked, one footfall every
+-- pi / stride studs - so every step sound lands on a planted foot.
+MonsterConfig.Gait = {
+	walkStride = 0.55, -- ~5.7 studs between footfalls
+	chaseStride = 0.42, -- ~7.5 studs: long, loping strides
+	limp = 0.35, -- 0..1: the right leg drags (uneven, lurching rhythm)
+}
+function MonsterConfig.stepDistance(chasing: boolean): number
+	return math.pi / (if chasing then MonsterConfig.Gait.chaseStride else MonsterConfig.Gait.walkStride)
+end
+
 MonsterConfig.Hearing = {
 	MaxRadius = 175, -- radius in studs for a loudness=1 sound at sensitivity 1
 	SensitivityPerDay = 0.11,

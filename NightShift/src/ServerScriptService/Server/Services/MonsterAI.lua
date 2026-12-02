@@ -1075,7 +1075,8 @@ local function updateSounds()
 	local moved = horizontalDistance(root.Position, lastPosition)
 	lastPosition = root.Position
 	distanceSinceStep += moved
-	local stride = if state == ST.Chase then 6 else 4.5
+	-- one sound per planted foot of the client animation (MonsterConfig.Gait)
+	local stride = MonsterConfig.stepDistance(state == ST.Chase)
 	if distanceSinceStep >= stride then
 		distanceSinceStep = 0
 		playSound("MonsterStep", if state == ST.Chase then 1.2 else 0.8)
