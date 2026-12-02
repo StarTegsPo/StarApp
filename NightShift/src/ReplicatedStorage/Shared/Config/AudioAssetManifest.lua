@@ -32,7 +32,7 @@ local M: { [string]: Entry } = {
 	PickupItem = { kind = "sfx", purpose = "product picked up", spec = "0.2 s packaging rustle", priority = 2, where = "ProductManager" },
 	DropItem = { kind = "sfx", purpose = "product dropped = LOUD noise event", spec = "0.5 s clatter, 3 variations", priority = 1, where = "ProductManager" },
 	CartLoad = { kind = "sfx", purpose = "product put in the cart", spec = "0.3 s wire basket clink", priority = 2, where = "CartManager" },
-	CartRoll = { kind = "loop", purpose = "cart wheels rolling (volume follows speed; the creature does NOT hear rolling, only crashes)", spec = "seamless 2-4 s loop, squeaky wheels", priority = 1, where = "AudioController" },
+	CartRoll = { kind = "loop", purpose = "cart wheels rolling (client loop, volume follows speed). The SOUND is for players; the creature hears rolling through NoiseConfig.Impulses.CartRolling (quiet, scaled by speed and load) and crashes through CartBump", spec = "seamless 2-4 s loop, squeaky wheels", priority = 1, where = "AudioController" },
 	NoiseBomb = { kind = "sfx", purpose = "noise bomb rattle (shift tool) = real sound event", spec = "1 s wind-up alarm bell rattle in a tin can", priority = 2, where = "ItemService" },
 	CartBump = { kind = "sfx", purpose = "cart hits a shelf = noise event", spec = "0.5 s metal crash, 3 variations", priority = 1, where = "CartManager" },
 	DoorOpen = { kind = "sfx", purpose = "staff door opens", spec = "0.8 s heavy hinge", priority = 2, where = "HazardManager" },

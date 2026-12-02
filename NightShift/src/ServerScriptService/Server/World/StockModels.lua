@@ -63,6 +63,18 @@ StockModels.Schemes = {
 		{ body = rgb(222, 180, 120), accent = rgb(250, 240, 220), cap = rgb(60, 110, 60) },
 		{ body = rgb(140, 84, 44), accent = rgb(240, 220, 160), cap = rgb(240, 200, 60) },
 	},
+	-- body = the fruit / vegetable colour, accent = crate liner / sticker
+	Produce = {
+		{ body = rgb(190, 30, 35), accent = rgb(80, 140, 50), cap = rgb(90, 60, 30) }, -- red apples
+		{ body = rgb(150, 196, 70), accent = rgb(90, 140, 50), cap = rgb(90, 60, 30) }, -- green apples
+		{ body = rgb(240, 140, 30), accent = rgb(70, 130, 50), cap = rgb(70, 110, 40) }, -- oranges
+		{ body = rgb(245, 222, 70), accent = rgb(110, 150, 60), cap = rgb(90, 70, 30) }, -- lemons
+		{ body = rgb(210, 40, 30), accent = rgb(60, 130, 50), cap = rgb(60, 120, 40) }, -- tomatoes
+		{ body = rgb(170, 130, 80), accent = rgb(150, 120, 80), cap = rgb(120, 90, 60) }, -- potatoes
+		{ body = rgb(120, 60, 110), accent = rgb(80, 130, 60), cap = rgb(80, 120, 60) }, -- red onions / plums
+		{ body = rgb(245, 215, 60), accent = rgb(90, 70, 30), cap = rgb(90, 70, 30) }, -- bananas
+		{ body = rgb(40, 110, 45), accent = rgb(200, 40, 50), cap = rgb(30, 80, 35) }, -- melons
+	},
 	Household = {
 		{ body = rgb(60, 160, 210), accent = rgb(250, 250, 250), cap = rgb(240, 240, 240) },
 		{ body = rgb(240, 240, 240), accent = rgb(60, 120, 200), cap = rgb(60, 120, 200) },
@@ -125,6 +137,12 @@ StockModels.Kinds = {
 		{ kind = "bag", w = 1.0, d = 0.6, h = NumberRange.new(0.9, 1.2), weight = 2 }, -- buns
 		{ kind = "box", w = 1.3, d = 1.0, h = NumberRange.new(0.5, 0.7), weight = 2 }, -- pastry box
 	},
+	Produce = {
+		{ kind = "fruit", w = 0.62, d = 0.62, h = NumberRange.new(0.55, 0.65), weight = 6 },
+		{ kind = "bunch", w = 1.4, d = 0.7, h = NumberRange.new(0.45, 0.55), weight = 2 },
+		{ kind = "melon", w = 1.5, d = 1.5, h = NumberRange.new(1.35, 1.5), weight = 1 },
+		{ kind = "bag", w = 1.0, d = 0.6, h = NumberRange.new(0.9, 1.1), weight = 2 }, -- potato / onion net bags
+	},
 	Household = {
 		{ kind = "jug", w = 1.0, d = 0.7, h = NumberRange.new(1.6, 2.0), weight = 4 }, -- detergent
 		{ kind = "bottle", w = 0.6, d = 0.6, h = NumberRange.new(1.3, 1.6), weight = 2 }, -- spray
@@ -149,8 +167,28 @@ StockModels.Kinds = {
 	},
 } :: { [string]: { Kind } }
 
+-- A department without its own stock definition must be visible, never
+-- silently filled with another department's goods: warn once, then use
+-- neutral plain cartons (looks like boxed stock in any aisle).
+local warned: { [string]: boolean } = {}
+local NEUTRAL_KINDS: { Kind } = { { kind = "box", w = 1.2, d = 0.9, h = NumberRange.new(0.9, 1.3), weight = 1 } }
+local NEUTRAL_SCHEMES: { Scheme } = { { body = Color3.fromRGB(165, 125, 80), accent = Color3.fromRGB(235, 225, 205), cap = Color3.fromRGB(120, 90, 60) } }
+StockModels.Unsupported = warned
+
+local function supported(dept: string): boolean
+	if StockModels.Kinds[dept] and StockModels.Schemes[dept] then
+		return true
+	end
+	if not warned[dept] then
+		warned[dept] = true
+		warn("[StockModels] no decorative stock defined for department '" .. dept .. "' - using plain cartons. Add it to StockModels.Kinds / Schemes.")
+	end
+	return false
+end
+StockModels.supported = supported
+
 function StockModels.pickKind(dept: string, rng: Random): Kind
-	local list = StockModels.Kinds[dept] or StockModels.Kinds.Household
+	local list = if supported(dept) then StockModels.Kinds[dept] else NEUTRAL_KINDS
 	local total = 0
 	for _, k in list do
 		total += k.weight
@@ -166,7 +204,7 @@ function StockModels.pickKind(dept: string, rng: Random): Kind
 end
 
 function StockModels.pickScheme(dept: string, rng: Random): Scheme
-	local list = StockModels.Schemes[dept] or StockModels.Schemes.Household
+	local list = if supported(dept) then StockModels.Schemes[dept] else NEUTRAL_SCHEMES
 	return list[rng:NextInteger(1, #list)]
 end
 
@@ -204,7 +242,24 @@ end
 -- One decorative item. Returns the number of parts created.
 function StockModels.item(parent: Instance, kind: string, cf: CFrame, w: number, d: number, h: number, scheme: Scheme, rng: Random): number
 	local body = scheme.body:Lerp(Color3.new(1, 1, 1), rng:NextNumber(0, 0.06))
-	if kind == "can" then
+	if kind == "fruit" or kind == "melon" then
+		local fruit = Builder.decor({ Name = "Stock", Shape = Enum.PartType.Ball, Size = Vector3.one * math.min(w, h), CFrame = cf * CFrame.new(0, math.min(w, h) / 2, 0), Color = body:Lerp(Color3.new(0, 0, 0), rng:NextNumber(0, 0.12)), Material = Enum.Material.SmoothPlastic, Parent = parent })
+		if kind == "melon" then
+			local mesh = Instance.new("SpecialMesh")
+			mesh.MeshType = Enum.MeshType.Sphere
+			mesh.Scale = Vector3.new(1, 0.92, 1.15)
+			mesh.Parent = fruit
+		end
+		return 1
+	elseif kind == "bunch" then
+		local bunch = block(parent, "Stock", cf, Vector3.new(w, h, d), body, Enum.Material.SmoothPlastic)
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Scale = Vector3.new(1, 0.8, 1)
+		mesh.Parent = bunch
+		bunch.CFrame *= CFrame.Angles(0, 0, rng:NextNumber(-0.15, 0.15))
+		return 1
+	elseif kind == "can" then
 		cyl(parent, "Stock", cf, h, w, body, Enum.Material.SmoothPlastic)
 		return 1
 	elseif kind == "jar" then
@@ -264,7 +319,30 @@ end
 -- customer, RightVector along the shelf. Fills `span` studs (minus a gap),
 -- then adds one shared label band (boxes / bags / cans) and a darker depth
 -- row behind so the shelf reads as several products deep.
-function StockModels.facing(parent: Instance, rowCF: CFrame, span: number, maxHeight: number, maxDepth: number, dept: string, rng: Random, kindOverride: Kind?): number
+-- Level of detail (front -> back):
+--   hero = true : eye-level front row, every item gets its own label
+--   hero = false: front row of plain products + one shared band per facing
+--   always      : one darker block fills the shelf depth behind the front row
+local ROUND_LABEL = { can = true, cup = true, tube = true, bottle = true, jar = true }
+local FLAT_LABEL = { box = true, bag = true, pack = true, jug = true, carton = true, block = true, flatbox = true }
+
+local function itemLabel(parent: Instance, kind: string, cf: CFrame, w: number, d: number, h: number, scheme: Scheme, rng: Random): number
+	if ROUND_LABEL[kind] then
+		local bodyH = if kind == "bottle" then h * 0.72 elseif kind == "jar" then h * 0.86 else h
+		local bandH = bodyH * (if kind == "bottle" then 0.38 else 0.5)
+		local band = cyl(parent, "StockLabel", cf * CFrame.new(0, bodyH * 0.45 - bandH / 2, 0), bandH, w + 0.025, scheme.accent, Enum.Material.SmoothPlastic)
+		local _ = band
+		return 1
+	elseif FLAT_LABEL[kind] and h > 0.3 then
+		local labelH = h * rng:NextNumber(0.3, 0.42)
+		local y = if kind == "jug" or kind == "carton" then h * 0.32 else h * rng:NextNumber(0.4, 0.55)
+		Builder.decor({ Name = "StockLabel", Size = Vector3.new(w * 0.82, labelH, 0.025), CFrame = cf * CFrame.new(0, y, -d / 2 - 0.012), Color = scheme.accent, Parent = parent })
+		return 1
+	end
+	return 0
+end
+
+function StockModels.facing(parent: Instance, rowCF: CFrame, span: number, maxHeight: number, maxDepth: number, dept: string, rng: Random, kindOverride: Kind?, hero: boolean?): number
 	local kind = kindOverride or StockModels.pickKind(dept, rng)
 	local scheme = StockModels.pickScheme(dept, rng)
 	local h = math.min(rng:NextNumber(kind.h.Min, kind.h.Max), maxHeight)
@@ -291,6 +369,9 @@ function StockModels.facing(parent: Instance, rowCF: CFrame, span: number, maxHe
 		local x = start + i * (w + gap)
 		local itemCF = rowCF * CFrame.new(x + rng:NextNumber(-0.02, 0.02), 0, d / 2 + rng:NextNumber(0, 0.06)) * CFrame.Angles(0, rng:NextNumber(-0.04, 0.04), 0)
 		parts += StockModels.item(parent, kind.kind, itemCF, w, d, h, scheme, rng)
+		if hero then
+			parts += itemLabel(parent, kind.kind, itemCF, w, d, h, scheme, rng)
+		end
 	end
 	local behind = maxDepth - d
 	if behind > 0.4 then
@@ -299,7 +380,7 @@ function StockModels.facing(parent: Instance, rowCF: CFrame, span: number, maxHe
 	end
 	-- one printed band for the whole facing (cheap: one part per facing);
 	-- flat fronts only - a flat strip in front of round cans would float
-	if (kind.kind == "box" or kind.kind == "bag" or kind.kind == "pack") and h > 0.4 then
+	if not hero and (kind.kind == "box" or kind.kind == "bag" or kind.kind == "pack") and h > 0.4 then
 		local bandH = h * rng:NextNumber(0.28, 0.4)
 		local bandY = h * rng:NextNumber(0.42, 0.6)
 		Builder.decor({

@@ -732,6 +732,16 @@ function DataManager:SpendTokens(player: Player, amount: number): boolean
 	return true
 end
 
+-- give tokens BACK (crate duplicate): not earned, so lifetime totalTokens
+-- (titles / leaderboard) is not increased
+function DataManager:RefundTokens(player: Player, amount: number)
+	local profile = self:Get(player)
+	if profile and amount > 0 then
+		profile.tokens += math.floor(amount)
+		markDirty(player)
+	end
+end
+
 function DataManager:GrantItem(player: Player, itemId: string): boolean
 	local profile = self:Get(player)
 	if not profile or not ShopConfig.ById[itemId] then

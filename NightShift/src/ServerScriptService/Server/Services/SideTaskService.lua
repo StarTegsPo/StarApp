@@ -13,6 +13,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local SideTaskConfig = require(Shared.Config.SideTaskConfig)
+local GameConfig = require(Shared.Config.GameConfig)
 local MapLayout = require(Shared.Config.MapLayout)
 local Net = require(Shared.Util.Net)
 local AudioPlayer = require(Shared.Util.AudioPlayer)
@@ -196,6 +197,9 @@ function SideTaskService:StartDay(dayIndex: number)
 	self:EndDay()
 	token += 1
 	local my = token
+	if GameConfig.SideTasksEnabled ~= true then
+		return -- optional tasks are switched off (GameConfig.SideTasksEnabled)
+	end
 	local seed = (S.ShiftDirector and S.ShiftDirector:GetSeed() or 0) + dayIndex * 101
 	local rng = Random.new(seed)
 	local plan = SideTaskConfig.plan(seed, SideTaskConfig.MaxPerDay, SideTaskConfig.Zones)

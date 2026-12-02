@@ -90,7 +90,14 @@ GameConfig.DefaultMode = "Chapter1"
 GameConfig.EvacuationSeconds = 5 -- everyone alive must stay in the exit zone this long
 -- When the lights go out the crew gets a TASK: turn the power back on at the
 -- main breaker (electrical room, staff wing). The creature keeps hunting.
-GameConfig.BlackoutIsTask = true
+-- Owner's decision (fix prompt for v9): the blackout is THE atmospheric event
+-- of the shift, not a chore. false = the lights stay out until the shift ends
+-- (emergency lighting after a few seconds); true = the old breaker task.
+GameConfig.BlackoutIsTask = false
+-- Optional side tasks (SideTaskService: inspect / repair / lost keys). They are
+-- not part of the agreed core loop, so they are OFF. The service stays in the
+-- project (saves / results read its counters), it just never spawns tasks.
+GameConfig.SideTasksEnabled = false
 GameConfig.PowerTaskReward = 25 -- Night Tokens for the one who throws the breaker
 GameConfig.MonsterWholeShift = true -- the creature roams from the end of Preparation, not only after the blackout
 GameConfig.HuntGraceSeconds = 6 -- blackout: seconds before the creature starts listening

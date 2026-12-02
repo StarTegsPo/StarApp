@@ -54,6 +54,54 @@ ShopConfig.Defaults = { Flashlight = "beam_warm", Badge = "badge_none", Class = 
 -- owned by everyone without buying
 ShopConfig.Free = { beam_warm = true, badge_none = true, class_Universal = true, cart_classic = true }
 
+----------------------------------------------------------------------
+-- CART CRATE: a transparent in-game roll for cart skins.
+-- * paid ONLY with Night Tokens earned by playing (no Robux, nothing to buy)
+-- * the odds below are shown in the shop before you open it
+-- * the server rolls; the client only plays the reveal of that result
+-- * a skin you already own is never "lost": you get `duplicateRefund` tokens
+-- * skins never change gameplay
+----------------------------------------------------------------------
+ShopConfig.CartCrate = {
+	id = "crate_carts",
+	name = "Cart Crate",
+	price = 180,
+	duplicateRefund = 90,
+	pool = {
+		{ itemId = "cart_midnight", weight = 30 },
+		{ itemId = "cart_mint", weight = 26 },
+		{ itemId = "cart_rust", weight = 22 },
+		{ itemId = "cart_flame", weight = 15 },
+		{ itemId = "cart_gold", weight = 7 },
+	},
+}
+
+-- pure: chance (0..1) of every pool entry, in pool order
+function ShopConfig.crateOdds(): { { itemId: string, chance: number } }
+	local total = 0
+	for _, entry in ShopConfig.CartCrate.pool do
+		total += entry.weight
+	end
+	local out = {}
+	for _, entry in ShopConfig.CartCrate.pool do
+		table.insert(out, { itemId = entry.itemId, chance = entry.weight / total })
+	end
+	return out
+end
+
+-- pure: pick an entry with a 0..1 roll (server passes Random:NextNumber())
+function ShopConfig.crateRoll(roll: number): string
+	local acc = 0
+	for _, entry in ShopConfig.crateOdds() do
+		acc += entry.chance
+		if roll < acc then
+			return entry.itemId
+		end
+	end
+	local pool = ShopConfig.CartCrate.pool
+	return pool[#pool].itemId
+end
+
 -- XP / level curve: level n needs 100 * (n-1)^2 total xp
 function ShopConfig.levelFor(xp: number): number
 	return math.floor(math.sqrt(math.max(0, xp) / 100)) + 1

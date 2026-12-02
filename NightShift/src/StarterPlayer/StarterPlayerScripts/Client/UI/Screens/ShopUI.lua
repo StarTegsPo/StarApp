@@ -193,6 +193,78 @@ local function confirmBuy(def: ItemConfig.Item)
 	Components.show(details, 20)
 end
 
+----------------------------------------------------------------------
+-- CART CRATE: odds shown up front, the server rolls, the client only plays
+-- a short reveal that always lands on the server's result
+----------------------------------------------------------------------
+local function showCrate()
+	local crate = ShopConfig.CartCrate
+	for _, child in detailsBody:GetChildren() do
+		if not child:IsA("UIListLayout") then
+			child:Destroy()
+		end
+	end
+	Components.label({ Text = string.upper(crate.name), Font = F.Title, TextSize = 36, Size = UDim2.new(1, 0, 0, 46), LayoutOrder = 1, Parent = detailsBody })
+	Components.label({ Text = string.format("One random cart skin for %d Night Tokens. Already own it? You get %d tokens back. Looks only.", crate.price, crate.duplicateRefund), Font = F.Body, TextSize = 15, TextColor3 = C.TextDim, TextWrapped = true, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2, Parent = detailsBody })
+	Components.label({ Text = "ODDS", Font = F.Heading, TextSize = 14, TextColor3 = C.RedBright, Size = UDim2.new(1, 0, 0, 26), LayoutOrder = 3, Parent = detailsBody })
+	for i, entry in ShopConfig.crateOdds() do
+		local item = ShopConfig.ById[entry.itemId]
+		local row = create("Frame", { Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, LayoutOrder = 3 + i, Parent = detailsBody })
+		local swatch = create("Frame", { Size = UDim2.fromOffset(16, 16), Position = UDim2.fromOffset(0, 4), BackgroundColor3 = item.color or C.White, BorderSizePixel = 0, Parent = row })
+		Components.corner(8).Parent = swatch
+		Components.label({ Text = item.name .. (if owns(item) then "  (owned)" else ""), Font = F.Bold, TextSize = 15, Size = UDim2.new(1, -110, 1, 0), Position = UDim2.fromOffset(26, 0), Parent = row })
+		Components.label({ Text = string.format("%.0f%%", entry.chance * 100), Font = F.Mono, TextSize = 15, TextColor3 = C.Amber, TextXAlignment = Enum.TextXAlignment.Right, Size = UDim2.fromOffset(80, 24), Position = UDim2.new(1, -80, 0, 0), Parent = row })
+	end
+	local reveal = Components.label({ Text = "", Font = F.Title, TextSize = 26, Size = UDim2.new(1, 0, 0, 40), LayoutOrder = 40, Parent = detailsBody })
+	local holder = create("Frame", { Size = UDim2.new(1, 0, 0, 50), BackgroundTransparency = 1, LayoutOrder = 41, Parent = detailsBody })
+	local openButton
+	openButton = Components.button({ text = string.format("OPEN · %d", crate.price), style = "primary", size = UDim2.fromOffset(200, 46), position = UDim2.fromOffset(0, 0), parent = holder, onClick = function()
+		if busy then
+			return
+		end
+		busy = true
+		Components.setDisabled(openButton, true)
+		local result = Net.invoke("ShopAction", "OpenCrate", crate.id)
+		if type(result) == "table" and result.ok and type(result.itemId) == "string" then
+			-- reveal: names cycle and slow down, then stop on the server's result
+			local odds = ShopConfig.crateOdds()
+			for step = 1, 14 do
+				local e = odds[(step % #odds) + 1]
+				local item = ShopConfig.ById[e.itemId]
+				reveal.Text = item.name
+				reveal.TextColor3 = item.color or C.White
+				task.wait(0.04 + step * 0.012)
+			end
+			local won = ShopConfig.ById[result.itemId]
+			reveal.Text = (if result.duplicate then "DUPLICATE · " else "NEW · ") .. won.name
+			reveal.TextColor3 = won.color or C.White
+			Notifications.push(tostring(result.message), if result.duplicate then "info" else "purchase", 4)
+		end
+		if type(result) == "table" then
+			setStatus(tostring(result.message), result.ok == true)
+		end
+		busy = false
+		Components.setDisabled(openButton, (profile and profile.tokens or 0) < crate.price)
+	end })
+	Components.setDisabled(openButton, (profile and profile.tokens or 0) < crate.price)
+	Components.button({ text = "CLOSE", style = "ghost", size = UDim2.fromOffset(160, 46), position = UDim2.fromOffset(214, 0), parent = holder, onClick = function()
+		Components.hide(details)
+		render()
+	end })
+	details.Visible = true
+	Components.show(details, 20)
+end
+
+local function crateCard(order: number)
+	local crate = ShopConfig.CartCrate
+	local cell = create("Frame", { Size = UDim2.new(0.5, -6, 0, 100), BackgroundColor3 = C.Background, BorderSizePixel = 0, LayoutOrder = order, Parent = grid })
+	Components.corner(6).Parent = cell
+	Components.stroke(C.Amber, 1, 0.2).Parent = cell
+	Components.label({ Text = string.upper(crate.name), Font = F.Bold, TextSize = 16, TextColor3 = C.Amber, Size = UDim2.new(1, -24, 0, 22), Position = UDim2.fromOffset(12, 14), Parent = cell })
+	Components.label({ Text = "Random skin · odds shown", Font = F.Body, TextSize = 13, TextColor3 = C.TextDim, Size = UDim2.new(1, -24, 0, 20), Position = UDim2.fromOffset(12, 42), Parent = cell })
+	Components.button({ text = string.format("VIEW · %d", crate.price), style = "primary", size = UDim2.new(1, -24, 0, 28), position = UDim2.new(0, 12, 1, -34), textSize = 13, parent = cell, onClick = showCrate })
+end
+
 local function toolCard(def: ItemConfig.Item, order: number)
 	local owned = (profile and profile.items and profile.items[def.id]) or 0
 	local have = profile and profile.shapliki or 0
@@ -252,6 +324,10 @@ function render()
 				toolCard(def, i)
 			end
 		end
+	end
+	if tab == "CartSkin" and mode == "Shop" then
+		shown += 1
+		crateCard(0)
 	end
 	for i, item in ShopConfig.Items do
 		if tab == "Tools" or item.kind ~= tab or (mode == "Inventory" and not owns(item)) then

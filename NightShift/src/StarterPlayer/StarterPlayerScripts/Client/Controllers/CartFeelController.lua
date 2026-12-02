@@ -103,8 +103,59 @@ local function obstacleAhead(baseCF: CFrame): boolean
 	return #parts > 0
 end
 
+-- products in the basket hop on a crash (client-only Weld C0 offsets)
+type Hop = { weld: Weld, base: CFrame, start: number, height: number, tilt: Vector3 }
+local hops: { Hop } = {}
+local HOP_TIME = 0.32
+
+local function hopContents(strength: number)
+	local h = held
+	local contents = h and h.base.Parent and h.base.Parent:FindFirstChild("Contents")
+	if not contents then
+		return
+	end
+	for _, weld in contents:GetDescendants() do
+		if weld:IsA("Weld") and weld.Name == "BasketWeld" then
+			local already = false
+			for _, hop in hops do
+				if hop.weld == weld then
+					already = true
+				end
+			end
+			if not already then
+				table.insert(hops, {
+					weld = weld,
+					base = weld.C0,
+					start = os.clock() + math.random() * 0.05,
+					height = (0.12 + strength * 0.35) * (0.7 + math.random() * 0.6),
+					tilt = Vector3.new((math.random() - 0.5), (math.random() - 0.5), (math.random() - 0.5)) * (0.15 + strength * 0.5),
+				})
+			end
+		end
+	end
+end
+
+local function updateHops()
+	local now = os.clock()
+	for i = #hops, 1, -1 do
+		local hop = hops[i]
+		local t = (now - hop.start) / HOP_TIME
+		if not hop.weld.Parent or t >= 1 then
+			if hop.weld.Parent then
+				hop.weld.C0 = hop.base
+			end
+			table.remove(hops, i)
+		elseif t > 0 then
+			local lift = math.sin(t * math.pi) * hop.height
+			local k = math.sin(t * math.pi)
+			hop.weld.C0 = hop.base * CFrame.new(0, lift, 0) * CFrame.Angles(hop.tilt.X * k, hop.tilt.Y * k, hop.tilt.Z * k)
+		end
+	end
+end
+
 function CartFeelController:Kick(strength: number)
 	strength = math.clamp(strength, 0, 1)
+	hopContents(strength)
 	slide.v -= 3 + strength * 7 -- knocked back toward you
 	pitch.v += 1.2 + strength * 3 -- front lifts a little
 	roll.v += (math.random() - 0.5) * strength * 2
@@ -114,6 +165,7 @@ function CartFeelController:Kick(strength: number)
 end
 
 local function update(dt: number)
+	updateHops()
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	if not root or not root:IsA("BasePart") or player:GetAttribute("Pushing") ~= true then
@@ -156,7 +208,9 @@ local function update(dt: number)
 	local accel = (forward - lastForward) / dt
 	lastForward = forward
 	local speed = Vector3.new(v.X, 0, v.Z).Magnitude
-	maxRecentSpeed = math.max(speed, maxRecentSpeed - dt * 12)
+	-- only speed TOWARD the front of the cart counts: turning on the spot next
+	-- to a shelf is not a crash
+	maxRecentSpeed = math.max(math.max(forward, 0), maxRecentSpeed - dt * 12)
 	-- crash feedback: the hull stopped us right at an obstacle
 	if maxRecentSpeed > 6 and os.clock() - lastBumpAt > 0.9 and obstacleAhead(baseCF) then
 		lastBumpAt = os.clock()

@@ -208,7 +208,13 @@ end
 ----------------------------------------------------------------------
 local excludeWarehouse = false -- Chapter 1: the warehouse is sealed
 
-local function spawnPoints(department: string): { Attachment }
+-- Customer-facing zones: listed products belong on the shelves of their
+-- department on the shop floor. Back-of-house spawn points (bakery / meat prep,
+-- cold-wing stock rooms, staff storage) are only a fallback so a quota can
+-- never become impossible; decoys may still use them.
+local SHOP_FLOOR = { SalesFloor = true, FrontEnd = true }
+
+local function spawnPoints(department: string, floorOnly: boolean?): { Attachment }
 	local root = workspace:FindFirstChild("ProductSpawns")
 	local anchor = root and root:FindFirstChild(department)
 	if not anchor then
@@ -217,11 +223,12 @@ local function spawnPoints(department: string): { Attachment }
 	local list = {}
 	for _, child in anchor:GetChildren() do
 		if child:IsA("Attachment") then
-			if excludeWarehouse then
-				local zone = MapLayout.zoneAt(child.WorldPosition)
-				if zone and zone.id == "Warehouse" then
-					continue
-				end
+			local zone = if excludeWarehouse or floorOnly then MapLayout.zoneAt(child.WorldPosition) else nil
+			if excludeWarehouse and zone and zone.id == "Warehouse" then
+				continue
+			end
+			if floorOnly and not (zone and SHOP_FLOOR[zone.id]) then
+				continue
 			end
 			table.insert(list, child)
 		end
@@ -244,9 +251,9 @@ local function freeCount(department: string): number
 	return n
 end
 
-local function takeSpawn(department: string, allowStock: boolean): Attachment?
-	local candidates = spawnPoints(department)
-	if allowStock and rng:NextNumber() < 0.28 then
+local function takeSpawn(department: string, allowStock: boolean, floorOnly: boolean?): Attachment?
+	local candidates = spawnPoints(department, floorOnly)
+	if allowStock and not floorOnly and rng:NextNumber() < 0.28 then
 		local stock = spawnPoints("Any")
 		if #stock > 0 then
 			candidates = stock
@@ -262,8 +269,8 @@ local function takeSpawn(department: string, allowStock: boolean): Attachment?
 			return attachment
 		end
 	end
-	-- fallback: any free attachment of the department
-	for _, attachment in spawnPoints(department) do
+	-- fallback: any free attachment of the department (same zone rule)
+	for _, attachment in spawnPoints(department, floorOnly) do
 		if not usedSpawns[attachment] then
 			usedSpawns[attachment] = true
 			return attachment
@@ -366,7 +373,15 @@ function ProductManager:StartDay(totalQuota: number, sealWarehouse: boolean?)
 	local function place(product: ProductConfig.Product, count: number, allowStock: boolean): number
 		local placed = 0
 		for _ = 1, count do
-			local attachment = takeSpawn(product.department, allowStock) or takeSpawn("Any", false)
+			-- 1) a shelf of its own department on the shop floor, 2) any spot of
+			-- its department (back rooms), 3) general stock - logged loudly
+			local attachment = takeSpawn(product.department, false, true)
+			if not attachment then
+				attachment = takeSpawn(product.department, allowStock) or takeSpawn("Any", false)
+				if attachment then
+					warn(string.format("[ProductManager] %s: shop-floor shelves of %s are full, placed off the floor", product.id, product.department))
+				end
+			end
 			if not attachment then
 				break
 			end
@@ -723,7 +738,7 @@ function ProductManager:ReturnToShelf(id: string): boolean
 		return false
 	end
 	carted[id] -= 1
-	local attachment = takeSpawn(product.department, true) or takeSpawn("Any", false)
+	local attachment = takeSpawn(product.department, false, true) or takeSpawn(product.department, true) or takeSpawn("Any", false)
 	if attachment then
 		createProduct(product, attachment.WorldCFrame, true)
 	else

@@ -384,6 +384,7 @@ function CartManager:AddItem(model: Model, productId: string): boolean
 		end)
 		if ok and item then
 			item.Name = productId
+			local handle = item.PrimaryPart
 			for _, d in item:GetDescendants() do
 				if d:IsA("BasePart") then
 					d.Anchored = false
@@ -393,13 +394,29 @@ function CartManager:AddItem(model: Model, productId: string): boolean
 					d.Massless = true
 					d.CastShadow = false
 					d.CollisionGroup = "Cart"
-					local weld = Instance.new("WeldConstraint")
-					weld.Part0 = cart.base
-					weld.Part1 = d
-					weld.Parent = d
+					-- detail parts are already welded to the handle (ProductModels);
+					-- only a part without a handle weld goes straight onto the base
+					if d ~= handle and not (handle and d:FindFirstChildWhichIsA("WeldConstraint")) then
+						local weld = Instance.new("WeldConstraint")
+						weld.Part0 = cart.base
+						weld.Part1 = d
+						weld.Parent = d
+					end
 				elseif d:IsA("ProximityPrompt") then
 					d:Destroy()
 				end
+			end
+			-- the handle hangs on a Weld (not a WeldConstraint): its C0 offset can be
+			-- animated on the client (items hop when the cart crashes, see
+			-- CartFeelController) without ever moving the server copy
+			if handle then
+				local basketWeld = Instance.new("Weld")
+				basketWeld.Name = "BasketWeld"
+				basketWeld.Part0 = cart.base
+				basketWeld.Part1 = handle
+				basketWeld.C0 = cart.base.CFrame:ToObjectSpace(handle.CFrame)
+				basketWeld.C1 = CFrame.identity
+				basketWeld.Parent = handle
 			end
 			item.Parent = contentsFolder
 		end
@@ -827,9 +844,13 @@ local function step(dt: number)
 			-- held cart: a REAL obstacle right in front of the basket while the
 			-- player, already moving, keeps pushing into it (replicated speed
 			-- jitter can never fake a crash any more)
-			cart.recentSpeed = math.max(speed, (cart.recentSpeed or 0) - dt * 12)
+			-- forward speed only (turning beside a shelf is not a crash)
+			local look = base.CFrame.LookVector
+			local forwardSpeed = math.max(0, v.X * look.X + v.Z * look.Z)
+			cart.recentSpeed = math.max(forwardSpeed, (cart.recentSpeed or 0) - dt * 12)
 			local humanoid = S.CharacterService:GetHumanoid(pusher)
-			local pushing = humanoid ~= nil and humanoid.MoveDirection.Magnitude > 0.5
+			local flatLook = Vector3.new(look.X, 0, look.Z)
+			local pushing = humanoid ~= nil and flatLook.Magnitude > 0.1 and humanoid.MoveDirection:Dot(flatLook.Unit) > 0.5
 			if pushing and cart.recentSpeed > 7 and os.clock() - cart.lastBump > 1.2 then
 				local hit = obstacleAhead(cart, pusher)
 				if hit then

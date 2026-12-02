@@ -162,7 +162,7 @@ function Props.shelf(parent: Instance, cf: CFrame, length: number, dept: string,
 					if rng:NextNumber() > style.emptyChance * 0.5 then
 						local rowCF = local_(cf, side * front, y, center) * yawFor(side)
 						-- rowCF RightVector runs along -Z for side -1: facing() centres on it, so no sign issue
-						StockModels.facing(model, rowCF, span - 0.12, levelGap, maxDepth, dept, rng)
+						StockModels.facing(model, rowCF, span - 0.12, levelGap, maxDepth, dept, rng, nil, y >= 1.5 and y <= 6.5)
 						-- one price tag per facing, clipped into the channel
 						local tag = Builder.decor({ Name = "PriceTag", Size = Vector3.new(0.04, 0.24, 0.46), CFrame = local_(cf, side * (depth / 2 + 0.08), y - 0.14, center - span / 2 + 0.4), Color = if rng:NextNumber() < 0.2 then Color3.fromRGB(250, 214, 40) else Color3.fromRGB(252, 252, 248), Parent = model })
 						local _ = tag
@@ -219,7 +219,7 @@ function Props.endcap(parent: Instance, cf: CFrame, dept: string, label: string?
 		Builder.decor({ Name = "PriceStrip", Size = Vector3.new(width - 0.4, 0.26, 0.08), CFrame = local_(cf, 0, y - 0.12, -depth / 2 + 0.06), Color = Color3.fromRGB(250, 214, 40), Parent = model })
 		local gap = (if levels[li + 1] then levels[li + 1] else height) - y - 0.25
 		local rowCF = local_(cf, 0, y, -depth / 2 + 0.25)
-		StockModels.facing(model, rowCF, width - 0.6, gap, depth - 0.4, dept, rng)
+		StockModels.facing(model, rowCF, width - 0.6, gap, depth - 0.4, dept, rng, nil, true)
 	end
 	local sign = Builder.decor({ Name = "SaleSign", Size = Vector3.new(3.6, 1.3, 0.1), CFrame = local_(cf, 0, height + 0.85, 0), Color = Color3.fromRGB(245, 215, 50), Parent = model })
 	Builder.surfaceText(sign, Enum.NormalId.Front, label or "SALE", { color = Color3.fromRGB(150, 20, 20), font = Enum.Font.GothamBlack })
@@ -359,9 +359,9 @@ function Props.fridge(parent: Instance, cf: CFrame, width: number, dept: string,
 				if wood then
 					-- wicker basket under the bread
 					Builder.decor({ Name = "Basket", Size = Vector3.new(span - 0.3, 0.35, stockDepth), CFrame = rowCF * CFrame.new(0, 0.175, stockDepth / 2), Color = Color3.fromRGB(176, 136, 84), Material = Enum.Material.Fabric, Parent = model })
-					StockModels.facing(model, rowCF * CFrame.new(0, 0.35, 0), span - 0.4, gap - 0.35, stockDepth, "Bakery", rng)
+					StockModels.facing(model, rowCF * CFrame.new(0, 0.35, 0), span - 0.4, gap - 0.35, stockDepth, "Bakery", rng, nil, true)
 				else
-					StockModels.facing(model, rowCF, span - 0.2, gap, stockDepth, if dept == "Drinks" or dept == "Meat" or dept == "Frozen" then dept else "Dairy", rng)
+					StockModels.facing(model, rowCF, span - 0.2, gap, stockDepth, if dept == "Drinks" or dept == "Meat" or dept == "Frozen" then dept else "Dairy", rng, nil, true)
 				end
 			end
 		end

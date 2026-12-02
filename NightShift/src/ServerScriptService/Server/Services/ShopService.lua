@@ -8,7 +8,43 @@ local Net = require(Shared.Util.Net)
 local ShopService = {}
 local S: any
 
+local crateRng = Random.new()
+local opening: { [Player]: boolean } = {}
+
+-- Cart Crate (ShopConfig.CartCrate): server-side roll, tokens only,
+-- duplicates refunded. One open at a time per player (double clicks).
+function ShopService:OpenCrate(player: Player): { ok: boolean, message: string, itemId: string?, duplicate: boolean?, refund: number? }
+	local crate = ShopConfig.CartCrate
+	if opening[player] then
+		return { ok = false, message = "Already opening a crate" }
+	end
+	if not S.DataManager:IsReady(player) then
+		return { ok = false, message = "Your profile is still loading" }
+	end
+	opening[player] = true
+	local result
+	if not S.DataManager:SpendTokens(player, crate.price) then
+		result = { ok = false, message = "Not enough tokens" }
+	else
+		local itemId = ShopConfig.crateRoll(crateRng:NextNumber())
+		local item = ShopConfig.ById[itemId]
+		if S.DataManager:Owns(player, itemId) then
+			S.DataManager:RefundTokens(player, crate.duplicateRefund)
+			result = { ok = true, message = string.format("Duplicate: %s (+%d tokens back)", item.name, crate.duplicateRefund), itemId = itemId, duplicate = true, refund = crate.duplicateRefund }
+		else
+			S.DataManager:GrantItem(player, itemId)
+			result = { ok = true, message = "New cart skin: " .. item.name, itemId = itemId, duplicate = false }
+		end
+	end
+	opening[player] = nil
+	Net.fireClient("ProfileUpdate", player, S.DataManager:PublicProfile(player))
+	return result
+end
+
 function ShopService:Action(player: Player, action: any, itemId: any): { ok: boolean, message: string }
+	if action == "OpenCrate" and itemId == ShopConfig.CartCrate.id then
+		return self:OpenCrate(player) :: any
+	end
 	if type(action) ~= "string" or type(itemId) ~= "string" then
 		return { ok = false, message = "Bad request" }
 	end
