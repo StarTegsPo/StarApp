@@ -233,9 +233,18 @@ local function chaseThreshold(): number
 	return chaseThresholdBase() * pm("chaseThreshold") * (if modifiers.lit then MonsterConfig.Phase.LitChaseThreshold else 1)
 end
 
+local lastSoundAt: { [string]: number } = {}
+-- voice sounds come from the head; footsteps from the body (the head is
+-- ~17 studs up); rare sounds have a cooldown (MonsterConfig.SoundCooldown)
 local function playSound(key: string, volume: number?)
-	if head then
-		AudioPlayer.play(key, head, volume)
+	local cooldown = MonsterConfig.SoundCooldown[key]
+	if cooldown and os.clock() - (lastSoundAt[key] or -math.huge) < cooldown then
+		return
+	end
+	lastSoundAt[key] = os.clock()
+	local at = if key == "MonsterStep" then root else head
+	if at then
+		AudioPlayer.play(key, at, volume)
 	end
 end
 
@@ -804,16 +813,19 @@ local function onNoise(event: any)
 	if nearSafeZone(event.position, 6) then
 		return -- what happens in the SAFE ZONE stays there: no hearing, no memory, no heat
 	end
-	local distance = (event.position - head.Position).Magnitude
+	-- it listens with its BODY (sensor grilles + chest), not from the head
+	-- 17 studs up: rays from up there would clip hanging signs
+	local ears = root.Position + Vector3.new(0, 1.5, 0)
+	local distance = (event.position - ears).Magnitude
 	-- a sound from another room / area reaches it weaker (walls, doors)
 	local roomFactor = 1
-	local zoneHere, zoneThere = MapLayout.zoneAt(head.Position), MapLayout.zoneAt(event.position)
+	local zoneHere, zoneThere = MapLayout.zoneAt(ears), MapLayout.zoneAt(event.position)
 	if zoneHere and zoneThere and zoneHere.id ~= zoneThere.id then
 		roomFactor = A.RoomTransfer
 	end
 	local params = {
 		maxRadius = MonsterConfig.Hearing.MaxRadius,
-		sensitivity = sensitivity() * roomFactor * sectorHearingFactor(head.Position, event.position, distance),
+		sensitivity = sensitivity() * roomFactor * sectorHearingFactor(ears, event.position, distance),
 		occluded = false,
 		occlusionMultiplier = MonsterConfig.Hearing.OcclusionMultiplier,
 	}
@@ -823,7 +835,7 @@ local function onNoise(event: any)
 	if distance > Hearing.radius(event.loudness, params) then
 		return -- out of range even without walls: skip the raycast
 	end
-	params.occluded = isOccluded(head.Position, event.position)
+	params.occluded = isOccluded(ears, event.position)
 	local strength = Hearing.strength(event.loudness, distance, params)
 	-- what kind of sound is it? person-like sounds keep its full interest,
 	-- repetitive / mechanical ones (a freezer, a second noise bomb) fade
@@ -1415,7 +1427,7 @@ function MonsterAI:Spawn(dayNumber: number, difficultyPreset: any, avoidPosition
 			best, bestScore = cf, score
 		end
 	end
-	local spawnCF = CFrame.new(best.Position.X, 7.6, best.Position.Z)
+	local spawnCF = CFrame.new(best.Position.X, -MonsterBuilder.Metrics.FloorOffset + 0.3, best.Position.Z) -- root height from the rig metrics
 	monster = MonsterBuilder.build(folder :: Folder, spawnCF)
 	local model = monster :: Model
 	humanoid = model:FindFirstChildOfClass("Humanoid")

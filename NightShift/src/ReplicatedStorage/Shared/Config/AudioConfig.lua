@@ -98,8 +98,12 @@ AudioConfig.Sounds = {
 	Puddle = { id = BUILTIN.Splash, volume = 0.4, speed = 1.6, rollOff = 50 },
 
 	-- Monster (3D, attached to the creature)
-	MonsterStep = { id = BUILTIN.Land, volume = 1.4, speed = 0.45, speedVariance = 0.08, rollOff = 130, rollOffMin = 12, effects = { "PitchDeep" }, group = "Monster" },
-	MonsterClick = { id = BUILTIN.Snap, volume = 1.4, speed = 0.55, speedVariance = 0.2, rollOff = 150, rollOffMin = 10, effects = { "Echo" }, group = "Monster" },
+	-- a heavy machine footfall: low thud + a metal clank layered on top
+	MonsterStep = { id = BUILTIN.Land, volume = 1.4, speed = 0.45, speedVariance = 0.08, rollOff = 130, rollOffMin = 12, effects = { "PitchDeep" }, group = "Monster", layers = { "MonsterStepClank" } },
+	MonsterStepClank = { id = BUILTIN.Snap, volume = 0.8, speed = 0.4, speedVariance = 0.12, rollOff = 110, rollOffMin = 10, effects = { "Tinny", "Echo" }, group = "Monster" },
+	MonsterClick = { id = BUILTIN.Snap, volume = 1.4, speed = 0.55, speedVariance = 0.2, rollOff = 150, rollOffMin = 10, effects = { "Echo" }, group = "Monster", layers = { "MonsterServo" } },
+	-- servo whine of the neck turning toward a sound
+	MonsterServo = { id = BUILTIN.Ping, volume = 0.35, speed = 0.3, speedVariance = 0.06, rollOff = 70, rollOffMin = 8, effects = { "Grit", "Tremolo" }, group = "Monster" },
 	MonsterGrowl = { id = BUILTIN.Groan, volume = 1.6, speed = 0.32, speedVariance = 0.05, rollOff = 170, rollOffMin = 12, effects = { "HeavyGrit", "Cavern" }, group = "Monster" },
 	-- the scream: a high, torn shriek (several layers played together - see `layers`)
 	MonsterScreech = { id = BUILTIN.Groan, volume = 2.4, speed = 1.65, rollOff = 360, rollOffMin = 24, effects = { "Grit", "Vibrato", "BigRoom" }, group = "Monster", layers = { "ScreechTear", "ScreechThroat" } },

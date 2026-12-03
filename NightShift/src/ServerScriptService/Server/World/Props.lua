@@ -833,6 +833,9 @@ end
 function Props.hangingSign(parent: Instance, position: Vector3, text: string, yaw: number?, color: Color3?): Part
 	local cf = CFrame.new(position) * CFrame.Angles(0, yaw or 0, 0)
 	local board = Builder.decor({ Name = "Sign", Size = Vector3.new(14, 2.6, 0.3), CFrame = cf, Color = Color3.fromRGB(28, 28, 32), Parent = parent })
+	-- still never collides, but spatial queries see it: the tall creature
+	-- measures overhead clearance and ducks its neck under hanging signs
+	board.CanQuery = true
 	Builder.decor({ Name = "Stripe", Size = Vector3.new(14, 0.35, 0.34), CFrame = cf * CFrame.new(0, -1.3, 0), Color = color or Color3.fromRGB(160, 35, 35), Material = Enum.Material.Neon, Parent = parent })
 	for _, side in { -5.5, 5.5 } do
 		Builder.decor({ Name = "Wire", Size = Vector3.new(0.08, 26 - position.Y, 0.08), CFrame = CFrame.new(cf * Vector3.new(side, (26 - position.Y) / 2 + 1.3, 0)), Color = Color3.fromRGB(30, 30, 30), Parent = parent })

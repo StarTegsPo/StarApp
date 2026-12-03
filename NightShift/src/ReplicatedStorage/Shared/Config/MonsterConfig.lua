@@ -171,6 +171,10 @@ MonsterConfig.Navigation = {
 	BodyHalfSize = Vector3.new(2.1, 3.5, 2.1), -- Blockcast box (half extents) at chest height
 }
 
+-- minimum seconds between two plays of the same creature sound (state
+-- changes can come quickly - a scream must not stack on itself)
+MonsterConfig.SoundCooldown = { MonsterScreech = 6, MonsterGrowl = 3, MonsterClick = 0.7, MonsterSniff = 2, MonsterAttack = 1 }
+
 MonsterConfig.Behaviour = {
 	IdleChance = 0.08, -- chance to stop at a patrol point (it keeps moving)
 	IdleDuration = { 1.5, 3 },
