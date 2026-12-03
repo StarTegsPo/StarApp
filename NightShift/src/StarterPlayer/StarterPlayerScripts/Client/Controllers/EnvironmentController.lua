@@ -298,9 +298,12 @@ local function updateCarts(dt: number)
 			end
 		end
 		if cart.roll then
-			local target = if speed > 1.5 then math.clamp(speed / 16, 0, 1) * 0.45 else 0
+			-- speed sets the level; a loaded basket rolls heavier (lower) and rattles more
+			local items = tonumber(cart.model:GetAttribute("Items")) or 0
+			local load = math.clamp(items / 5, 0, 1)
+			local target = if speed > 1.5 then math.clamp(speed / 16, 0, 1) * (0.4 + load * 0.15) else 0
 			cart.roll.Volume += (target - cart.roll.Volume) * math.clamp(dt * 6, 0, 1)
-			cart.roll.PlaybackSpeed = 1.6 + math.clamp(speed / 20, 0, 1) * 1.2 + math.sin(os.clock() * 9) * 0.1
+			cart.roll.PlaybackSpeed = 1.6 - load * 0.35 + math.clamp(speed / 20, 0, 1) * 1.2 + math.sin(os.clock() * (9 + load * 6)) * (0.1 + load * 0.08)
 		end
 	end
 end

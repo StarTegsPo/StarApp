@@ -228,6 +228,47 @@ function Props.endcap(parent: Instance, cf: CFrame, dept: string, label: string?
 	return model
 end
 
+-- Stack of hand-held shopping baskets (entrance)
+function Props.basketStack(parent: Instance, cf: CFrame, count: number): Model
+	local model = Builder.model("BasketStack", parent)
+	local colors = { Color3.fromRGB(170, 30, 34), Color3.fromRGB(40, 70, 140) }
+	local color = colors[(count % 2) + 1]
+	for i = 0, count - 1 do
+		local y = 0.15 + i * 0.32
+		local rim = local_(cf, 0, y + 0.9, 0) * CFrame.Angles(0, (i % 3 - 1) * 0.03, 0)
+		Builder.decor({ Name = "BasketWall", Size = Vector3.new(1.7, 0.9, 1.15), CFrame = rim * CFrame.new(0, -0.45, 0), Color = color, Material = Enum.Material.Plastic, Transparency = 0.15, Parent = model })
+		Builder.decor({ Name = "BasketRim", Size = Vector3.new(1.8, 0.08, 1.25), CFrame = rim, Color = color:Lerp(Color3.new(0, 0, 0), 0.25), Parent = model })
+	end
+	local top = local_(cf, 0, 0.15 + (count - 1) * 0.32 + 1.0, 0)
+	Builder.decor({ Name = "BasketHandle", Size = Vector3.new(0.1, 0.1, 1.2), CFrame = top * CFrame.new(-0.6, 0.25, 0), Color = Color3.fromRGB(40, 40, 44), Parent = model })
+	Builder.decor({ Name = "BasketHandle", Size = Vector3.new(0.1, 0.1, 1.2), CFrame = top * CFrame.new(0.6, 0.25, 0), Color = Color3.fromRGB(40, 40, 44), Parent = model })
+	return model
+end
+
+-- Restock boxes on a low dolly, left at the end of an aisle by the night crew
+function Props.restockBoxes(parent: Instance, cf: CFrame, dept: string): Model
+	local model = Builder.model("RestockBoxes", parent)
+	local rng = Builder.random()
+	Builder.decor({ Name = "Dolly", Size = Vector3.new(2.4, 0.25, 3.2), CFrame = local_(cf, 0, 0.35, 0), Color = Color3.fromRGB(60, 62, 68), Material = Enum.Material.Metal, Parent = model })
+	for _, wx in { -1, 1 } do
+		for _, wz in { -1, 1 } do
+			Builder.decor({ Name = "Caster", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, 0.35, 0.35), CFrame = local_(cf, wx * 1.0, 0.18, wz * 1.3), Color = Color3.fromRGB(25, 25, 25), Material = Enum.Material.Rubber, Parent = model })
+		end
+	end
+	local y = 0.48
+	for i = 1, rng:NextInteger(2, 4) do
+		local h = rng:NextNumber(0.9, 1.3)
+		local box = Builder.decor({ Name = "Box", Size = Vector3.new(2.1, h, rng:NextNumber(1.4, 1.6)), CFrame = local_(cf, rng:NextNumber(-0.1, 0.1), y + h / 2, rng:NextNumber(-0.7, 0.7)) * CFrame.Angles(0, rng:NextNumber(-0.12, 0.12), 0), Color = C.Cardboard:Lerp(Color3.new(1, 1, 1), rng:NextNumber(0, 0.12)), Material = Enum.Material.Cardboard, Parent = model })
+		Builder.decor({ Name = "Tape", Size = Vector3.new(0.3, 0.02, box.Size.Z + 0.01), CFrame = box.CFrame * CFrame.new(0, h / 2 + 0.005, 0), Color = Color3.fromRGB(200, 170, 110), Parent = model })
+		if i == 1 then
+			local label = Builder.decor({ Name = "BoxLabel", Size = Vector3.new(0.9, 0.5, 0.02), CFrame = box.CFrame * CFrame.new(0, 0, -box.Size.Z / 2 - 0.01), Color = Color3.fromRGB(245, 245, 240), Parent = model })
+			Builder.surfaceText(label, Enum.NormalId.Front, string.upper(dept) .. "\nRESTOCK", { color = Color3.fromRGB(30, 30, 30), font = Enum.Font.Code, light = 0.6, pixelsPerStud = 50 })
+		end
+		y += h
+	end
+	return model
+end
+
 -- Yellow A-frame "wet floor" sign
 function Props.wetFloorSign(parent: Instance, cf: CFrame): Model
 	local model = Builder.model("WetFloorSign", parent)
@@ -387,6 +428,11 @@ function Props.fridge(parent: Instance, cf: CFrame, width: number, dept: string,
 			end
 			for _, sy in { -1, 1 } do
 				Builder.decor({ Name = "Frame", Size = Vector3.new(doorWidth, 0.18, 0.18), CFrame = local_(cf, x, doorY + sy * (doorH / 2 - 0.09), front + 0.1), Color = Props.Colors.ShelfMetal, Material = Enum.Material.Metal, Parent = model })
+			end
+			-- door sticker: temperature / "keep closed" label on the frame
+			if d % 2 == 1 then
+				local sticker = Builder.decor({ Name = "DoorSticker", Size = Vector3.new(0.9, 0.35, 0.02), CFrame = local_(cf, x - doorWidth / 2 + 0.75, 7.2, front - 0.02), Color = Color3.fromRGB(235, 240, 245), Parent = model })
+				Builder.surfaceText(sticker, Enum.NormalId.Front, if d % 4 == 1 then "KEEP CLOSED" else "34°F", { color = Color3.fromRGB(40, 90, 170), font = Enum.Font.GothamBold, light = 0.6, pixelsPerStud = 50 })
 			end
 			Builder.decor({ Name = "DoorHandle", Size = Vector3.new(0.1, 3.2, 0.1), CFrame = local_(cf, x + doorWidth / 2 - 0.42, 4.9, front - 0.12), Color = Color3.fromRGB(205, 208, 212), Material = Enum.Material.Metal, Parent = model })
 			for _, hy in { 3.4, 6.4 } do

@@ -370,6 +370,7 @@ function EventManager:StartDay(dayIndex: number, dayConfig: any, dayLength: numb
 		intercomDone = false,
 		lastRun = {},
 		majorUntil = 0,
+		raresLeft = 1, -- V12: at most ONE rare event per shift
 	}
 end
 
@@ -379,7 +380,9 @@ end
 ----------------------------------------------------------------------
 -- phase: "calm" events may run before the hunt in Chapter 1; "hunt" events only
 -- while the creature is in the store (Hunt/Escape); "any" always
-type EventDef = { weight: number, minDay: number, major: boolean, cooldown: number, duration: { number }, phase: string?, condition: (() -> boolean)?, run: (number) -> () }
+-- tier (V12): "common" | "uncommon" | "rare" - rare events happen at most once
+-- per shift, uncommon ones are weighted down; every event keeps its cooldown
+type EventDef = { weight: number, minDay: number, major: boolean, cooldown: number, duration: { number }, phase: string?, tier: string?, condition: (() -> boolean)?, run: (number) -> () }
 
 local EVENTS: { [string]: EventDef } = {}
 EVENTS_REF = EVENTS
@@ -447,6 +450,54 @@ EVENTS.Anomaly = { phase = "hunt", weight = 1, minDay = 2, major = false, cooldo
 	-- a tall silhouette at the end of an aisle (client-side visual only)
 	EventManager:Broadcast("Anomaly", {})
 end }
+-- EQUIPMENT FAULT (V12 7.1): a cooler / freezer near the crew clanks, its
+-- compressor stalls and its light stutters for a while. A real mechanical
+-- noise (the creature may come to check it), never a blocked path.
+EVENTS.EquipmentFault = { phase = "any", weight = 3, minDay = 1, major = false, cooldown = 70, duration = { 10, 18 }, run = function(d)
+	local players = S.GameManager:GetAlivePlayers()
+	if #players == 0 then
+		return
+	end
+	local root = S.CharacterService:GetRoot(players[rng:NextInteger(1, #players)])
+	if not root then
+		return
+	end
+	-- the nearest refrigeration unit within reach of that player
+	local best, bestDistance = nil, 90
+	for _, light in CollectionService:GetTagged("LightFixture") do
+		if light:IsA("BasePart") and light.Name == "FridgeLight" then
+			local dist = (light.Position - root.Position).Magnitude
+			if dist < bestDistance and dist > 12 then
+				best, bestDistance = light, dist
+			end
+		end
+	end
+	if not best then
+		return
+	end
+	local unit = best :: BasePart
+	AudioPlayer.playAt("CartBump", unit.Position, 0.45) -- a dull metal clank
+	S.NoiseManager:Emit(unit.Position, 0.28, nil, "Event")
+	local wasFlickering = unit:GetAttribute("Flicker") == true
+	unit:SetAttribute("Flicker", true)
+	EventManager:Broadcast("EquipmentFault", { position = unit.Position, duration = d })
+	task.delay(d, function()
+		if unit.Parent then
+			unit:SetAttribute("Flicker", wasFlickering) -- back to how the shift set it up
+		end
+	end)
+end }
+
+-- rarity tiers (V12 7.4)
+for name, def in EVENTS do
+	def.tier = def.tier or (if name == "Anomaly" or name == "Restless" or name == "PowerOutage" then "rare" elseif name == "Alarm" or name == "DoorsShift" or name == "PAMusic" or name == "Malfunction" then "uncommon" else "common")
+end
+-- V12 11.1: random lights going out section by section is NOT a mechanic of
+-- this game (the scripted blackout of a shift stays). Short flickers stay.
+EVENTS.LightsSweep.condition = function()
+	return false
+end
+
 EventManager.Catalogue = EVENTS
 
 local function pickEvent(elapsed: number): string?
@@ -470,9 +521,11 @@ local function pickEvent(elapsed: number): string?
 		elseif currentMode and currentMode.randomOutages == false and name == "PowerOutage" then
 			phaseOk = false
 		end
-		if d.day >= def.minDay and fresh and budget and phaseOk and (def.condition == nil or def.condition()) then
-			total += def.weight
-			table.insert(candidates, { name = name, weight = def.weight })
+		local tierOk = def.tier ~= "rare" or (d.raresLeft or 0) > 0
+		if d.day >= def.minDay and fresh and budget and phaseOk and tierOk and (def.condition == nil or def.condition()) then
+			local weight = def.weight * (if def.tier == "uncommon" then 0.7 elseif def.tier == "rare" then 0.45 else 1)
+			total += weight
+			table.insert(candidates, { name = name, weight = weight })
 		end
 	end
 	if total <= 0 then
@@ -497,6 +550,9 @@ function EventManager:RunEvent(name: string, elapsed: number?)
 	local d = director
 	if d then
 		d.lastRun[name] = elapsed or 0
+		if def.tier == "rare" then
+			d.raresLeft = math.max(0, (d.raresLeft or 1) - 1)
+		end
 		if def.major then
 			d.majorsLeft -= 1
 			d.majorUntil = (elapsed or 0) + duration + 20 -- breathing room after a major event

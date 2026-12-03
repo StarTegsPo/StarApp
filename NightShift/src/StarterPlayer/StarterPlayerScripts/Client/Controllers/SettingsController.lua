@@ -59,7 +59,7 @@ function SettingsController:Apply()
 	end
 	local ui = SoundService:FindFirstChild("UI")
 	if ui and ui:IsA("SoundGroup") then
-		ui.Volume = math.max(0.2, settings.sfxVolume) * master
+		ui.Volume = (settings.uiVolume or 0.8) * master
 	end
 	pcall(function()
 		UserInputService.MouseDeltaSensitivity = settings.sensitivity
@@ -86,6 +86,14 @@ function SettingsController:Apply()
 			if gui:IsA("ScreenGui") and gui:GetAttribute("RefreshScale") ~= nil then
 				gui:SetAttribute("RefreshScale", not gui:GetAttribute("RefreshScale"))
 			end
+		end
+	end
+	-- mobile on-screen buttons: user opacity (the stroke stays visible)
+	local opacity = math.clamp(settings.buttonOpacity or 1, 0.3, 1)
+	for _, button in game:GetService("CollectionService"):GetTagged("MobileButton") do
+		if button:IsA("TextButton") then
+			button.BackgroundTransparency = 1 - opacity * 0.75
+			button.TextTransparency = 1 - opacity
 		end
 	end
 	ClientState.Changed:Fire("settingsApplied", settings)

@@ -45,6 +45,9 @@ export type Settings = {
 	effects: boolean, -- dust / steam / fog particles
 	runMode: string, -- "hold" | "toggle"
 	sneakMode: string, -- "hold" | "toggle"
+	uiVolume: number, -- interface sounds (SoundGroup "UI")
+	buttonOpacity: number, -- mobile on-screen buttons 0.3..1
+	showBody: boolean, -- own arms / legs in first person
 }
 
 local DEFAULT_SETTINGS: Settings = {
@@ -68,6 +71,9 @@ local DEFAULT_SETTINGS: Settings = {
 	masterVolume = 1,
 	musicEnabled = true,
 	effects = true,
+	uiVolume = 0.8,
+	buttonOpacity = 1,
+	showBody = true,
 }
 
 local function defaultProfile()
@@ -353,6 +359,13 @@ function DataManager:Save(player: Player, force: boolean?, release: boolean?)
 		waited += task.wait(0.1)
 	end
 	if session.released then
+		return false
+	end
+	if session.saving then
+		-- the previous write is STILL running after 30 s: never start a second
+		-- one in parallel (it could land after it and overwrite newer data).
+		-- Not saved now; the data stays dirty for the next attempt.
+		warn("[DataManager] previous save of " .. player.Name .. " still running; this save is skipped")
 		return false
 	end
 	session.saving = true
@@ -738,6 +751,9 @@ function DataManager:SetSettings(player: Player, incoming: any)
 		effects = if type(incoming.effects) == "boolean" then incoming.effects else (current.effects ~= false),
 		runMode = if incoming.runMode == "hold" or incoming.runMode == "toggle" then incoming.runMode else (current.runMode or "hold"),
 		sneakMode = if incoming.sneakMode == "hold" or incoming.sneakMode == "toggle" then incoming.sneakMode else (current.sneakMode or "toggle"),
+		uiVolume = clamp(incoming.uiVolume, 0, 1, current.uiVolume or 0.8),
+		buttonOpacity = clamp(incoming.buttonOpacity, 0.3, 1, current.buttonOpacity or 1),
+		showBody = if type(incoming.showBody) == "boolean" then incoming.showBody else (current.showBody ~= false),
 	}
 	profile.settings = nextSettings
 	markDirty(player)

@@ -39,6 +39,9 @@ local store: { [string]: any } = {
 		masterVolume = 1,
 		musicEnabled = true,
 		effects = true,
+		uiVolume = 0.8,
+		buttonOpacity = 1,
+		showBody = true,
 	},
 	lobby = nil,
 	screen = "Menu", -- Menu | Lobby | Game | Spectate

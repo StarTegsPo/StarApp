@@ -206,6 +206,11 @@ local function mobileButton(parent: Instance, text: string, position: UDim2, siz
 	})
 	Components.corner(size // 2).Parent = button
 	Components.stroke(C.Stroke, 1.5, 0.2).Parent = button
+	-- user opacity (Settings > Controls), applied by SettingsController
+	game:GetService("CollectionService"):AddTag(button, "MobileButton")
+	local opacity = math.clamp((S.SettingsController:Get() or {}).buttonOpacity or 1, 0.3, 1)
+	button.BackgroundTransparency = 1 - opacity * 0.75
+	button.TextTransparency = 1 - opacity
 	return button
 end
 

@@ -361,6 +361,12 @@ function SupermarketBuilder.build(): Layout
 		Props.hangingSign(decor, Vector3.new(x, 16, -20), label, math.pi / 2)
 		Props.hangingSign(decor, Vector3.new(x, 16, 190), label, math.pi / 2)
 	end
+	-- restock dollies parked at a few aisle ends (beside, not in, the cross aisle)
+	for _, entry in { { 3, -120, 1 }, { 7, 85, -1 }, { 12, -20, 1 }, { 15, 190, -1 } } do
+		local x = shelfX[entry[1]] + 6.5
+		local z = entry[2] + entry[3] * 36
+		Props.restockBoxes(decor, CFrame.new(x, 0, z) * CFrame.Angles(0, rng:NextNumber(-0.2, 0.2), 0), shelfDepartments[entry[1]])
+	end
 	-- monster waypoints through aisles and cross aisles
 	for i = 0, 16 do
 		local x = if i == 0 then shelfX[1] - 13 elseif i == 16 then shelfX[16] + 13 else (shelfX[i] + shelfX[i + 1]) / 2
@@ -563,6 +569,10 @@ function SupermarketBuilder.build(): Layout
 	-- player spawns (front of the entrance)
 	for i = 1, 6 do
 		table.insert(layout.playerSpawns, CFrame.lookAt(Vector3.new(-34 + i * 9.6, 3.5, 450), Vector3.new(-34 + i * 9.6, 3.5, 0)))
+	end
+	-- hand-basket stacks by the entrance
+	for i, x in ipairs({ -42, -36, 36, 42 }) do
+		Props.basketStack(decor, CFrame.new(x, 0.05, 482) * CFrame.Angles(0, rng:NextNumber(-0.3, 0.3), 0), 6 + i % 3)
 	end
 	-- cart corral
 	for _, x in { 96, 204 } do

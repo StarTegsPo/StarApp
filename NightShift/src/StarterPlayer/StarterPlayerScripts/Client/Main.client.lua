@@ -15,6 +15,7 @@ local ORDER = {
 	"PlayerAnimationController",
 	"AudioController",
 	"AmbienceController",
+	"AtmosphereController", -- V12: slow mood shifts (hush / hum / cold), chase aftermath
 	"WeatherController",
 	"MusicSequencer",
 	"MonsterAnimator",

@@ -13,14 +13,14 @@
 | CartLoad | built-in | CartManager, MovementManager, ProductManager |
 | CartRoll | built-in | AudioController, EnvironmentController |
 | NoiseBomb | built-in | ItemConfig, ItemService |
-| CartBump | built-in | CartManager |
+| CartBump | built-in | CartManager, EventManager |
 | DoorOpen | built-in | HazardManager |
 | DoorClose | built-in | HazardManager |
 | HideEnter | built-in | HidingManager |
 | FlashlightClick | built-in | FlashlightManager |
 | Damage | built-in | AudioController, CameraController, EffectsController, FearController, HealthManager, Net, PlayerAnimationController |
 | DamageLocal | built-in | AudioController, DeathController |
-| Heartbeat | built-in | AmbienceController, AudioController, CartManager, DiagnosticsController, EnvironmentController, FearController, LightingController, MonsterAI, MovementManager, MusicSequencer, NoiseManager, Notifications, PlayerAnimationController, PlayerAnimator, ProductMarkers, RbxCharacterSounds, SpectateController, WeatherController |
+| Heartbeat | built-in | AmbienceController, AtmosphereController, AudioController, CartManager, DiagnosticsController, EnvironmentController, FearController, LightingController, MonsterAI, MovementManager, MusicSequencer, NoiseManager, Notifications, PlayerAnimationController, PlayerAnimator, ProductMarkers, RbxCharacterSounds, SpectateController, WeatherController |
 | Breath | built-in | AudioController, GameHUD, HidingManager, NoiseController, PlayerAnimator |
 | BatteryPickup | built-in | FlashlightManager, PickupService |
 | Scan | built-in | CartManager, EventManager, ProductManager |
@@ -29,14 +29,16 @@
 | CanCrash | built-in | HazardManager, ShiftDirector |
 | Puddle | built-in | HazardManager, LobbyBuilder, SupermarketBuilder |
 | MonsterStep | built-in | MonsterAI |
+| MonsterStepClank | built-in | (layer of another sound) |
 | MonsterClick | built-in | MonsterAI, MonsterConfig |
+| MonsterServo | built-in | (layer of another sound) |
 | MonsterGrowl | built-in | DeathController, MonsterAI, MonsterConfig |
 | MonsterScreech | built-in | AudioController, DeathController, MonsterAI, MonsterConfig |
 | ScreechTear | built-in | (layer of another sound) |
 | ScreechThroat | built-in | (layer of another sound) |
 | JumpscareHit | built-in | DeathController |
 | MonsterAttack | built-in | MonsterAI |
-| MonsterSniff | built-in | MonsterAI, MonsterConfig |
+| MonsterSniff | built-in | MonsterConfig |
 | MonsterBreath | built-in | MonsterAI |
 | FridgeHum | built-in | RoomDressing, ShiftDirector |
 | VentHum | built-in | RoomDressing |
@@ -73,7 +75,7 @@
 | Escape | "" | AudioController, DiagnosticsService, EventManager, GameHUD, MusicPatterns, RoundManager, SideTaskService |
 | Results | "" | AudioController, GameManager, MatchState, MusicPatterns, Net, RoundManager, UIController |
 | LobbyDrone | built-in | AudioController |
-| StoreHum | built-in | AudioController |
+| StoreHum | built-in | AtmosphereController, AudioController |
 | TensionDrone | built-in | AudioController |
 | ChaseNoise | built-in | AudioController |
 | ZoneHall | built-in | AudioController |
