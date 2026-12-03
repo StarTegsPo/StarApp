@@ -24,6 +24,7 @@ local RoomDressing = require(script.Parent.RoomDressing)
 local MaterialPass = require(script.Parent.MaterialPass)
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local MapLayout = require(Shared.Config.MapLayout)
+local GameConfig = require(Shared.Config.GameConfig)
 local ProductConfig = require(Shared.Config.ProductConfig)
 
 local SupermarketBuilder = {}
@@ -1062,6 +1063,28 @@ function SupermarketBuilder.build(): Layout
 		end
 	end
 	MaterialPass.apply(root)
+	-- hiding spots are switched off (GameConfig.HidingEnabled): box forts only
+	-- existed to hide in -> removed; lockers / stalls stay as plain furniture
+	if not GameConfig.HidingEnabled then
+		for _, spot in layout.hideSpots do
+			if string.sub(spot.Name, 1, 7) == "BoxFort" then
+				spot:Destroy()
+			else
+				for _, markerName in { "Inside", "Exit" } do
+					local marker = spot:FindFirstChild(markerName)
+					if marker then
+						marker:Destroy()
+					end
+				end
+				game:GetService("CollectionService"):RemoveTag(spot, "HideSpot")
+				spot:SetAttribute("HideKind", nil)
+				spot:SetAttribute("Occupied", nil)
+				spot.Parent = fixtures
+			end
+		end
+		layout.hideSpots = {}
+		hideFolder:Destroy()
+	end
 	return layout
 end
 

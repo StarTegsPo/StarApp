@@ -161,6 +161,13 @@ GameConfig.Movement = {
 ----------------------------------------------------------------------
 -- Hiding (lockers / stalls / box forts)
 ----------------------------------------------------------------------
+-- V12 decision: the special hiding-spot mechanic is REMOVED from the game.
+-- false = no hide spots are built (box forts are not created, lockers and
+-- toilet stalls stay as plain furniture), no "Hide" prompts, the creature
+-- never checks lockers, hide upgrades / achievements are not offered.
+-- Players escape by breaking the sound trail and using the store's layout.
+-- (GameConfig.Hiding below is only read while HidingEnabled is true.)
+GameConfig.HidingEnabled = false
 GameConfig.Hiding = {
 	MonsterNearRadius = 20, -- breathing matters when it is this close
 	BreathMax = 100,

@@ -17,6 +17,15 @@ UpgradeConfig.List = {
 	{ id = "SecondWind", name = "SECOND WIND", description = "Stamina recovers 20% faster.", key = "staminaRegen", kind = "mult", value = 1.2 },
 } :: { Upgrade }
 
+-- no hiding spots in this build (GameConfig.HidingEnabled): no locker keys
+if not require(script.Parent.GameConfig).HidingEnabled then
+	for i = #UpgradeConfig.List, 1, -1 do
+		if UpgradeConfig.List[i].key == "hideSpots" then
+			table.remove(UpgradeConfig.List, i)
+		end
+	end
+end
+
 UpgradeConfig.ById = {} :: { [string]: Upgrade }
 for _, upgrade in UpgradeConfig.List do
 	UpgradeConfig.ById[upgrade.id] = upgrade

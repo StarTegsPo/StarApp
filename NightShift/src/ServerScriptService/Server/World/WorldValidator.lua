@@ -27,7 +27,9 @@ function WorldValidator.validate(layout: any): (boolean, { string })
 	need(#(layout.registers or {}) >= 1, "no checkout registers")
 	need(layout.clockOut ~= nil and layout.clockOut.Parent ~= nil, "time clock missing")
 	need(layout.breaker ~= nil and layout.breaker.Parent ~= nil, "breaker missing")
-	need(#layout.hideSpots >= 5, "too few hiding spots")
+	if GameConfig.HidingEnabled then
+		need(#layout.hideSpots >= 5, "too few hiding spots")
+	end
 	-- every department that can be on a list must have enough spawn points
 	local spawnRoot = workspace:FindFirstChild("ProductSpawns")
 	need(spawnRoot ~= nil, "ProductSpawns folder missing")

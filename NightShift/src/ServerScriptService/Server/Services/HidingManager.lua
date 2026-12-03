@@ -198,6 +198,12 @@ function HidingManager:Init(services)
 end
 
 function HidingManager:Start()
+	-- V12: the hiding mechanic is removed (GameConfig.HidingEnabled = false).
+	-- The service stays so ForceExit / ExitAll calls elsewhere remain safe
+	-- no-ops; it never creates prompts or listens to hide remotes.
+	if not GameConfig.HidingEnabled then
+		return
+	end
 	for _, spot in S.Layout.hideSpots do
 		local anchorPart = spot.PrimaryPart or spot:FindFirstChild("Inside")
 		if anchorPart then

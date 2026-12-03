@@ -40,6 +40,28 @@ AchievementConfig.TaskPool = {
 	{ id = "Side1", name = "Finish an optional task", stat = "sideTasks", goal = 1, reward = 60 },
 } :: { Task }
 
+-- Goals for mechanics that are switched off in this build would be
+-- impossible: hiding spots (GameConfig.HidingEnabled) and optional side tasks
+-- (GameConfig.SideTasksEnabled). They are not offered while those are off;
+-- already-earned achievements stay in profiles untouched.
+do
+	local GameConfig = require(script.Parent.GameConfig)
+	local disabledStats: { [string]: boolean } = {}
+	if not GameConfig.HidingEnabled then
+		disabledStats.hides = true
+	end
+	if GameConfig.SideTasksEnabled ~= true then
+		disabledStats.sideTasks = true
+	end
+	for _, list in { AchievementConfig.Achievements, AchievementConfig.TaskPool } do
+		for i = #list, 1, -1 do
+			if disabledStats[(list[i] :: any).stat] then
+				table.remove(list, i)
+			end
+		end
+	end
+end
+
 AchievementConfig.DailyCount = 3
 
 -- "20261130" for a unix time (UTC)

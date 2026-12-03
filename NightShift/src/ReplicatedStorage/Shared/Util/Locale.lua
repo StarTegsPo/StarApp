@@ -733,6 +733,7 @@ Locale.Exact = {
 	["Thumbstick to move · on-screen buttons for RUN, SNEAK, LIGHT, THROW and CART · tap prompts to interact"] = "Стик — движение · экранные кнопки: БЕГ, КРАСТЬСЯ, СВЕТ, БРОСОК и ТЕЛЕЖКА · нажмите на подсказку, чтобы взаимодействовать",
 	["Thunder covers your noise - for a moment."] = "Гром заглушает ваш шум — ненадолго.",
 	["Tighter time, fewer batteries and hiding spots, a more persistent hunter."] = "Меньше времени, батареек и укрытий, охотник упорнее.",
+	["Tighter time, fewer batteries, a more persistent hunter."] = "Меньше времени и батареек, охотник упорнее.",
 	["Time is up. Finish the list. Get out."] = "Время вышло. Закончите список. Уходите.",
 	["Tomato Soup"] = "Томатный суп",
 	["Trainee"] = "Стажёр",

@@ -60,7 +60,7 @@ MonsterConfig.Hearing = {
 	ListeningBonus = 1.6, -- hearing multiplier while standing still listening
 	SearchingBonus = 1.25,
 	ChaseFocusBonus = 1.45, -- while chasing, target's sounds are heard better
-	PowerOutageBonus = 1.2,
+	PowerOutageBonus = 1.2, -- legacy key: darkness now lives in MonsterConfig.Darkness (single source)
 	-- its own movement masks what it hears: move while it moves, freeze while it is still
 	SelfNoise = { SUSPICIOUS = 1.25, LOSING_TARGET = 1.2, IDLE = 1.3, LISTENING = 1.0, PATROL = 1.0, SEARCHING = 1.0, INVESTIGATE = 0.92, RETURN = 0.95, CHASE = 0.85, ATTACK = 0.6, RECOVER = 1.1 },
 	SuspiciousHideStrength = 0.04, -- hearing someone enter a hiding spot this loud marks it
@@ -109,7 +109,66 @@ MonsterConfig.Patrol = {
 MonsterConfig.Phase = {
 	LitHearing = 0.75, -- hearing multiplier while the lights are on
 	LitChaseThreshold = 1.3, -- threat needed to start a chase x this
-	LitPatrolSpeed = 0.9, -- calmer patrol / return pace
+	LitPatrolSpeed = 0.9, -- CALM PATROL: heavy, unhurried walk
+	AggressivePatrolSpeed = 1.15, -- AGGRESSIVE PATROL (after the lights go): fast walk
+}
+
+-- V12 SECTORS: the store as a 25 x 25 stud grid (SectorGrid). Origin = the
+-- outer walls (-500, -500), so cell borders line up with the building.
+MonsterConfig.Sectors = {
+	Size = 25,
+	Origin = Vector2.new(-500, -500),
+	Extent = Vector2.new(1000, 1000),
+	StandHeight = 3, -- sample height above the floor
+	BodyWidth = 4.2, -- the creature's body (walkability + connection checks)
+	BodyHeight = 8,
+	SampleOffsets = { Vector2.new(0, 0), Vector2.new(-0.3, -0.3), Vector2.new(0.3, -0.3), Vector2.new(-0.3, 0.3), Vector2.new(0.3, 0.3) },
+	-- hearing (smooth, combined with the real distance in Hearing.strength):
+	CloseBonus = 1.3, -- same sector / very close: up to x1.3, fading to x1 at CloseDistance
+	CloseDistance = 40,
+	WallStepFactor = 0.85, -- per sector of DETOUR (walking steps - straight steps): walls / shelves in between
+	MinWallFactor = 0.45,
+	MaxBfsSteps = 14, -- beyond this the real distance alone decides
+}
+
+-- V12 DETECTION: confirmed target -> ~0.7 s "it noticed you" beat before the
+-- chase (head snaps, scream, it almost stops). Never damage in this window.
+MonsterConfig.Detection = { Duration = 0.7, SpeedDuring = 2 }
+
+-- V12 FAR / NEAR knowledge: when it is far from every player it may drift
+-- toward the inhabited part of the store (never exact, never teleporting);
+-- close to players this is OFF and only real sounds count.
+MonsterConfig.Senses = {
+	FarModeStart = 140, -- studs to the nearest player: below this = near mode (no hints)
+	FarModeFull = 280, -- at this distance the drift chance is at its maximum
+	FarModeMaxChance = 0.75, -- chance per patrol goal to head toward the players' area
+	FarModeOffsetSectors = { 1, 3 }, -- aim 1-3 sectors AWAY from the player's sector
+}
+
+-- V12 DARKNESS: real blackout (EventManager power off). Applied ONCE, here.
+MonsterConfig.Darkness = {
+	RunSpeed = 1.3, -- running states (chase, rush to a loud sound) +30%
+	Hearing = 1.2, -- final sensitivity +20%
+}
+
+-- V12 SEARCH / LOST TARGET
+MonsterConfig.Search = {
+	PerPoint = 1.2, -- seconds of search per place to check (clamped to Timing.SearchDuration)
+	MinPoints = 3,
+	MaxPoints = 6,
+	NeighborSteps = 2, -- check aisle exits up to this many sectors away
+}
+MonsterConfig.LostTarget = {
+	PlayerSpeed = 15, -- studs/s a fleeing player can cover (sector reach estimate)
+	MaxSteps = 4,
+	Candidates = 4, -- likely next sectors to check
+}
+
+-- V12 NAVIGATION: straight run when a body-sized volume fits, else pathfinding
+MonsterConfig.Navigation = {
+	DirectMaxDistance = 70,
+	DirectCheckInterval = 0.35,
+	BodyHalfSize = Vector3.new(2.1, 3.5, 2.1), -- Blockcast box (half extents) at chest height
 }
 
 MonsterConfig.Behaviour = {
@@ -160,7 +219,7 @@ MonsterConfig.Timing = {
 	ListenDuration = { 0.6, 1.4 },
 	IdleListenEvery = { 25, 45 }, -- random listening pauses during patrol
 	IdleListenDuration = { 1.5, 3 },
-	SearchDuration = { 11, 17 },
+	SearchDuration = { 5, 9 }, -- V12: short, focused sector checks (scaled by the number of places to check)
 	SearchPointCount = { 3, 5 },
 	SearchRadius = 26,
 	ChaseLoseTargetAfter = 5.5, -- seconds without hearing the target

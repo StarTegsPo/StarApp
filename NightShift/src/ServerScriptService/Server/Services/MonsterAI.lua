@@ -27,6 +27,7 @@ local MatchState = require(script.Parent.MatchState)
 local MonsterBuilder = require(script.Parent.Parent.World.MonsterBuilder)
 local MapLayout = require(Shared.Config.MapLayout)
 local SoundMemory = require(Shared.Util.SoundMemory)
+local SectorGrid = require(script.Parent.Parent.World.SectorGrid)
 local B = MonsterConfig.Behaviour
 
 local MonsterAI = {}
@@ -65,14 +66,15 @@ local threat: { [Player]: { value: number, time: number } } = {}
 local target: Target? = nil
 local pendingInvestigate: Target? = nil
 local chase: { player: Player, lastHeard: Vector3, lastHeardTime: number }? = nil
-local search: { center: Vector3, points: { Vector3 }, index: number, endsAt: number, hideSpots: { Model }, checking: Model?, checkUntil: number }? = nil
+local search: { center: Vector3, points: { Vector3 }, index: number, endsAt: number }? = nil
+local detectUntil = 0 -- V12: the ~0.7 s detection beat at the start of a chase
+local lostHeading: Vector3? = nil -- direction of the sound trail when the target was lost
 local attack: { player: Player, hitAt: number, recoverAt: number, done: boolean }? = nil
 local listen: { untilTime: number, idle: boolean, resume: string }? = nil
 local patrolGoal: Vector3? = nil
 local returnGoal: Vector3? = nil
 local nextIdleListen = 0
 local heat: { [string]: { value: number, time: number, position: Vector3 } } = {} -- zone memory
-local suspicious: { [Model]: number } = {} -- hiding spots it heard someone use
 local trail: { Vector3 } = {} -- last positions heard from the chased player
 local idleUntil = 0
 local stateSince = 0
@@ -184,8 +186,13 @@ local function speedMultiplier(): number
 	if modifiers.restless and (state == ST.Patrol or state == ST.Return) then
 		m *= 1.25
 	end
-	if modifiers.lit and (state == ST.Patrol or state == ST.Return) then
-		m *= MonsterConfig.Phase.LitPatrolSpeed
+	if state == ST.Patrol or state == ST.Return then
+		-- calm patrol while the lights are on, aggressive patrol after
+		m *= if modifiers.lit then MonsterConfig.Phase.LitPatrolSpeed else MonsterConfig.Phase.AggressivePatrolSpeed
+	end
+	-- darkness: +30% for RUNNING states only (applied once, from config)
+	if modifiers.powerOut and (state == ST.Chase or (state == ST.Investigate and target ~= nil and target.rush == true)) then
+		m *= MonsterConfig.Darkness.RunSpeed
 	end
 	return m
 end
@@ -201,7 +208,7 @@ local function sensitivity(): number
 		s *= GameConfig.FrenzyHearingMultiplier
 	end
 	if modifiers.powerOut then
-		s *= MonsterConfig.Hearing.PowerOutageBonus
+		s *= MonsterConfig.Darkness.Hearing -- +20% in the dark (once)
 	end
 	if modifiers.lit then
 		s *= MonsterConfig.Phase.LitHearing
@@ -358,6 +365,42 @@ local function computePath(goal: Vector3)
 	end)
 end
 
+-- Is the straight line to `goal` free for the WHOLE body (shoulders, chest,
+-- head height), not just a thin centre ray? Cached briefly per goal.
+local directCache: { goal: Vector3, at: number, clear: boolean }? = nil
+local trackProgress: (goal: Vector3) -> string
+local function directClear(goal: Vector3): boolean
+	if not root then
+		return false
+	end
+	local NV = MonsterConfig.Navigation
+	local distance = horizontalDistance(root.Position, goal)
+	if distance > NV.DirectMaxDistance or math.abs(goal.Y - root.Position.Y) > 6 then
+		return false
+	end
+	local cache = directCache
+	if cache and (cache.goal - goal).Magnitude < 2 and now() - cache.at < NV.DirectCheckInterval then
+		return cache.clear
+	end
+	local from = Vector3.new(root.Position.X, root.Position.Y - 0.5, root.Position.Z)
+	local to = Vector3.new(goal.X, from.Y, goal.Z)
+	local direction = to - from
+	local clear = true
+	if direction.Magnitude > 1 then
+		local ok, hit = pcall(function()
+			return workspace:Blockcast(CFrame.lookAt(from, to), NV.BodyHalfSize * 2, direction, raycastParams)
+		end)
+		clear = ok and hit == nil
+		if clear then
+			-- and the floor must continue (no driving off a ledge / into a hole)
+			local down = workspace:Raycast(to + Vector3.new(0, 1, 0), Vector3.new(0, -12, 0), raycastParams)
+			clear = down ~= nil
+		end
+	end
+	directCache = { goal = goal, at = now(), clear = clear }
+	return clear
+end
+
 -- Moves toward goal. Returns "moving" | "arrived" | "failed"
 local function moveTo(goal: Vector3, recompute: number, arriveDistance: number?, goalShift: number?): string
 	if not root or not humanoid then
@@ -366,6 +409,15 @@ local function moveTo(goal: Vector3, recompute: number, arriveDistance: number?,
 	local reach = arriveDistance or 4.5
 	if horizontalDistance(root.Position, goal) <= reach and math.abs(root.Position.Y - goal.Y) < 10 then
 		return "arrived"
+	end
+	-- V12: straight run when the whole body fits (Blockcast); else pathfinding
+	if directClear(goal) then
+		pathGoal = goal
+		pathFailed = false
+		fallbackUsed = false
+		waypoints = {}
+		humanoid:MoveTo(goal)
+		return trackProgress(goal)
 	end
 	-- a new path only when the goal really moved: no zig-zag on every footstep
 	local goalChanged = pathGoal == nil or (pathGoal :: Vector3 - goal).Magnitude > (goalShift or 5)
@@ -418,7 +470,14 @@ local function moveTo(goal: Vector3, recompute: number, arriveDistance: number?,
 			humanoid:MoveTo(goal)
 		end
 	end
-	-- stuck detection
+	return trackProgress(goal)
+end
+
+-- stuck detection (shared by direct and path movement): no teleporting, ever
+trackProgress = function(goal: Vector3): string
+	if not root or not humanoid then
+		return "failed"
+	end
 	if (root.Position - lastProgressPos).Magnitude > 1.5 then
 		lastProgressPos = root.Position
 		lastProgressTime = now()
@@ -454,8 +513,55 @@ local function nearestWaypoint(position: Vector3, avoid: Vector3?, minDistanceFr
 	return best
 end
 
+-- FAR MODE: far from every player it may drift toward the inhabited part of
+-- the store - aiming 1-3 sectors AWAY from a player, never at them, and only
+-- through reachable sectors. Near players this returns nil (real sounds only).
+local function farModeGoal(position: Vector3): Vector3?
+	if not SectorGrid.isBuilt() then
+		return nil
+	end
+	local SN = MonsterConfig.Senses
+	local nearest, nearestDistance = nil, math.huge
+	for _, player in S.GameManager:GetAlivePlayers() do
+		local proot = S.CharacterService:GetRoot(player)
+		if proot and not S.RoundManager:IsInSafeZone(player) then
+			local d = horizontalDistance(proot.Position, position)
+			if d < nearestDistance then
+				nearest, nearestDistance = proot.Position, d
+			end
+		end
+	end
+	if not nearest then
+		return nil
+	end
+	local chance = SN.FarModeMaxChance * math.clamp((nearestDistance - SN.FarModeStart) / (SN.FarModeFull - SN.FarModeStart), 0, 1)
+	if chance <= 0 or rng:NextNumber() >= chance then
+		return nil
+	end
+	local cell = SectorGrid.nearestWalkable(nearest)
+	if not cell then
+		return nil
+	end
+	local options = SectorGrid.reachable(cell.id, SN.FarModeOffsetSectors[1], SN.FarModeOffsetSectors[2])
+	for _ = 1, 6 do
+		if #options == 0 then
+			break
+		end
+		local pick = options[rng:NextInteger(1, #options)].cell
+		local spot = pick.spots[rng:NextInteger(1, #pick.spots)]
+		if not inSealedArea(spot) and not nearSafeZone(spot, 10) then
+			return spot
+		end
+	end
+	return nil
+end
+
 local function pickPatrolGoal(): Vector3
 	local position = if root then root.Position else Vector3.zero
+	local far = farModeGoal(position)
+	if far then
+		return far
+	end
 	-- zone heat: drift toward the area that was noisiest recently
 	if rng:NextNumber() < (if modifiers.restless then 0.85 else MonsterConfig.Heat.PatrolBias) then
 		local hottest, hottestValue = nil, MonsterConfig.Heat.MinHeat
@@ -531,43 +637,89 @@ local function pickPatrolGoal(): Vector3
 	return list[rng:NextInteger(1, #list)].position
 end
 
-local function beginSearch(center: Vector3)
-	-- expanding rings around the guess, pushed ahead along the direction the
-	-- source was moving (only when it HEARD it move)
-	local count = rng:NextInteger(T.SearchPointCount[1], T.SearchPointCount[2])
-	local direction: Vector3? = nil
-	for _, e in soundMemory.entries do
-		if e.direction and (e.position - center).Magnitude < 30 and now() - e.time < 12 then
-			direction = e.direction
-			break
+-- Places worth checking around a guess, from the SECTOR GRID: walkable spots
+-- of the guessed sector (aisle middles) and of the sectors around it (aisle
+-- ends, cross aisles, doorways) - optionally favouring the direction the
+-- source was heading. Falls back to rings around the guess without a grid.
+local function sectorSearchPoints(center: Vector3, direction: Vector3?, maxSteps: number, count: number): { Vector3 }
+	local cell = SectorGrid.nearestWalkable(center)
+	if not cell then
+		return {}
+	end
+	local scored = {}
+	for _, entry in SectorGrid.reachable(cell.id, 0, maxSteps) do
+		local spot = SectorGrid.spotNear(entry.cell, center)
+		local offset = flat(spot - center)
+		local score = 1 / (1 + entry.steps * 0.6) + rng:NextNumber(0, 0.25) -- near first, a little variety
+		if direction and direction.Magnitude > 0.1 and offset.Magnitude > 1 then
+			score += math.max(0, offset.Unit:Dot(direction.Unit)) * 0.9 -- where it was heading
+		end
+		if soundMemory:recentlyFailed(spot, now()) then
+			score *= 0.35 -- already searched in vain
+		end
+		table.insert(scored, { spot = spot, score = score })
+	end
+	table.sort(scored, function(x, y)
+		return x.score > y.score
+	end)
+	local points = {}
+	for _, e in scored do
+		local tooClose = false
+		for _, p in points do
+			if (p - e.spot).Magnitude < 9 then
+				tooClose = true
+				break
+			end
+		end
+		if not tooClose then
+			table.insert(points, e.spot)
+			if #points >= count then
+				break
+			end
 		end
 	end
-	local points = SoundMemory.searchPoints(center, count, T.SearchRadius * adv("searchRadius", 1), direction, rng)
-	-- hiding spots near the sound are suspicious
-	local spots = {}
-	local chance = (MonsterConfig.HideSpotCheckChance + MonsterConfig.HideSpotCheckChancePerDay * (day - 1) + (aggression() - 1) * 0.4) * pm("hideChecks")
-	for _, spot in S.HidingManager:SpotsNear(center, MonsterConfig.HideSpotCheckRadius) do
-		local heardAt = suspicious[spot]
-		if heardAt and now() - heardAt < MonsterConfig.Hearing.SuspicionMemory then
-			table.insert(spots, 1, spot) -- it HEARD someone get in there: check it first
-		elseif rng:NextNumber() < chance then
-			table.insert(spots, spot)
+	return points
+end
+
+-- SOUND CHECK / AGGRESSIVE SEARCH: short, focused check of the likely places
+-- (5-9 s, longer when there is more to check), then it moves on.
+local function beginSearch(center: Vector3, heading: Vector3?)
+	local SC = MonsterConfig.Search
+	local direction: Vector3? = heading
+	if not direction then
+		for _, e in soundMemory.entries do
+			if e.direction and (e.position - center).Magnitude < 30 and now() - e.time < 12 then
+				direction = e.direction
+				break
+			end
 		end
 	end
+	local count = rng:NextInteger(SC.MinPoints, SC.MaxPoints)
+	local points = if SectorGrid.isBuilt() then sectorSearchPoints(center, direction, SC.NeighborSteps, count) else {}
+	if #points == 0 then
+		points = SoundMemory.searchPoints(center, count, T.SearchRadius * adv("searchRadius", 1), direction, rng)
+	end
+	local duration = math.clamp(#points * SC.PerPoint + rng:NextNumber(0, 1.5), T.SearchDuration[1], T.SearchDuration[2])
 	setFocus(center)
 	search = {
 		center = center,
 		points = points,
 		index = 1,
-		endsAt = now() + rng:NextNumber(T.SearchDuration[1], T.SearchDuration[2]) * aggression() * pm("search") * adv("searchDuration", 1),
-		hideSpots = spots,
-		checking = nil,
-		checkUntil = 0,
+		endsAt = now() + duration * aggression() * pm("search") * adv("searchDuration", 1),
 	}
 	setState(ST.Searching)
 end
 
+-- nothing found: keep hunting through the next logical area (a neighbouring
+-- aisle / department 2-4 sectors on), not back to some fixed point
+local continueHunt: (from: Vector3) -> ()
+
 local function startChase(player: Player, position: Vector3)
+	-- DETECTION: only when the hunt BEGINS (not when switching to a louder victim)
+	if state ~= ST.Chase then
+		detectUntil = now() + MonsterConfig.Detection.Duration
+		setFocus(position)
+	end
 	chase = { player = player, lastHeard = position, lastHeardTime = now() }
 	trail = { position }
 	target = nil
@@ -622,6 +774,25 @@ local function isOccluded(from: Vector3, to: Vector3): boolean
 	return result ~= nil and (result.Position - to).Magnitude > 2.5
 end
 
+-- V12 sector hearing (smooth): closer = clearer, and every sector of DETOUR
+-- a sound has to travel around shelves / walls makes it weaker. Multiplies
+-- the sensitivity that Hearing.strength combines with the real distance.
+local function sectorHearingFactor(from: Vector3, to: Vector3, distance: number): number
+	local SC = MonsterConfig.Sectors
+	local close = 1 + (SC.CloseBonus - 1) * math.clamp(1 - distance / SC.CloseDistance, 0, 1)
+	local a, b = SectorGrid.idAt(from), SectorGrid.idAt(to)
+	if not a or not b or a == b then
+		return close
+	end
+	local straight = SectorGrid.straightSteps(a, b)
+	if straight > SC.MaxBfsSteps then
+		return close
+	end
+	local walk = SectorGrid.walkSteps(a, b, math.min(straight + 6, SC.MaxBfsSteps + 6)) or (straight + 7)
+	local detour = math.max(0, walk - straight)
+	return close * math.max(SC.MinWallFactor, SC.WallStepFactor ^ detour)
+end
+
 local function onNoise(event: any)
 	if not active or not root or not head then
 		return
@@ -642,7 +813,7 @@ local function onNoise(event: any)
 	end
 	local params = {
 		maxRadius = MonsterConfig.Hearing.MaxRadius,
-		sensitivity = sensitivity() * roomFactor,
+		sensitivity = sensitivity() * roomFactor * sectorHearingFactor(head.Position, event.position, distance),
 		occluded = false,
 		occlusionMultiplier = MonsterConfig.Hearing.OcclusionMultiplier,
 	}
@@ -670,11 +841,6 @@ local function onNoise(event: any)
 	soundMemory:add(event.position, strength, event.kind, event.source, t, errorScale)
 	if event.source then
 		lastKnown[event.source :: Player] = { position = event.position, time = t }
-	end
-	if event.kind == "Hide" and strength >= MonsterConfig.Hearing.SuspiciousHideStrength then
-		for _, spot in S.HidingManager:SpotsNear(event.position, 6) do
-			suspicious[spot] = t
-		end
 	end
 
 	-- chase logic: only sounds produced by a player's body/cart can make it hunt that player
@@ -919,59 +1085,26 @@ local function updateSearching()
 	if now() >= search.endsAt then
 		-- nothing found: remember the corner so it is not searched again soon
 		soundMemory:markFailed(search.center, now())
-		startReturn(nil)
+		continueHunt(search.center)
 		return
-	end
-	-- currently checking a hiding spot
-	if search.checking then
-		if now() >= search.checkUntil then
-			local spot = search.checking :: Model
-			search.checking = nil
-			local occupant = S.HidingManager:OccupantOf(spot)
-			if occupant and S.GameManager:IsPlayerActive(occupant) and not S.HealthManager:IsInvulnerable(occupant) then
-				S.HidingManager:ForceExit(occupant, "found")
-				startAttack(occupant)
-				-- found someone: the hit always lands
-				if attack then
-					attack.hitAt = now() + 0.25
-				end
-			end
-		end
-		return
-	end
-	-- next hide spot near
-	if #search.hideSpots > 0 then
-		local spot = search.hideSpots[1]
-		local spotPart = spot:FindFirstChild("Exit") :: BasePart?
-		if spotPart then
-			local status = moveTo(spotPart.Position, T.PathRecomputeDefault, 4)
-			if status == "arrived" then
-				table.remove(search.hideSpots, 1)
-				search.checking = spot
-				search.checkUntil = now() + 1.6
-				stopMoving()
-				playSound("MonsterSniff")
-				S.HidingManager:Rattle(spot)
-			elseif status == "failed" then
-				table.remove(search.hideSpots, 1)
-			end
-			return
-		end
-		table.remove(search.hideSpots, 1)
 	end
 	local point = search.points[search.index]
 	if not point then
-		-- finished points: linger and listen until the search time runs out
-		if humanoid and humanoid.MoveDirection.Magnitude > 0 then
-			stopMoving()
-		end
+		-- every place checked early: move on instead of idling in the sector
+		soundMemory:markFailed(search.center, now())
+		continueHunt(search.center)
 		return
 	end
 	local status = moveTo(point, T.PathRecomputeDefault, 4)
 	if status ~= "moving" then
 		search.index += 1
-		if rng:NextNumber() < 0.35 then
-			startListening(rng:NextNumber(1, 2), false, ST.Searching)
+		-- a quick look down the neighbouring aisle (head turn, short listen)
+		if status == "arrived" and rng:NextNumber() < 0.3 then
+			local nextPoint = search.points[search.index]
+			if nextPoint then
+				setFocus(nextPoint)
+			end
+			startListening(rng:NextNumber(0.6, 1.2), false, ST.Searching)
 		end
 	end
 end
@@ -987,6 +1120,7 @@ local function loseTarget(last: Vector3)
 			guess = last + direction.Unit * B.TrailLead
 		end
 	end
+	lostHeading = if #trail >= 2 then flat(trail[#trail] - trail[math.max(1, #trail - 3)]) else nil
 	trail = {}
 	-- LOSING_TARGET: a short beat where it slows down and walks to its guess
 	losing = { guess = guess, untilTime = now() + rng:NextNumber(B.LosingDuration[1], B.LosingDuration[2]) }
@@ -1003,8 +1137,11 @@ finishLosingTarget = function()
 		startListening(rng:NextNumber(B.AmbushDuration[1], B.AmbushDuration[2]), false, ST.Investigate)
 		setFocus(guess)
 	else
-		beginSearch(guess)
+		-- AGGRESSIVE SEARCH of the sectors the player could have reached in
+		-- the time since it was last heard, toward where they were heading
+		beginSearch(guess, lostHeading)
 	end
+	lostHeading = nil
 end
 
 local function updateChase()
@@ -1117,6 +1254,34 @@ local function updateSounds()
 	end
 end
 
+continueHunt = function(from: Vector3)
+	search, target, pendingInvestigate = nil, nil, nil
+	local goal: Vector3? = nil
+	local cell = SectorGrid.nearestWalkable(from)
+	if cell then
+		local here = if root then SectorGrid.idAt(root.Position) else nil
+		local options = SectorGrid.reachable(cell.id, 2, 4)
+		for _ = 1, 8 do
+			if #options == 0 then
+				break
+			end
+			local pick = options[rng:NextInteger(1, #options)].cell
+			local spot = pick.spots[rng:NextInteger(1, #pick.spots)]
+			if pick.id ~= here and not inSealedArea(spot) and not soundMemory:recentlyFailed(spot, now()) then
+				goal = spot
+				break
+			end
+		end
+	end
+	if goal then
+		returnGoal = nil
+		patrolGoal = goal
+		setState(ST.Patrol) -- aggressive / calm pace comes from the shift phase
+	else
+		startReturn(nil)
+	end
+end
+
 local function think()
 	if not active or not root or not humanoid then
 		return
@@ -1182,6 +1347,9 @@ local function think()
 	-- keep speed in sync (modifiers may change mid-state); a rush = investigate at a run
 	local speedState = if state == ST.Investigate and target and target.rush then "RUSH" else state
 	local desired = MonsterConfig.speedFor(speedState, day, speedMultiplier())
+	if state == ST.Chase and now() < detectUntil then
+		desired = MonsterConfig.Detection.SpeedDuring -- it noticed you: a beat, then the run
+	end
 	if math.abs(humanoid.WalkSpeed - desired) > 0.05 then
 		humanoid.WalkSpeed = desired
 	end
@@ -1192,6 +1360,11 @@ end
 -- public API
 ----------------------------------------------------------------------
 function MonsterAI:Init(services)
+	-- V12: the 25-stud sector grid (hearing, search, patrol pacing)
+	local okGrid, gridErr = pcall(SectorGrid.build)
+	if not okGrid then
+		warn("[MonsterAI] sector grid failed, falling back to plain hearing: " .. tostring(gridErr))
+	end
 	S = services
 end
 
@@ -1334,6 +1507,10 @@ end
 
 function MonsterAI:SetModifier(name: string, value: boolean)
 	(modifiers :: any)[name] = value
+	if name == "lit" and monster then
+		-- CALM PATROL while the store is lit, AGGRESSIVE PATROL afterwards
+		monster:SetAttribute("PatrolMode", if value then "Calm" else "Aggressive")
+	end
 end
 
 function MonsterAI:GetPosition(): Vector3?
@@ -1363,8 +1540,9 @@ function MonsterAI:Debug(): any
 		state = state,
 		hottestZone = hottest,
 		suspicious = suspiciousCount,
-		searchHideSpots = if search then #search.hideSpots else 0,
-		firstSearchSpot = if search and search.hideSpots[1] then search.hideSpots[1] else nil,
+		searchPoints = if search then #search.points else 0,
+		sector = if root then SectorGrid.idAt(root.Position) else nil,
+		firstSearchPoint = if search then search.points[search.index] else nil,
 		sensitivity = sensitivity(),
 		chasing = chase ~= nil,
 		stuckFor = if active then now() - progressTime else 0,
@@ -1404,28 +1582,35 @@ end
 
 -- safe recovery: stuck for a long time -> put it on the nearest free patrol
 -- waypoint (away from players) and restart the tour
+-- Recovery for a creature that stopped making progress (DiagnosticsService).
+-- V12 rule: NO teleporting for navigation - it drops its stale path and walks
+-- to another reachable sector instead (the sector graph only links sectors a
+-- body can really travel between).
 function MonsterAI:Unstick(): boolean
 	if not active or not root or not monster then
 		return false
 	end
-	local avoid = nil
-	for _, p in S.GameManager:GetAlivePlayers() do
-		local r = S.CharacterService:GetRoot(p)
-		if r then
-			avoid = r.Position
-		end
-	end
-	local wp = nearestWaypoint(root.Position, avoid, if avoid then 50 else 0)
-	if not wp then
-		return false
-	end
 	stopMoving()
 	search, target, pendingInvestigate, listen, losing, suspect, chase = nil, nil, nil, nil, nil, nil, nil
-	;(monster :: Model):PivotTo(CFrame.new(wp + Vector3.new(0, 4, 0)))
-	progressPos = wp
+	directCache = nil
+	pathFailed = false
+	fallbackUsed = false
+	stuckCount = 0
+	progressPos = root.Position
 	progressTime = now()
+	local cell = SectorGrid.nearestWalkable(root.Position)
+	if cell then
+		local options = SectorGrid.reachable(cell.id, 1, 3)
+		if #options > 0 then
+			local pick = options[rng:NextInteger(1, #options)].cell
+			patrolGoal = pick.spots[rng:NextInteger(1, #pick.spots)]
+			returnGoal = nil
+			setState(ST.Patrol)
+			return true
+		end
+	end
 	patrolGoal = nil
-	setState(ST.Patrol)
+	startReturn(nil)
 	return true
 end
 
