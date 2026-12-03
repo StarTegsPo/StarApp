@@ -28,6 +28,8 @@ local MonsterBuilder = require(script.Parent.Parent.World.MonsterBuilder)
 local MapLayout = require(Shared.Config.MapLayout)
 local SoundMemory = require(Shared.Util.SoundMemory)
 local SectorGrid = require(script.Parent.Parent.World.SectorGrid)
+local SectorMemory = require(Shared.Util.SectorMemory)
+local NoiseCombo = require(Shared.Util.NoiseCombo)
 local B = MonsterConfig.Behaviour
 
 local MonsterAI = {}
@@ -69,6 +71,18 @@ local chase: { player: Player, lastHeard: Vector3, lastHeardTime: number }? = ni
 local search: { center: Vector3, points: { Vector3 }, index: number, endsAt: number }? = nil
 local detectUntil = 0 -- V12: the ~0.7 s detection beat at the start of a chase
 local lostHeading: Vector3? = nil -- direction of the sound trail when the target was lost
+-- AI phase 1 state
+local sectorMemory = SectorMemory.new(MonsterConfig.Memory) -- 1B shared memory of the store
+local combo = NoiseCombo.new(MonsterConfig.Combo) -- 2B per-player action series
+local pressure = 0 -- 4B smoothed character value 0..1
+local eventPressure, eventPressureAt = 0, 0
+local farMode = false -- far / near awareness (with hysteresis)
+-- VISION: per player, kept separate from sound knowledge
+type Sighting = { position: Vector3, time: number }
+local sightings: { [Player]: { Sighting } } = {} -- recent CONFIRMED sightings (legal, line of sight)
+local visibleFor: { [Player]: number } = {} -- seconds continuously in view (confirmation)
+local lastVisionAt = 0
+local lostSteps: number? = nil -- how far the lost-player search reaches
 local attack: { player: Player, hitAt: number, recoverAt: number, done: boolean }? = nil
 local listen: { untilTime: number, idle: boolean, resume: string }? = nil
 local patrolGoal: Vector3? = nil
@@ -166,6 +180,16 @@ local function sectorOf(position: Vector3): string
 	return string.format("%d:%d", math.floor(position.X / P.SectorSize), math.floor(position.Z / P.SectorSize))
 end
 
+local function dbg(...: any)
+	if MonsterConfig.Debug then
+		print("[MonsterAI]", ...)
+	end
+end
+
+local function lerp(pair: { number }, t: number): number
+	return pair[1] + (pair[2] - pair[1]) * math.clamp(t, 0, 1)
+end
+
 local function flat(v: Vector3): Vector3
 	return Vector3.new(v.X, 0, v.Z)
 end
@@ -188,7 +212,7 @@ local function speedMultiplier(): number
 	end
 	if state == ST.Patrol or state == ST.Return then
 		-- calm patrol while the lights are on, aggressive patrol after
-		m *= if modifiers.lit then MonsterConfig.Phase.LitPatrolSpeed else MonsterConfig.Phase.AggressivePatrolSpeed
+		m *= lerp(MonsterConfig.Pressure.PatrolSpeed, pressure) -- 4B: calm -> aggressive pace
 	end
 	-- darkness: +30% for RUNNING states only (applied once, from config)
 	if modifiers.powerOut and (state == ST.Chase or (state == ST.Investigate and target ~= nil and target.rush == true)) then
@@ -210,9 +234,7 @@ local function sensitivity(): number
 	if modifiers.powerOut then
 		s *= MonsterConfig.Darkness.Hearing -- +20% in the dark (once)
 	end
-	if modifiers.lit then
-		s *= MonsterConfig.Phase.LitHearing
-	end
+	s *= lerp(MonsterConfig.Pressure.Hearing, pressure) -- 4B: duller when calm, sharper when aggressive
 	s *= MonsterConfig.Hearing.SelfNoise[state] or 1
 	s *= pm("hearing")
 	if S and S.ShiftDirector then
@@ -230,7 +252,7 @@ local function chaseThresholdBase(): number
 end
 
 local function chaseThreshold(): number
-	return chaseThresholdBase() * pm("chaseThreshold") * (if modifiers.lit then MonsterConfig.Phase.LitChaseThreshold else 1)
+	return chaseThresholdBase() * pm("chaseThreshold") * lerp(MonsterConfig.Pressure.ChaseThreshold, pressure)
 end
 
 local lastSoundAt: { [string]: number } = {}
@@ -298,6 +320,7 @@ local function setState(newState: string)
 	if state == newState then
 		return
 	end
+	dbg("state", state, "->", newState, string.format("(pressure %.2f)", pressure))
 	state = newState
 	stateSince = now()
 	if monster then
@@ -499,7 +522,20 @@ trackProgress = function(goal: Vector3): string
 			return "failed"
 		end
 		-- small sidestep then recompute
-		humanoid:MoveTo(root.Position + Vector3.new(rng:NextNumber(-6, 6), 0, rng:NextNumber(-6, 6)))
+		-- step aside to a REAL free spot nearby (sector grid), then re-plan
+		local here = SectorGrid.nearestWalkable(root.Position)
+		local aside: Vector3? = nil
+		if here then
+			local best = math.huge
+			for _, s in here.spots do
+				local d = (s - root.Position).Magnitude
+				if d > 3 and d < best then
+					best, aside = d, s
+				end
+			end
+		end
+		humanoid:MoveTo(aside or root.Position)
+		dbg("stuck, stepping aside and re-planning", stuckCount)
 		computePath(goal)
 	end
 	return "moving"
@@ -543,6 +579,20 @@ local function farModeGoal(position: Vector3): Vector3?
 	if not nearest then
 		return nil
 	end
+	-- hysteresis: switch ON beyond Start + Hysteresis, OFF below Start
+	if farMode and nearestDistance < SN.FarModeStart then
+		farMode = false
+		dbg("awareness: NEAR")
+	elseif not farMode and nearestDistance > SN.FarModeStart + SN.FarModeHysteresis then
+		farMode = true
+		dbg("awareness: FAR")
+	end
+	if monster then
+		monster:SetAttribute("Awareness", if farMode then "Far" else "Near")
+	end
+	if not farMode then
+		return nil -- near: only real sounds and sightings
+	end
 	local chance = SN.FarModeMaxChance * math.clamp((nearestDistance - SN.FarModeStart) / (SN.FarModeFull - SN.FarModeStart), 0, 1)
 	if chance <= 0 or rng:NextNumber() >= chance then
 		return nil
@@ -565,11 +615,58 @@ local function farModeGoal(position: Vector3): Vector3?
 	return nil
 end
 
+local function memoryPatrolGoal(position: Vector3): Vector3?
+	if not SectorGrid.isBuilt() or rng:NextNumber() >= lerp(MonsterConfig.Pressure.MemoryPatrolBias, pressure) then
+		return nil
+	end
+	local here = SectorGrid.idAt(position)
+	if not here then
+		return nil
+	end
+	local t = now()
+	local M = MonsterConfig.Memory
+	local options, total = {}, 0
+	for _, entry in sectorMemory:top(t, 8) do
+		local e = sectorMemory.cells[entry.id]
+		if entry.id ~= here and e and t - e.lastVisited > M.RevisitAfter then
+			local steps = SectorGrid.walkSteps(here, entry.id, M.PatrolSearchSteps)
+			local cell = SectorGrid.get(entry.id)
+			if steps and cell and cell.walkable then
+				local weight = entry.interest / (1 + steps * 0.15)
+				total += weight
+				table.insert(options, { cell = cell, weight = weight })
+			end
+		end
+	end
+	if total <= 0 then
+		return nil
+	end
+	local roll = rng:NextNumber() * total
+	for _, o in options do
+		roll -= o.weight
+		if roll <= 0 then
+			local spot = SectorGrid.spotNear(o.cell, o.cell.center)
+			if not inSealedArea(spot) and not nearSafeZone(spot, 10) then
+				dbg("patrol: memory sector", o.cell.id)
+				return spot
+			end
+			return nil
+		end
+	end
+	return nil
+end
+
 local function pickPatrolGoal(): Vector3
 	local position = if root then root.Position else Vector3.zero
 	local far = farModeGoal(position)
 	if far then
 		return far
+	end
+	-- 1B: walk through the areas that have been busy lately (weighted by
+	-- interest and real walking distance; just-visited sectors are skipped)
+	local memoryGoal = memoryPatrolGoal(position)
+	if memoryGoal then
+		return memoryGoal
 	end
 	-- zone heat: drift toward the area that was noisiest recently
 	if rng:NextNumber() < (if modifiers.restless then 0.85 else MonsterConfig.Heat.PatrolBias) then
@@ -692,7 +789,7 @@ end
 
 -- SOUND CHECK / AGGRESSIVE SEARCH: short, focused check of the likely places
 -- (5-9 s, longer when there is more to check), then it moves on.
-local function beginSearch(center: Vector3, heading: Vector3?)
+local function beginSearch(center: Vector3, heading: Vector3?, steps: number?)
 	local SC = MonsterConfig.Search
 	local direction: Vector3? = heading
 	if not direction then
@@ -704,12 +801,13 @@ local function beginSearch(center: Vector3, heading: Vector3?)
 		end
 	end
 	local count = rng:NextInteger(SC.MinPoints, SC.MaxPoints)
-	local points = if SectorGrid.isBuilt() then sectorSearchPoints(center, direction, SC.NeighborSteps, count) else {}
+	local points = if SectorGrid.isBuilt() then sectorSearchPoints(center, direction, steps or SC.NeighborSteps, count) else {}
 	if #points == 0 then
 		points = SoundMemory.searchPoints(center, count, T.SearchRadius * adv("searchRadius", 1), direction, rng)
 	end
 	local duration = math.clamp(#points * SC.PerPoint + rng:NextNumber(0, 1.5), T.SearchDuration[1], T.SearchDuration[2])
 	setFocus(center)
+	dbg(string.format("search %d places around (%.0f, %.0f), %d sectors deep", #points, center.X, center.Z, steps or SC.NeighborSteps))
 	search = {
 		center = center,
 		points = points,
@@ -728,6 +826,13 @@ local function startChase(player: Player, position: Vector3)
 	if state ~= ST.Chase then
 		detectUntil = now() + MonsterConfig.Detection.Duration
 		setFocus(position)
+		eventPressure = math.min(1, eventPressure * 2 ^ (-(now() - eventPressureAt) / MonsterConfig.Pressure.EventHalfLife) + MonsterConfig.Pressure.SightingBoost)
+		eventPressureAt = now()
+		dbg("detected", player.Name)
+	end
+	local foundSector = SectorGrid.idAt(position)
+	if foundSector then
+		sectorMemory:markChecked(foundSector, now(), true)
 	end
 	chase = { player = player, lastHeard = position, lastHeardTime = now() }
 	trail = { position }
@@ -849,6 +954,21 @@ local function onNoise(event: any)
 	local angle = rng:NextNumber(0, math.pi * 2)
 	local heardAt = event.position + Vector3.new(math.cos(angle), 0, math.sin(angle)) * rng:NextNumber(0, errorScale)
 	event = { position = heardAt, loudness = event.loudness, source = event.source, kind = event.kind, time = event.time }
+	-- 2B: a series of different actions by the same player reads stronger
+	local isPersonalKind = event.kind == "Movement" or event.kind == "Body" or event.kind == "Cart" or event.kind == "Interact" or event.kind == "Door"
+	if event.source and isPersonalKind then
+		strength *= combo:push(event.source, event.kind, t)
+	end
+	-- 1B: the AREA becomes interesting (the guessed position, never the player)
+	local heardSector = SectorGrid.idAt(event.position)
+	if heardSector then
+		sectorMemory:record(heardSector, event.kind, strength, t)
+	end
+	if strength >= A.RushStrength then
+		eventPressure = math.min(1, eventPressure * 2 ^ (-(t - eventPressureAt) / MonsterConfig.Pressure.EventHalfLife) + MonsterConfig.Pressure.LoudSoundBoost)
+		eventPressureAt = t
+	end
+	dbg(string.format("heard %s strength %.2f sector %s", tostring(event.kind), strength, tostring(heardSector)))
 	remember(event.position, strength)
 	soundMemory:add(event.position, strength, event.kind, event.source, t, errorScale)
 	if event.source then
@@ -1089,6 +1209,15 @@ local function updateInvestigate()
 	end
 end
 
+local function finishSearchFruitless(center: Vector3)
+	soundMemory:markFailed(center, now())
+	local id = SectorGrid.idAt(center)
+	if id then
+		sectorMemory:markChecked(id, now(), false) -- 1B: don't re-check it without new evidence
+	end
+	continueHunt(center)
+end
+
 local function updateSearching()
 	if not search or not root then
 		startReturn(nil)
@@ -1096,15 +1225,13 @@ local function updateSearching()
 	end
 	if now() >= search.endsAt then
 		-- nothing found: remember the corner so it is not searched again soon
-		soundMemory:markFailed(search.center, now())
-		continueHunt(search.center)
+		finishSearchFruitless(search.center)
 		return
 	end
 	local point = search.points[search.index]
 	if not point then
 		-- every place checked early: move on instead of idling in the sector
-		soundMemory:markFailed(search.center, now())
-		continueHunt(search.center)
+		finishSearchFruitless(search.center)
 		return
 	end
 	local status = moveTo(point, T.PathRecomputeDefault, 4)
@@ -1124,6 +1251,26 @@ end
 -- Lost the chased player: guess where the sound trail was heading (fair - it
 -- only uses positions it HEARD), then either search there or wait in ambush.
 local function loseTarget(last: Vector3)
+	-- 3B/6B: if it SAW the player recently, estimate direction + speed from the
+	-- last legal sightings; the search reaches farther the longer it has been
+	local victim = if chase then chase.player else nil
+	local seen = if victim then sightings[victim] else nil
+	lostSteps = nil
+	if seen and #seen >= 2 then
+		local newest = seen[#seen]
+		local oldest = seen[1]
+		local span = newest.time - oldest.time
+		if span > 0.15 and span <= MonsterConfig.Vision.SightingMemory * 1.5 then
+			local velocity = flat(newest.position - oldest.position) / span
+			local speed = math.min(velocity.Magnitude, MonsterConfig.Lost.MaxSpeedEstimate)
+			local since = now() - newest.time
+			lostSteps = math.clamp(math.ceil(speed * (since + 2) / MonsterConfig.Sectors.Size), MonsterConfig.Lost.MinSteps, MonsterConfig.Lost.MaxSteps)
+			if speed > 2 then
+				trail = { newest.position - velocity.Unit * 4, newest.position } -- direction for the guess below
+				last = newest.position
+			end
+		end
+	end
 	chase = nil
 	local guess = last
 	if #trail >= 2 then
@@ -1151,9 +1298,10 @@ finishLosingTarget = function()
 	else
 		-- AGGRESSIVE SEARCH of the sectors the player could have reached in
 		-- the time since it was last heard, toward where they were heading
-		beginSearch(guess, lostHeading)
+		beginSearch(guess, lostHeading, lostSteps)
 	end
 	lostHeading = nil
+	lostSteps = nil
 end
 
 local function updateChase()
@@ -1294,6 +1442,139 @@ continueHunt = function(from: Vector3)
 	end
 end
 
+----------------------------------------------------------------------
+-- VISION (legal sightings): distance, field of view, a clear line from the
+-- chest to the player's torso or head. Runs every Vision.CheckInterval.
+-- A sighting is the ONLY way it gets a player's real position; it never
+-- reads a hidden player's HumanoidRootPart.
+----------------------------------------------------------------------
+local visionParams = RaycastParams.new()
+visionParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local function canSee(player: Player, eye: Vector3, look: Vector3): (boolean, Vector3?)
+	local character = player.Character
+	local proot = S.CharacterService:GetRoot(player)
+	if not character or not proot then
+		return false, nil
+	end
+	local V = MonsterConfig.Vision
+	local range = V.Range
+	if modifiers.powerOut then
+		range = if player:GetAttribute("Flashlight") == true then V.FlashlightRange else V.DarkRange
+	end
+	local offset = proot.Position - eye
+	local distance = offset.Magnitude
+	if distance > range then
+		return false, nil
+	end
+	local flatOffset = flat(offset)
+	if flatOffset.Magnitude > 2 and flat(look).Magnitude > 0.1 then
+		local cosAngle = flatOffset.Unit:Dot(flat(look).Unit)
+		if cosAngle < math.cos(math.rad(V.FieldOfView / 2)) then
+			return false, nil
+		end
+	end
+	-- obstacles: the monster, carts and products never block; other players do not either
+	local ignore: { Instance } = { monster :: Instance }
+	for _, name in { "Carts", "ActiveProducts", "Pickups", "Batteries" } do
+		local f = workspace:FindFirstChild(name)
+		if f then
+			table.insert(ignore, f)
+		end
+	end
+	for _, p in Players:GetPlayers() do
+		if p.Character and p ~= player then
+			table.insert(ignore, p.Character)
+		end
+	end
+	visionParams.FilterDescendantsInstances = ignore
+	local headPart = character:FindFirstChild("Head")
+	for _, targetPart in { proot, headPart } do
+		if targetPart and targetPart:IsA("BasePart") then
+			local hit = workspace:Raycast(eye, targetPart.Position - eye, visionParams)
+			if hit and hit.Instance:IsDescendantOf(character) then
+				return true, proot.Position
+			end
+		end
+	end
+	return false, nil
+end
+
+local function updateVision(dt: number)
+	if not root or now() < graceUntil then
+		return
+	end
+	local V = MonsterConfig.Vision
+	local eye = root.Position + Vector3.new(0, V.EyeHeight, 0)
+	local look = root.CFrame.LookVector
+	local t = now()
+	for _, player in S.GameManager:GetAlivePlayers() do
+		if S.RoundManager:IsInSafeZone(player) or S.HealthManager:IsInvulnerable(player) then
+			visibleFor[player] = nil
+			continue
+		end
+		local visible, position = canSee(player, eye, look)
+		if not visible or not position then
+			visibleFor[player] = nil
+			continue
+		end
+		visibleFor[player] = (visibleFor[player] or 0) + dt
+		if (visibleFor[player] :: number) < V.ConfirmTime then
+			continue -- a glimpse is not a sighting
+		end
+		-- CONFIRMED sighting: remember it (per player), then decide once
+		local list = sightings[player] or {}
+		table.insert(list, { position = position, time = t })
+		while #list > 0 and t - list[1].time > V.SightingMemory do
+			table.remove(list, 1)
+		end
+		sightings[player] = list
+		local id = SectorGrid.idAt(position)
+		if id then
+			sectorMemory:recordSighting(id, t)
+		end
+		lastKnown[player] = { position = position, time = t }
+		if state == ST.Attack or state == ST.Grab or state == ST.Recover then
+			continue
+		end
+		if chase and chase.player == player then
+			-- visible target: follow its REAL position while it stays in view
+			chase.lastHeard = position
+			chase.lastHeardTime = t
+			table.insert(trail, position)
+			if #trail > 8 then
+				table.remove(trail, 1)
+			end
+			setFocus(position)
+		elseif not chase or (chase and t - chase.lastHeardTime > 1.5) then
+			-- no hunt yet, or the current target went quiet: this one is seen now
+			dbg("sighting", player.Name, "-> chase")
+			startChase(player, position)
+		end
+	end
+end
+
+-- 4B: the character value. Shift progress is read from the round's OWN
+-- clock (MatchState TimeLeft / DayTime), no second timer.
+local function updatePressure(dt: number)
+	local P = MonsterConfig.Pressure
+	local dayTime = tonumber(MatchState.get("DayTime")) or 0
+	local timeLeft = tonumber(MatchState.get("TimeLeft")) or 0
+	local progress = if dayTime > 0 then math.clamp(1 - timeLeft / dayTime, 0, 1) else 0
+	local events = eventPressure * 2 ^ (-(now() - eventPressureAt) / P.EventHalfLife)
+	local targetValue = math.clamp(P.Base + P.ProgressWeight * progress + (if modifiers.lit then 0 else P.DarkBonus) + events, 0, 1)
+	pressure += (targetValue - pressure) * math.clamp(dt * P.Smoothing, 0, 1)
+	if monster then
+		local mode = if pressure >= P.AggressiveAbove then "Aggressive" elseif pressure >= P.CalmBelow then "Alert" else "Calm"
+		if monster:GetAttribute("Mood") ~= mode then
+			monster:SetAttribute("Mood", mode)
+			-- the animator reads PatrolMode: aggressive pace from "alert" up
+			monster:SetAttribute("PatrolMode", if mode == "Calm" then "Calm" else "Aggressive")
+			dbg("character:", mode)
+		end
+	end
+end
+
 local function think()
 	if not active or not root or not humanoid then
 		return
@@ -1311,6 +1592,16 @@ local function think()
 		end
 	end
 	sectorVisited[sectorOf(root.Position)] = now() -- patrol tour bookkeeping
+	local hereSector = SectorGrid.idAt(root.Position)
+	if hereSector then
+		sectorMemory:markVisited(hereSector, now())
+	end
+	updatePressure(T.ThinkRate)
+	if now() - lastVisionAt >= MonsterConfig.Vision.CheckInterval then
+		local elapsed = now() - lastVisionAt
+		lastVisionAt = now()
+		updateVision(math.min(elapsed, 0.5))
+	end
 	if (root.Position - progressPos).Magnitude > 4 or not MOVING_STATES[state] then
 		progressPos = root.Position
 		progressTime = now()
@@ -1396,6 +1687,16 @@ function MonsterAI:Start()
 		AgentCanClimb = false,
 		WaypointSpacing = MonsterConfig.Path.WaypointSpacing,
 	})
+	-- a cart / door / shutter moved into the planned route: re-plan once
+	-- (throttled; a stale result is ignored by pathToken in computePath)
+	local lastBlocked = 0
+	;(path :: Path).Blocked:Connect(function(blockedIndex: number)
+		if active and pathGoal and blockedIndex >= waypointIndex and os.clock() - lastBlocked > 0.6 then
+			lastBlocked = os.clock()
+			dbg("path blocked ahead at waypoint", blockedIndex, "- re-planning")
+			computePath(pathGoal :: Vector3)
+		end
+	end)
 end
 
 function MonsterAI:Spawn(dayNumber: number, difficultyPreset: any, avoidPositions: { Vector3 }?)
@@ -1456,11 +1757,15 @@ function MonsterAI:Spawn(dayNumber: number, difficultyPreset: any, avoidPosition
 	})
 	threat = {}
 	heat = {}
-	suspicious = {}
 	trail = {}
 	suspect = nil
 	sectorVisited = {}
 	lastKnown = {}
+	sectorMemory = SectorMemory.new(MonsterConfig.Memory)
+	combo = NoiseCombo.new(MonsterConfig.Combo)
+	sightings, visibleFor = {}, {}
+	pressure, eventPressure, eventPressureAt, farMode = 0, 0, 0, false
+	lastVisionAt, detectUntil = 0, 0
 	target, pendingInvestigate, chase, search, attack, listen = nil, nil, nil, nil, nil, nil
 	patrolGoal, returnGoal = nil, nil
 	state = ""
@@ -1544,14 +1849,12 @@ function MonsterAI:Debug(): any
 			hottest, hottestValue = zoneId, value
 		end
 	end
-	local suspiciousCount = 0
-	for _ in suspicious do
-		suspiciousCount += 1
-	end
 	return {
 		state = state,
 		hottestZone = hottest,
-		suspicious = suspiciousCount,
+		memorySectors = sectorMemory.count,
+		pressure = math.floor(pressure * 100) / 100,
+		farMode = farMode,
 		searchPoints = if search then #search.points else 0,
 		sector = if root then SectorGrid.idAt(root.Position) else nil,
 		firstSearchPoint = if search then search.points[search.index] else nil,
@@ -1661,6 +1964,9 @@ end
 function MonsterAI:ForgetPlayer(player: Player)
 	lastKnown[player] = nil
 	threat[player] = nil
+	sightings[player] = nil
+	visibleFor[player] = nil
+	combo:forget(player)
 	if chase and chase.player == player then
 		local last = chase.lastHeard
 		chase = nil

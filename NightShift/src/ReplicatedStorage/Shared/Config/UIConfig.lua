@@ -35,8 +35,14 @@ UIConfig.Tween = {
 }
 
 UIConfig.CornerRadius = UDim.new(0, 6)
-UIConfig.ReferenceResolution = Vector2.new(1366, 768)
+-- Keyboard / mouse devices: the UI is designed for this area and scaled to
+-- the real viewport. 1500x840 (was 1366x768) so LAPTOPS get breathing room:
+-- a 1366x657 laptop viewport -> ~0.78, 1536x754 -> ~0.90, a 1920x970
+-- monitor -> ~1.15. Phones use PhoneDesign* below; the UI scale setting
+-- multiplies on top.
+UIConfig.ReferenceResolution = Vector2.new(1500, 840)
 UIConfig.MinScale = 0.4 -- phones in landscape need ~0.5
+UIConfig.KeyboardMinScale = 0.72 -- never smaller than this on laptops (text stays readable)
 UIConfig.MaxScale = 1.3
 UIConfig.PhoneDesignHeight = 560 -- phones: design area height in UI pixels
 UIConfig.PhoneDesignWidth = 900

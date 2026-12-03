@@ -155,7 +155,7 @@ GameConfig.Movement = {
 	RunDrain = 4,
 	StaminaRegen = 11,
 	ExhaustedThreshold = 20, -- must recover above this before running again
-	JumpPower = 32,
+	JumpPower = 0, -- no jumping (owner decision): 0 also hides the mobile jump button
 }
 
 ----------------------------------------------------------------------

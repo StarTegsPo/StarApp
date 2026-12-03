@@ -278,7 +278,7 @@ function RoundManager:RunDay(dayIndex: number, difficulty: any, tension: number?
 				end
 				-- lights on: it roams and listens, but is duller (MonsterConfig.Phase)
 				S.MonsterAI:SetModifier("lit", true)
-				Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "Something is walking the aisles. It is blind - it hunts by SOUND.", "warning", 6)
+				Net.fireClients("Notify", S.GameManager:GetMatchPlayers(), "Something is walking the aisles. It hunts by SOUND - and sees what is right in front of it.", "warning", 6)
 			elseif stage == "Shopping" and (inStage >= dayConfig.shopping * (difficulty.calmMultiplier or 1) or progress >= 0.5) then
 				setStage("Tension")
 				stageStarted = now

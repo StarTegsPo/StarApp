@@ -143,6 +143,7 @@ MonsterConfig.Senses = {
 	FarModeFull = 280, -- at this distance the drift chance is at its maximum
 	FarModeMaxChance = 0.75, -- chance per patrol goal to head toward the players' area
 	FarModeOffsetSectors = { 1, 3 }, -- aim 1-3 sectors AWAY from the player's sector
+	FarModeHysteresis = 35, -- far mode turns ON beyond Start + this, OFF below Start (no flicker at the border)
 }
 
 -- V12 DARKNESS: real blackout (EventManager power off). Applied ONCE, here.
@@ -174,6 +175,81 @@ MonsterConfig.Navigation = {
 -- minimum seconds between two plays of the same creature sound (state
 -- changes can come quickly - a scream must not stack on itself)
 MonsterConfig.SoundCooldown = { MonsterScreech = 6, MonsterGrowl = 3, MonsterClick = 0.7, MonsterSniff = 2, MonsterAttack = 1 }
+
+----------------------------------------------------------------------
+-- AI PHASE 1 (options 1B-6B): memory, combinations, prediction, character,
+-- ambiguous sounds, losing a player. One AI (MonsterAI) - these are its knobs.
+----------------------------------------------------------------------
+MonsterConfig.Debug = false -- true: state changes / decisions are printed to Output ([MonsterAI] ...)
+
+-- 1B sector memory (Shared/Util/SectorMemory): bounded, fading activity per sector
+MonsterConfig.Memory = {
+	HalfLife = 55, -- seconds for a sector's activity to halve (exponential, frame-rate independent)
+	MergeWindow = 2.5, -- seconds: repeats of one kind in one sector = one episode
+	MaxSectors = 160, -- memory size (weakest entries are dropped)
+	CheckPenalty = 0.6, -- interest removed after a fruitless search of the sector...
+	PenaltyHalfLife = 45, -- ...fading again over time (a NEW sound cancels it at once)
+	VisualWeight = 1.2, -- a confirmed sighting counts this much activity
+	KindWeights = { Movement = 0.55, Body = 0.8, Cart = 1.0, Interact = 0.7, Door = 0.7, Hazard = 0.8, Event = 0.4, Drop = 0.8 },
+	Fresh = 8, -- evidence age bands (seconds): fresh / recent / stale / expired
+	Recent = 30,
+	Stale = 90,
+	PatrolSearchSteps = 12, -- memory-driven patrol only picks sectors this close by walking
+	RevisitAfter = 20, -- seconds before a just-visited sector may be chosen again by memory
+}
+
+-- 2B combinations (Shared/Util/NoiseCombo): one player's actions in a short
+-- window strengthen each other - bounded, never several separate decisions
+MonsterConfig.Combo = {
+	Window = 4, -- seconds
+	PerExtraKind = 0.15, -- +15% per different kind of action (steps + cart + crash...)
+	PerRepeat = 0.03, -- +3% per repeat (continuous steps repeat every ~0.35 s)
+	MaxRepeat = 10,
+	MaxFactor = 1.6,
+	MaxEntries = 24,
+}
+
+-- VISION (perception): legal sightings only - distance, field of view, and a
+-- clear line from its chest (shelves and walls block it; it does not look
+-- over the gondolas from its head). Sound remains its main sense.
+MonsterConfig.Vision = {
+	Range = 55, -- studs, store lit
+	DarkRange = 22, -- studs in a blackout...
+	FlashlightRange = 70, -- ...unless the player's flashlight is on
+	FieldOfView = 130, -- degrees (whole cone)
+	CheckInterval = 0.2, -- seconds between vision passes
+	ConfirmTime = 0.25, -- must stay visible this long to count (no one-frame glimpses)
+	EyeHeight = 3, -- above the root: chest sensors
+	SightingMemory = 2.0, -- seconds of sightings used to estimate direction / speed
+}
+
+-- 4B one AI, dynamic character: PRESSURE 0..1 from the real shift progress
+-- (MatchState TimeLeft / DayTime), the lights (blackout) and recent events.
+-- Calm < CalmBelow < alert < AggressiveAbove < aggressive. Every pair below is
+-- { at pressure 0, at pressure 1 }, blended smoothly.
+MonsterConfig.Pressure = {
+	Base = 0.1,
+	ProgressWeight = 0.5,
+	DarkBonus = 0.25, -- after the blackout
+	EventHalfLife = 60, -- recent sightings / chases / very loud sounds raise it, fading
+	SightingBoost = 0.25,
+	LoudSoundBoost = 0.08,
+	Smoothing = 0.15, -- per second toward the target (no jumps)
+	CalmBelow = 0.35,
+	AggressiveAbove = 0.6,
+	Hearing = { 0.8, 1.1 },
+	ChaseThreshold = { 1.3, 0.9 },
+	PatrolSpeed = { 0.9, 1.15 },
+	ListenPause = { 1.2, 0.7 },
+	MemoryPatrolBias = { 0.3, 0.6 }, -- chance a patrol goal comes from sector memory
+}
+
+-- 6B losing a player: how far the search reaches (grows with time since seen)
+MonsterConfig.Lost = {
+	MaxSpeedEstimate = 22, -- studs/s cap for a speed estimated from sightings
+	MinSteps = 1,
+	MaxSteps = 4,
+}
 
 MonsterConfig.Behaviour = {
 	IdleChance = 0.08, -- chance to stop at a patrol point (it keeps moving)
@@ -250,7 +326,7 @@ MonsterConfig.HideSpotCheckChancePerDay = 0.08
 MonsterConfig.HideSpotCheckRadius = 20
 
 MonsterConfig.Path = {
-	AgentRadius = 2.2,
+	AgentRadius = 2.5, -- AI phase 1: the body + folded wings are ~5 studs wide (not just the root part)
 	AgentHeight = 9,
 	AgentCanJump = false,
 	WaypointSpacing = 5,

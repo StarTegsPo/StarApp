@@ -4,6 +4,7 @@
 -- start of a day, or when a player falls out of the world.
 
 local Players = game:GetService("Players")
+local GameConfig = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.GameConfig)
 
 local CharacterService = {}
 local S: any
@@ -58,8 +59,13 @@ function CharacterService:Spawn(player: Player, cframe: CFrame): Model?
 	end
 	setCollisionGroup(character)
 	humanoid.BreakJointsOnDeath = false
+	-- no jumping in NIGHT SHIFT (GameConfig.Movement.JumpPower = 0): power 0
+	-- also hides the mobile jump button; the state is disabled on both sides
 	humanoid.UseJumpPower = true
-	humanoid.JumpPower = 32
+	humanoid.JumpPower = GameConfig.Movement.JumpPower
+	if GameConfig.Movement.JumpPower <= 0 then
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+	end
 	-- never let Roblox respawn logic / fall damage interfere; lives are handled by HealthManager
 	humanoid.MaxHealth = 100
 	humanoid.Health = 100

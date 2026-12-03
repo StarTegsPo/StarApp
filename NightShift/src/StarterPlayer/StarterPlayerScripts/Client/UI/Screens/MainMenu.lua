@@ -26,7 +26,7 @@ local titleLabel: TextLabel
 
 local HOW_TO = {
 	{ "THE JOB", "Every shift you start with a cart (it holds 5 products). Find the products on the list - they are outlined and marked - and scan them at the checkout by the exit. When the list is complete, the whole crew gathers in the SAFE ZONE by the exit." },
-	{ "THE STOCKER", "Something lives in the store. It is blind - but it hears EVERYTHING. Footsteps, carts, dropped items, doors. The louder you are, the farther it hears you." },
+	{ "THE STOCKER", "Something lives in the store. It hears EVERYTHING - footsteps, carts, crashes, doors - and sees what is in front of it. The louder you are, the farther it hears you; shelves and corners break its line of sight." },
 	{ "NOISE", "Watch the NOISE meter. Sneak (C / Ctrl) to stay silent, walk normally, run (Shift) only when you must. Sprinting is fast but deafening." },
 	{ "CARTS", "Products you take go straight into your cart. You never let go of it (after hiding, Q takes it back). A cart that crashes into anything is the LOUDEST sound in the store - it will come running." },
 	{ "SURVIVE", "You have 5 lives: when it catches you, you wake up at the entrance with one life less. The SAFE ZONE by the exit always protects you. Hide in lockers, stalls and box forts. Batteries and spicy chips (faster run) lie on the shelves." },

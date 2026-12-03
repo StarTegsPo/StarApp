@@ -538,7 +538,7 @@ local function refreshBoards()
 	local tips = lobby.statsBoard:FindFirstChild("List", true)
 	if tips and #tips:GetChildren() <= 1 then
 		local lines = {
-			"IT IS BLIND. IT HEARS EVERYTHING.",
+			"IT HEARS EVERYTHING. STAY OUT OF ITS SIGHT.",
 			"Hold CTRL/C to sneak. Shift = run (loud!).",
 			"Watch your NOISE meter at all times.",
 			"Your cart holds 5 products. Scan them at the checkout.",

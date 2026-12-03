@@ -476,7 +476,8 @@ function Components.scaleFor(viewportX: number, viewportY: number, userScale: nu
 		return math.clamp(phone * (userScale or 1), 0.45, 1.1)
 	end
 	local fit = math.min(viewportX / ref.X, viewportY / ref.Y)
-	local base = math.clamp(fit, UIConfig.MinScale, UIConfig.MaxScale)
+	local minScale = if touch then UIConfig.MinScale else math.max(UIConfig.MinScale, (UIConfig :: any).KeyboardMinScale or UIConfig.MinScale)
+	local base = math.clamp(fit, minScale, UIConfig.MaxScale)
 	return math.max(0.3, math.min(base * (userScale or 1), fit))
 end
 

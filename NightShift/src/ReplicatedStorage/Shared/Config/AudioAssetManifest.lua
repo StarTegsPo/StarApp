@@ -49,7 +49,7 @@ local M: { [string]: Entry } = {
 	Glass = { kind = "sfx", purpose = "broken glass stepped on = noise", spec = "0.4 s crunch, 3 variations", priority = 1, where = "HazardManager" },
 	CanCrash = { kind = "sfx", purpose = "can display knocked over = very loud noise", spec = "1.2 s cascading tins", priority = 1, where = "HazardManager" },
 	Puddle = { kind = "sfx", purpose = "splash = noise", spec = "0.3 s splash", priority = 2, where = "HazardManager" },
-	-- the creature (the most important set: it is blind, the players read it by ear)
+	-- the creature (the most important set: players read it mostly by ear)
 	MonsterStep = { kind = "sfx", purpose = "where it is and how fast it moves", spec = "heavy METAL machine footfall: low thud + steel scrape, 4 variations, separate walk / run weights", priority = 1, where = "MonsterAI (one per footfall, MonsterConfig.Gait)" },
 	MonsterStepClank = { kind = "sfx", purpose = "metal rattle after each footfall (layer of MonsterStep)", spec = "0.3 s steel clank / chain rattle, 3 variations", priority = 2, where = "AudioConfig layer" },
 	MonsterServo = { kind = "sfx", purpose = "the neck servos when the head snaps toward a sound (layer of MonsterClick)", spec = "0.4 s servo whine + joint creak", priority = 2, where = "AudioConfig layer" },

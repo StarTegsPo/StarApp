@@ -53,8 +53,22 @@ function BodyViewController:Init(registry)
 	S = registry
 end
 
+-- no jumping: the client simulates its own character, so the Jumping state
+-- is disabled here too (the server sets JumpPower = 0 as well)
+local function disableJump(character: Model)
+	local humanoid = character:WaitForChild("Humanoid", 10)
+	if humanoid and humanoid:IsA("Humanoid") then
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+		humanoid.JumpPower = 0
+	end
+end
+
 function BodyViewController:Start()
 	RunService:BindToRenderStep("NightShiftBodyView", Enum.RenderPriority.Camera.Value + 2, update)
+	player.CharacterAdded:Connect(disableJump)
+	if player.Character then
+		task.spawn(disableJump, player.Character)
+	end
 end
 
 return BodyViewController

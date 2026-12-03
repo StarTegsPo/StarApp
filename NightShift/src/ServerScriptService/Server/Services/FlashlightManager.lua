@@ -2,7 +2,8 @@
 -- FlashlightManager: every player has a flashlight with a limited battery.
 -- The light is a server SpotLight on the head (other players see it); the
 -- owner's client replaces it locally with a camera-aimed light.
--- The monster is blind, so light is safe - but clicking it makes a tiny sound,
+-- The creature mostly hunts by ear; in a blackout a lit flashlight makes you
+-- visible from farther away (MonsterConfig.Vision.FlashlightRange). Clicking it makes a tiny sound,
 -- and batteries are scarce (spawned in the staff wing / back rooms).
 
 local CollectionService = game:GetService("CollectionService")
